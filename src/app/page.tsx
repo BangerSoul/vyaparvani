@@ -29,6 +29,11 @@ import {
 } from "@/lib/inventory";
 import { getIstDate, type ParsedEntry } from "@/lib/schema";
 import {
+  detectProviderFromKey,
+  providerDisplayName,
+  type AiProvider,
+} from "@/lib/ai-provider";
+import {
   DEMO_VOICE_PHRASES,
   DemoVoiceAdapter,
   WebSpeechAdapter,
@@ -85,6 +90,7 @@ export default function Home() {
   const [selectedPartyKey, setSelectedPartyKey] = useState<string | null>(null);
   const [mounted, setMounted] = useState(false);
   const [hasServerKey, setHasServerKey] = useState(false);
+  const [serverProvider, setServerProvider] = useState<AiProvider | null>(null);
   const [apiKey, setApiKey] = useState("");
   const [keyInput, setKeyInput] = useState("");
   const [keyError, setKeyError] = useState("");
@@ -146,10 +152,18 @@ export default function Home() {
     }
     fetch("/api/parse")
       .then((r) => r.json())
-      .then((d) => setHasServerKey(Boolean(d.hasServerKey)))
-      .catch(() => setHasServerKey(false));
+      .then((d) => {
+        setHasServerKey(Boolean(d.hasServerKey));
+        setServerProvider(d.serverProvider ?? null);
+      })
+      .catch(() => {
+        setHasServerKey(false);
+        setServerProvider(null);
+      });
   }, []);
 
+  const activeProvider: AiProvider | "demo" =
+    serverProvider ?? (apiKey ? detectProviderFromKey(apiKey) ?? "openai" : "demo");
   const keyReady = Boolean(apiKey) || hasServerKey;
 
   const webSpeechSupported = useMemo(
@@ -184,13 +198,15 @@ export default function Home() {
     e.preventDefault();
     const key = keyInput.trim();
     if (!key) {
-      const msg = "OpenAI API key daaliye (sk-...).";
+      const msg = "API key daaliye (Groq gsk_..., Gemini AIza..., ya OpenAI sk-...).";
       setKeyError(msg);
       setToast(msg);
       return;
     }
-    if (!/^sk-\S{3,}$/.test(key)) {
-      const msg = "Galat API key — OpenAI key 'sk-' se shuru honi chahiye (demo ke liye key zaroori nahi hai).";
+    const detected = detectProviderFromKey(key);
+    if (!detected) {
+      const msg =
+        "Galat API key — Groq ('gsk_...'), Gemini ('AIza...'), ya OpenAI ('sk-...') key daaliye (demo ke liye key zaroori nahi hai).";
       setKeyError(msg);
       setToast(msg);
       return;
@@ -203,7 +219,7 @@ export default function Home() {
     }
     setApiKey(key);
     setKeyInput("");
-    setToast("API key set — ab real model se parsing hogi.");
+    setToast(`${providerDisplayName(detected)} key set — ab real model se parsing hogi.`);
   }
 
   function removeKey() {
@@ -384,7 +400,12 @@ export default function Home() {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          ...(apiKey ? { "x-openai-key": apiKey } : {}),
+          ...(apiKey
+            ? {
+                "x-api-key": apiKey,
+                "x-openai-key": apiKey,
+              }
+            : {}),
         },
         body: JSON.stringify(payload),
       });
@@ -582,9 +603,11 @@ export default function Home() {
             API key set nahi hai — abhi demo parser chal raha hai.
           </p>
           <p className="mt-1 text-sm text-[#8A6B22]">
-            Bina kisi API key ke saare demo features chal rahe hain. (Optional: live GPT-4o-mini +
-            Whisper ke liye OpenAI <code className="font-mono">sk-...</code> key daalein — sirf is
-            browser session mein rehti hai, server par save nahi hoti.)
+            Bina kisi API key ke saare demo features chal rahe hain. (Optional: live voice + AI ke
+            liye Groq <code className="font-mono">gsk_...</code>, Gemini{" "}
+            <code className="font-mono">AIza...</code>, ya OpenAI{" "}
+            <code className="font-mono">sk-...</code> key daalein — sirf is browser session mein
+            rehti hai.)
           </p>
           <form className="mt-3 flex flex-col gap-2 sm:flex-row" onSubmit={saveKey}>
             <input
@@ -598,7 +621,7 @@ export default function Home() {
                 setKeyInput(e.target.value);
                 if (keyError) setKeyError("");
               }}
-              placeholder="sk-..."
+              placeholder="gsk_... (Groq), AIza... (Gemini), ya sk-... (OpenAI)"
               className="w-full rounded-card border border-[#E4C88A] bg-white px-3 py-2 text-base text-ink"
             />
             <button
@@ -617,7 +640,9 @@ export default function Home() {
       )}
       {mounted && apiKey && !hasServerKey && (
         <p className="mt-6 flex items-center justify-between gap-3 rounded-card border border-[#B9D3B0] bg-[#EFF5EC] p-3 text-sm text-[#3C6B2F]">
-          <span>API key set — ab real model se parsing hogi.</span>
+          <span>
+            API key set — ab real model se parsing hogi ({providerDisplayName(activeProvider)}).
+          </span>
           <button
             type="button"
             onClick={removeKey}

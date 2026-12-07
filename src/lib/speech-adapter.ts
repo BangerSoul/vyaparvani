@@ -301,9 +301,14 @@ export class WhisperApiAdapter implements SpeechInputAdapter {
           const form = new FormData();
           form.append("audio", blob, `recording.${ext}`);
           const apiKey = this.getApiKey?.().trim() || "";
+          const headers: Record<string, string> = {};
+          if (apiKey) {
+            headers["x-api-key"] = apiKey;
+            headers["x-openai-key"] = apiKey;
+          }
           const res = await fetch(this.endpoint, {
             method: "POST",
-            headers: apiKey ? { "x-openai-key": apiKey } : undefined,
+            headers: Object.keys(headers).length > 0 ? headers : undefined,
             body: form,
             signal: controller.signal,
           });

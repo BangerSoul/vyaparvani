@@ -1,15 +1,17 @@
 import { NextResponse } from "next/server";
+import { resolveEnvProvider } from "@/lib/ai-provider";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  const hasServerKey = Boolean(process.env.OPENAI_API_KEY?.trim());
+  const envProvider = resolveEnvProvider();
   return NextResponse.json(
     {
       ok: true,
       status: "healthy",
-      mode: hasServerKey ? "model" : "demo",
+      mode: envProvider ? "model" : "demo",
+      provider: envProvider?.provider ?? "demo",
       timestamp: new Date().toISOString(),
     },
     {

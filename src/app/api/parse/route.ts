@@ -1,12 +1,18 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createOpenAI } from "@ai-sdk/openai";
-import { APICallError, RetryError, generateObject, type LanguageModel } from "ai";
+import { APICallError, RetryError } from "ai";
 import { z } from "zod";
+import {
+  ProviderHttpError,
+  parseWithProvider,
+  providerDisplayName,
+  resolveEnvProvider,
+  resolveServerProvider,
+  type ResolvedProvider,
+} from "@/lib/ai-provider";
 import {
   buildSystemPrompt,
   getIstTodayIso,
   parsedEntrySchema,
-  parsedResponseSchema,
 } from "@/lib/schema";
 import {
   mergeDemoClarification,
@@ -21,7 +27,9 @@ const TOTAL_BUDGET_MS = 25000;
 const MIN_RETRY_ATTEMPT_MS = 3000;
 const MAX_429_RETRIES = 2;
 const BASE_BACKOFF_MS = 600;
-const KEY_HEADER = "x-openai-key";
+const LEGACY_KEY_HEADER = "x-openai-key";
+const KEY_HEADER = "x-api-key";
+const PROVIDER_HEADER = "x-ai-provider";
 
 const existingEntrySchema = parsedEntrySchema
   .partial()
@@ -30,9 +38,13 @@ const existingEntrySchema = parsedEntrySchema
   })
   .optional();
 
-// Lets the UI show the "API key not set" banner. Never returns the key itself.
+// Lets the UI show the "API key not set" banner and active provider. Never returns any key.
 export async function GET() {
-  return NextResponse.json({ hasServerKey: Boolean(process.env.OPENAI_API_KEY) });
+  const envResolved = resolveEnvProvider();
+  return NextResponse.json({
+    hasServerKey: Boolean(envResolved),
+    serverProvider: envResolved?.provider ?? null,
+  });
 }
 
 export async function POST(req: NextRequest) {
@@ -60,11 +72,16 @@ export async function POST(req: NextRequest) {
 
   // Server env key first; otherwise a per-request key the user typed into the
   // app (kept in their browser session, never logged or persisted here).
-  const headerKey = (req.headers.get(KEY_HEADER) || "").trim();
-  const apiKey = process.env.OPENAI_API_KEY || headerKey;
+  const headerKey = (
+    req.headers.get(KEY_HEADER) ||
+    req.headers.get(LEGACY_KEY_HEADER) ||
+    ""
+  ).trim();
+  const preferredProvider = req.headers.get(PROVIDER_HEADER);
+  const resolved = resolveServerProvider(headerKey, preferredProvider);
   const started = Date.now();
 
-  if (!apiKey) {
+  if (!resolved) {
     // Demo mode: local rule-based parser, clearly not the real model.
     try {
       const entries = existingEntry
@@ -72,13 +89,14 @@ export async function POST(req: NextRequest) {
         : parseDemoUtterance(utterance);
       console.log(JSON.stringify({
         mode: "demo",
+        provider: "demo",
         model: "rule-based",
         clarify: Boolean(existingEntry),
         latencyMs: Date.now() - started,
         utteranceLength: utterance.length,
         entries: entries.length,
       }));
-      return NextResponse.json({ entries, mode: "demo" });
+      return NextResponse.json({ entries, mode: "demo", provider: "demo" });
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       return NextResponse.json(
@@ -88,8 +106,7 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  const openai = createOpenAI({ apiKey });
-  const model = process.env.OPENAI_MODEL || "gpt-4o-mini";
+  const label = providerDisplayName(resolved.provider);
   const systemPrompt = buildSystemPrompt(getIstTodayIso());
   const prompt = existingEntry
     ? `Existing draft entry JSON:\n${JSON.stringify(existingEntry)}\n\nUser clarification reply: "${utterance}"\nReturn a single merged entry in "entries" with missing fields patched in place.`
@@ -106,8 +123,8 @@ export async function POST(req: NextRequest) {
 
     const timeoutMs = Math.max(1, Math.min(MODEL_TIMEOUT_MS, remainingBudget));
     try {
-      const { object, usage } = await callModelOnce({
-        model: openai(model),
+      const { entries, usage } = await callModelOnce({
+        resolved,
         system: systemPrompt,
         prompt,
         timeoutMs,
@@ -115,14 +132,15 @@ export async function POST(req: NextRequest) {
       });
       console.log(JSON.stringify({
         mode: "model",
-        model: attempt > 0 ? `${model} (retry ${attempt})` : model,
+        provider: resolved.provider,
+        model: attempt > 0 ? `${resolved.model} (retry ${attempt})` : resolved.model,
         clarify: Boolean(existingEntry),
         latencyMs: Date.now() - started,
         promptTokens: usage?.promptTokens,
         completionTokens: usage?.completionTokens,
-        entries: object.entries.length,
+        entries: entries.length,
       }));
-      return NextResponse.json({ entries: object.entries, mode: "model" });
+      return NextResponse.json({ entries, mode: "model", provider: resolved.provider });
     } catch (err: unknown) {
       if (isAbortError(err)) {
         return NextResponse.json(
@@ -136,12 +154,12 @@ export async function POST(req: NextRequest) {
 
       if (
         statusCode === 401 ||
-        /invalid_api_key|incorrect api key|unauthorized/i.test(combinedText)
+        /invalid_api_key|incorrect api key|unauthorized|api_key_invalid/i.test(combinedText)
       ) {
         return NextResponse.json(
           {
             error:
-              "OpenAI API key galat hai — sahi key daaliye ya key hatakar Demo parser chalayein.",
+              `${label} API key galat hai — sahi key daaliye ya key hatakar Demo parser chalayein.`,
           },
           { status: 401 },
         );
@@ -149,11 +167,11 @@ export async function POST(req: NextRequest) {
 
       if (
         statusCode === 429 ||
-        /rate.?limit|too many requests|\b429\b/i.test(combinedText)
+        /rate.?limit|too many requests|\b429\b|resource_exhausted/i.test(combinedText)
       ) {
         if (/insufficient_quota/i.test(combinedText) || attempt >= MAX_429_RETRIES) {
           return NextResponse.json(
-            { error: "OpenAI rate limit — thodi der baad try karein" },
+            { error: `${label} rate limit — thodi der baad try karein` },
             { status: 429 },
           );
         }
@@ -162,7 +180,7 @@ export async function POST(req: NextRequest) {
         const remainingAfterWait = TOTAL_BUDGET_MS - (Date.now() - started) - backoffMs;
         if (remainingAfterWait < MIN_RETRY_ATTEMPT_MS) {
           return NextResponse.json(
-            { error: "OpenAI rate limit — thodi der baad try karein" },
+            { error: `${label} rate limit — thodi der baad try karein` },
             { status: 429 },
           );
         }
@@ -186,19 +204,19 @@ export async function POST(req: NextRequest) {
   }
 
   return NextResponse.json(
-    { error: "OpenAI rate limit — thodi der baad try karein" },
+    { error: `${label} rate limit — thodi der baad try karein` },
     { status: 429 },
   );
 }
 
 async function callModelOnce(opts: {
-  model: LanguageModel;
+  resolved: ResolvedProvider;
   system: string;
   prompt: string;
   timeoutMs: number;
   outerSignal?: AbortSignal;
 }) {
-  const { model, system, prompt, timeoutMs, outerSignal } = opts;
+  const { resolved, system, prompt, timeoutMs, outerSignal } = opts;
   if (outerSignal?.aborted) {
     const abortErr = new Error("Request aborted");
     abortErr.name = "AbortError";
@@ -215,12 +233,10 @@ async function callModelOnce(opts: {
   }, timeoutMs);
 
   try {
-    return await generateObject({
-      model,
-      schema: parsedResponseSchema,
+    return await parseWithProvider({
+      resolved,
       system,
       prompt,
-      maxRetries: 0,
       abortSignal: controller.signal,
     });
   } catch (err: unknown) {
@@ -252,6 +268,13 @@ function extractErrorInfo(err: unknown): {
   message: string;
   responseBody: string;
 } {
+  if (err instanceof ProviderHttpError) {
+    return {
+      statusCode: err.statusCode,
+      message: err.message,
+      responseBody: err.responseBody,
+    };
+  }
   const target = RetryError.isInstance(err) && err.lastError ? err.lastError : err;
   if (APICallError.isInstance(target)) {
     return {

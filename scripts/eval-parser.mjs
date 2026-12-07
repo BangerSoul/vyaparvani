@@ -24,9 +24,15 @@ for (let i = 0; i < args.length; i++) {
   }
 }
 
-const apiKey = process.env.OPENAI_API_KEY || "";
+const apiKey =
+  process.env.GROQ_API_KEY ||
+  process.env.GEMINI_API_KEY ||
+  process.env.OPENAI_API_KEY ||
+  "";
 if (useLlm && !apiKey) {
-  console.error("ERROR: --llm requires OPENAI_API_KEY to be set in the environment.");
+  console.error(
+    "ERROR: --llm requires GROQ_API_KEY, GEMINI_API_KEY, or OPENAI_API_KEY to be set in the environment.",
+  );
   process.exit(1);
 }
 
@@ -123,7 +129,10 @@ for (let idx = 0; idx < CASES.length; idx++) {
   let err = null;
   try {
     const headers = { "Content-Type": "application/json" };
-    if (useLlm) headers["x-openai-key"] = apiKey;
+    if (useLlm) {
+      headers["x-api-key"] = apiKey;
+      headers["x-openai-key"] = apiKey;
+    }
     const res = await fetch(`${base}/api/parse`, {
       method: "POST",
       headers,
