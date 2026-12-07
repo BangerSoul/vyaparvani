@@ -17,6 +17,7 @@ export type Entry = {
   mode: "demo" | "model";
   stockDeducted?: boolean;
   edited?: boolean;
+  billToKhata?: boolean;
 };
 
 export function toDraft(parsed: ParsedEntry, source: string, mode: "demo" | "model"): Entry {
@@ -26,7 +27,8 @@ export function toDraft(parsed: ParsedEntry, source: string, mode: "demo" | "mod
     status: "draft",
     type: parsed.type,
     ledgerAction:
-      parsed.ledgerAction ?? (parsed.type === "ledger" ? "credit_given" : null),
+      parsed.ledgerAction ??
+      (parsed.billToKhata ? "credit_given" : parsed.type === "ledger" ? "credit_given" : null),
     items: parsed.items,
     party: parsed.party,
     dueDate: parsed.dueDate,
@@ -36,6 +38,7 @@ export function toDraft(parsed: ParsedEntry, source: string, mode: "demo" | "mod
     clarification: parsed.clarification,
     source,
     mode,
+    ...(parsed.billToKhata ? { billToKhata: true } : {}),
   };
 }
 
@@ -176,6 +179,7 @@ function normalizeEntry(raw: unknown): Entry | null {
     mode: e.mode === "model" ? "model" : "demo",
     ...(typeof e.stockDeducted === "boolean" ? { stockDeducted: e.stockDeducted } : {}),
     ...(typeof e.edited === "boolean" ? { edited: e.edited } : {}),
+    ...(typeof e.billToKhata === "boolean" ? { billToKhata: e.billToKhata } : {}),
   };
 }
 

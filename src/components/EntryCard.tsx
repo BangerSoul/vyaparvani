@@ -3,16 +3,20 @@
 import { useState } from "react";
 import type { Entry } from "@/lib/store";
 import type { EntryItem, LedgerAction } from "@/lib/schema";
+import { computeOrderBill, DEFAULT_STOCK, type StockItem } from "@/lib/inventory";
 import { buildEntryWhatsAppUrl } from "@/lib/share";
 
 type Props = {
   entry: Entry;
+  stock?: StockItem[];
   isClarifying?: boolean;
   onUpdate: (id: string, patch: Partial<Entry>) => void;
   onDelete: (id: string) => void;
   onConfirm: (id: string) => void;
   onClarify: (entry: Entry) => void;
   onQuickClarify?: (entry: Entry, reply: string) => void;
+  onOpenBill?: (entry: Entry) => void;
+  onAddBillToKhata?: (id: string, billTotal: number) => void;
 };
 
 type EditDraft = {
@@ -50,13 +54,20 @@ function computeMissingFromFields(draft: EditDraft): string[] {
 
 export default function EntryCard({
   entry,
+  stock = DEFAULT_STOCK,
   isClarifying = false,
   onUpdate,
   onDelete,
   onConfirm,
   onClarify,
   onQuickClarify,
+  onOpenBill,
+  onAddBillToKhata,
 }: Props) {
+  const bill =
+    entry.type === "order" && entry.items.length > 0
+      ? computeOrderBill(entry.items, stock)
+      : null;
   const [editing, setEditing] = useState(false);
   const [quickReply, setQuickReply] = useState("");
   const [draft, setDraft] = useState<EditDraft>({
@@ -472,6 +483,28 @@ export default function EntryCard({
               Raqam / Udhaar: ₹{entry.amount}
             </p>
           )}
+          {bill && bill.total > 0 && (
+            <div className="mt-2 flex flex-wrap items-center gap-2 rounded border border-line/80 bg-surface/70 px-2.5 py-1.5 text-xs">
+              <span className="font-mono font-semibold text-ink">
+                Bill: ₹{bill.total}
+              </span>
+              <span className="text-inkSoft">
+                ({bill.lines
+                  .filter((l) => l.lineTotal > 0)
+                  .map((l) => `${l.quantity}×₹${l.unitPrice}`)
+                  .join(" + ")})
+              </span>
+              {entry.amount === null && onAddBillToKhata && (
+                <button
+                  type="button"
+                  onClick={() => onAddBillToKhata(entry.id, bill.total)}
+                  className="ml-auto rounded border border-saffron/40 bg-[#FBF1E3] px-2 py-0.5 font-semibold text-saffronDeep hover:bg-[#F5E1C7]"
+                >
+                  Add ₹{bill.total} to Khata
+                </button>
+              )}
+            </div>
+          )}
           {entry.dueDate && (
             <p className="mt-1 text-sm text-inkSoft">Delivery: {entry.dueDate}</p>
           )}
@@ -496,6 +529,15 @@ export default function EntryCard({
         >
           Delete
         </button>
+        {entry.type === "order" && entry.items.length > 0 && !editing && onOpenBill && (
+          <button
+            type="button"
+            onClick={() => onOpenBill(entry)}
+            className="rounded-card border border-line bg-surface px-3 py-2 text-sm font-semibold text-ink hover:bg-[#F3EDE0]"
+          >
+            Kaccha Bill
+          </button>
+        )}
         {entry.status === "confirmed" && !editing && (
           <a
             href={buildEntryWhatsAppUrl(entry)}

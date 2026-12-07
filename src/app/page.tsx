@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import MicControl from "@/components/MicControl";
 import EntryCard from "@/components/EntryCard";
+import BillModal from "@/components/BillModal";
 import {
   buildWasooliEntry,
   computePartyBalances,
@@ -12,20 +13,24 @@ import {
   type Entry,
 } from "@/lib/store";
 import {
+  buildDayCloseCsv,
   buildDistributorCsv,
   buildKhataWhatsAppUrl,
 } from "@/lib/share";
 import {
   DEFAULT_STOCK,
+  addCustomSku,
   applyOrderStockDeduction,
   applyRestock,
   buildReorderWhatsAppUrl,
+  computeOrderBill,
   getLowStockItems,
   loadStock,
   normalizeSkuKey,
   parseRestockIntent,
   saveStock,
   stripRestockBoilerplate,
+  updateSkuPrice,
   type StockItem,
 } from "@/lib/inventory";
 import { getIstDate, type ParsedEntry } from "@/lib/schema";
@@ -87,8 +92,15 @@ export default function Home() {
   const [status, setStatus] = useState<Status>("idle");
   const [errorMsg, setErrorMsg] = useState("");
   const [toast, setToast] = useState("");
-  const [filter, setFilter] = useState<"all" | "order" | "ledger" | "khata">("all");
+  const [filter, setFilter] = useState<"all" | "order" | "ledger" | "khata" | "dayclose">("all");
   const [selectedPartyKey, setSelectedPartyKey] = useState<string | null>(null);
+  const [shopName, setShopName] = useState("Apni Dukaan");
+  const [billEntryId, setBillEntryId] = useState<string | null>(null);
+  const [showAddSku, setShowAddSku] = useState(false);
+  const [newSkuName, setNewSkuName] = useState("");
+  const [newSkuQty, setNewSkuQty] = useState("10");
+  const [newSkuUnit, setNewSkuUnit] = useState("kg");
+  const [newSkuPrice, setNewSkuPrice] = useState("50");
   const [mounted, setMounted] = useState(false);
   const [hasServerKey, setHasServerKey] = useState(false);
   const [serverProvider, setServerProvider] = useState<AiProvider | null>(null);
@@ -263,6 +275,57 @@ export default function Home() {
   const partyBalances = useMemo(() => computePartyBalances(entries), [entries]);
   const lowStockItems = useMemo(() => getLowStockItems(stock), [stock]);
 
+  const dailySummary = useMemo(() => {
+    const todayIso = getIstDate(0);
+    const todayConfirmed = entries.filter(
+      (e) => e.status === "confirmed" && getEntryIstDate(e.createdAt) === todayIso,
+    );
+    const ordersToday = todayConfirmed.filter((e) => e.type === "order");
+    const salesBilledToday = ordersToday.reduce(
+      (sum, e) => sum + computeOrderBill(e.items, stock).total,
+      0,
+    );
+    const creditToday = todayConfirmed
+      .filter((e) => e.ledgerAction === "credit_given" && e.amount)
+      .reduce((sum, e) => sum + (e.amount ?? 0), 0);
+    const wasooliToday = todayConfirmed
+      .filter((e) => e.ledgerAction === "payment_received" && e.amount)
+      .reduce((sum, e) => sum + (e.amount ?? 0), 0);
+    const totalOutstanding = partyBalances
+      .filter((p) => p.netBalance > 0)
+      .reduce((sum, p) => sum + p.netBalance, 0);
+    return {
+      todayIso,
+      confirmedCount: todayConfirmed.length,
+      ordersCount: ordersToday.length,
+      salesBilledToday,
+      creditToday,
+      wasooliToday,
+      totalOutstanding,
+      lowStockCount: lowStockItems.length,
+      todayConfirmed,
+    };
+  }, [entries, stock, partyBalances, lowStockItems]);
+
+  const billEntry = useMemo(
+    () => (billEntryId ? entries.find((e) => e.id === billEntryId) ?? null : null),
+    [billEntryId, entries],
+  );
+
+  function downloadDayCloseCsv() {
+    const csv = buildDayCloseCsv(dailySummary.todayConfirmed, shopName, dailySummary.todayIso);
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `vyaparvani-day-close-${dailySummary.todayIso}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    setToast("Day Close register CSV download ho gaya.");
+  }
+
   const noEditMetrics = useMemo(() => {
     const confirmed = entries.filter((e) => e.status === "confirmed");
     const total = confirmed.length;
@@ -303,7 +366,7 @@ export default function Home() {
     () =>
       entries
         .filter((e) => {
-          if (filter !== "all" && filter !== "khata" && e.type !== filter) return false;
+          if (filter !== "all" && filter !== "khata" && filter !== "dayclose" && e.type !== filter) return false;
           if (selectedPartyKey && (e.party || "").trim().toLowerCase() !== selectedPartyKey) {
             return false;
           }
@@ -423,21 +486,7 @@ export default function Home() {
       return `Sabhi ${stock.length} SKUs stock mein available hain.`;
     }
 
-    const todayIso = getIstDate(0);
-    const confirmedToday = entries.filter(
-      (e) => e.status === "confirmed" && getEntryIstDate(e.createdAt) === todayIso,
-    );
-    const ordersToday = confirmedToday.filter((e) => e.type === "order").length;
-    const creditToday = confirmedToday
-      .filter((e) => e.ledgerAction === "credit_given" && e.amount)
-      .reduce((sum, e) => sum + (e.amount ?? 0), 0);
-    const paidToday = confirmedToday
-      .filter((e) => e.ledgerAction === "payment_received" && e.amount)
-      .reduce((sum, e) => sum + (e.amount ?? 0), 0);
-    const totalPending = partyBalances
-      .filter((p) => p.netBalance > 0)
-      .reduce((sum, p) => sum + p.netBalance, 0);
-    return `Aaj ${confirmedToday.length} confirmed entries (${ordersToday} orders, ₹${creditToday} udhaar, ₹${paidToday} wasooli). Kul baki ₹${totalPending}, low stock: ${lowStockItems.length} SKUs.`;
+    return `Aaj ${dailySummary.confirmedCount} confirmed entries hain: kul sale ₹${dailySummary.salesBilledToday}, udhaar ₹${dailySummary.creditToday}, wasooli ₹${dailySummary.wasooliToday}. Kul baki ₹${dailySummary.totalOutstanding}, low stock: ${lowStockItems.length} SKUs.`;
   }
 
   async function parseAndAdd(
@@ -579,7 +628,21 @@ export default function Home() {
         return;
       }
 
-      const drafts = parsed.entries.map((e) => toDraft(e, utterance, mode));
+      const drafts = parsed.entries.map((e) => {
+        const draft = toDraft(e, utterance, mode);
+        if (e.billToKhata && draft.amount === null && draft.items.length > 0) {
+          const bill = computeOrderBill(draft.items, stock);
+          if (bill.total > 0) {
+            return {
+              ...draft,
+              amount: bill.total,
+              ledgerAction: "credit_given" as const,
+              billToKhata: true,
+            };
+          }
+        }
+        return draft;
+      });
       setEntries((prev) => [...drafts, ...prev]);
       setTranscript("");
       if (textRef.current) {
@@ -602,6 +665,23 @@ export default function Home() {
 
   function updateEntry(id: string, patch: Partial<Entry>) {
     setEntries((prev) => prev.map((e) => (e.id === id ? { ...e, ...patch } : e)));
+  }
+
+  function addBillToKhata(id: string, billTotal: number) {
+    if (!Number.isFinite(billTotal) || billTotal <= 0) return;
+    setEntries((prev) =>
+      prev.map((e) =>
+        e.id === id
+          ? {
+              ...e,
+              amount: billTotal,
+              ledgerAction: "credit_given",
+              billToKhata: true,
+            }
+          : e,
+      ),
+    );
+    setToast(`Bill ₹${billTotal} party ke Khata mein add ho gaya.`);
   }
 
   function deleteEntry(id: string) {
@@ -1160,20 +1240,92 @@ export default function Home() {
             <div className="mt-3 border-t border-line pt-3">
               <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs text-inkSoft">
                 <span>
-                  Order confirm karne par stock automatically kam hota hai; voice restock ke liye
+                  Order confirm karne par stock automatically kam hota hai; rates edit karein ya
                   boliye: “10 kg chawal stock mein add karo”.
                 </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setStock(DEFAULT_STOCK.map((s) => ({ ...s })));
-                    setToast("Default kirana stock reset ho gaya.");
-                  }}
-                  className="rounded border border-line bg-surface px-2 py-1 font-semibold text-ink hover:bg-[#F3EDE0]"
-                >
-                  Reset stock
-                </button>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowAddSku((v) => !v)}
+                    className="rounded border border-saffron/40 bg-[#FBF1E3] px-2 py-1 font-semibold text-saffronDeep hover:bg-[#F5E1C7]"
+                  >
+                    {showAddSku ? "Close Add SKU" : "+ Add SKU"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setStock(DEFAULT_STOCK.map((s) => ({ ...s })));
+                      setToast("Default kirana stock & rates reset ho gaye.");
+                    }}
+                    className="rounded border border-line bg-surface px-2 py-1 font-semibold text-ink hover:bg-[#F3EDE0]"
+                  >
+                    Reset stock
+                  </button>
+                </div>
               </div>
+              {showAddSku && (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (!newSkuName.trim()) return;
+                    setStock((prev) =>
+                      addCustomSku(prev, {
+                        label: newSkuName,
+                        quantity: Number(newSkuQty) || 0,
+                        unit: newSkuUnit,
+                        unitPrice: Number(newSkuPrice) || 0,
+                      }),
+                    );
+                    setToast(`${newSkuName.trim()} SKU rate card mein add ho gaya.`);
+                    setNewSkuName("");
+                    setShowAddSku(false);
+                  }}
+                  className="mb-3 grid grid-cols-2 gap-2 rounded-card border border-line bg-surface p-2.5 text-xs sm:grid-cols-5"
+                >
+                  <input
+                    type="text"
+                    placeholder="Item (jaise: poha)"
+                    value={newSkuName}
+                    onChange={(e) => setNewSkuName(e.target.value)}
+                    className="rounded border border-line bg-white px-2 py-1 text-ink sm:col-span-2"
+                  />
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.5"
+                    aria-label="New SKU quantity"
+                    placeholder="Qty"
+                    value={newSkuQty}
+                    onChange={(e) => setNewSkuQty(e.target.value)}
+                    className="rounded border border-line bg-white px-2 py-1 text-ink"
+                  />
+                  <input
+                    type="number"
+                    min="0"
+                    aria-label="New SKU rate"
+                    placeholder="Rate ₹"
+                    value={newSkuPrice}
+                    onChange={(e) => setNewSkuPrice(e.target.value)}
+                    className="rounded border border-line bg-white px-2 py-1 text-ink"
+                  />
+                  <div className="flex gap-1">
+                    <input
+                      type="text"
+                      aria-label="New SKU unit"
+                      placeholder="kg"
+                      value={newSkuUnit}
+                      onChange={(e) => setNewSkuUnit(e.target.value)}
+                      className="w-16 rounded border border-line bg-white px-2 py-1 text-ink"
+                    />
+                    <button
+                      type="submit"
+                      className="flex-1 rounded bg-ink px-2 py-1 font-semibold text-white"
+                    >
+                      Save
+                    </button>
+                  </div>
+                </form>
+              )}
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                 {stock.map((item) => {
                   const isLow = item.quantity <= item.lowThreshold;
@@ -1198,6 +1350,23 @@ export default function Home() {
                       <p className="mt-1 text-sm font-bold text-ink">
                         {item.quantity} {item.unit}
                       </p>
+                      <label className="mt-1.5 flex items-center gap-1 text-[11px] text-inkSoft">
+                        <span>₹</span>
+                        <input
+                          type="number"
+                          min="0"
+                          aria-label={`Rate ${item.sku}`}
+                          value={item.unitPrice}
+                          onChange={(e) => {
+                            const val = Number(e.target.value);
+                            setStock((prev) =>
+                              updateSkuPrice(prev, item.sku, Number.isFinite(val) ? val : 0),
+                            );
+                          }}
+                          className="w-16 rounded border border-line bg-white px-1.5 py-0.5 font-mono text-ink"
+                        />
+                        <span>/{item.unit}</span>
+                      </label>
                       <button
                         type="button"
                         onClick={() => {
@@ -1223,12 +1392,41 @@ export default function Home() {
         </section>
       )}
 
+      {/* Aaj ka Hisaab summary strip */}
+      {hydrated && (
+        <section
+          aria-label="Aaj ka Hisaab"
+          className="mt-4 grid grid-cols-2 gap-2 rounded-card border border-line bg-card p-3 shadow-sm sm:grid-cols-4"
+        >
+          <div className="rounded border border-line/60 bg-surface/60 px-3 py-2">
+            <p className="text-[11px] font-medium text-inkSoft">Aaj Sales (Est.)</p>
+            <p className="font-mono text-base font-bold text-ink">₹{dailySummary.salesBilledToday}</p>
+          </div>
+          <div className="rounded border border-line/60 bg-surface/60 px-3 py-2">
+            <p className="text-[11px] font-medium text-inkSoft">Aaj Udhaar</p>
+            <p className="font-mono text-base font-bold text-saffronDeep">₹{dailySummary.creditToday}</p>
+          </div>
+          <div className="rounded border border-line/60 bg-surface/60 px-3 py-2">
+            <p className="text-[11px] font-medium text-inkSoft">Aaj Wasooli</p>
+            <p className="font-mono text-base font-bold text-[#2E6B2E]">₹{dailySummary.wasooliToday}</p>
+          </div>
+          <div className="rounded border border-line/60 bg-surface/60 px-3 py-2">
+            <p className="text-[11px] font-medium text-inkSoft">Kul Party Baki</p>
+            <p className="font-mono text-base font-bold text-ink">₹{dailySummary.totalOutstanding}</p>
+          </div>
+        </section>
+      )}
+
       {/* Entries */}
-      <section className="mt-10" aria-label="Entries">
+      <section className="mt-8" aria-label="Entries">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2.5">
             <h2 className="text-xl font-bold text-ink">
-              {filter === "khata" ? "Khata (Parties)" : "Entries"}
+              {filter === "khata"
+                ? "Khata (Parties)"
+                : filter === "dayclose"
+                  ? "Day Close Register"
+                  : "Entries"}
             </h2>
             {hydrated && (
               <span
@@ -1243,7 +1441,7 @@ export default function Home() {
             )}
           </div>
           <div role="tablist" aria-label="Filter entries" className="flex flex-wrap gap-1 rounded-card border border-line bg-card p-1">
-            {(["all", "order", "ledger", "khata"] as const).map((f) => (
+            {(["all", "order", "ledger", "khata", "dayclose"] as const).map((f) => (
               <button
                 key={f}
                 role="tab"
@@ -1260,7 +1458,9 @@ export default function Home() {
                     ? "Orders"
                     : f === "ledger"
                       ? "Udhaar"
-                      : "Khata (Parties)"}
+                      : f === "khata"
+                        ? "Khata (Parties)"
+                        : "Day Close"}
               </button>
             ))}
           </div>
@@ -1307,7 +1507,84 @@ export default function Home() {
           </p>
         )}
 
-        {!hydrated ? null : filter === "khata" ? (
+        {!hydrated ? null : filter === "dayclose" ? (
+          <div className="mt-4 space-y-4 rounded-card border border-line bg-card p-5 shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wider text-inkSoft">
+                  Aaj ka Galla Close ({dailySummary.todayIso})
+                </p>
+                <p className="mt-1 text-sm text-ink">
+                  {dailySummary.confirmedCount} confirmed entries ({dailySummary.ordersCount} orders) •{" "}
+                  Low stock alerts: {dailySummary.lowStockCount}
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={downloadDayCloseCsv}
+                  className="rounded-card bg-ink px-3 py-1.5 text-xs font-semibold text-white hover:opacity-90"
+                >
+                  Download Day Close CSV
+                </button>
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="rounded-card border border-line bg-surface px-3 py-1.5 text-xs font-semibold text-ink hover:bg-[#F3EDE0]"
+                >
+                  Print Day Register
+                </button>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <div className="rounded border border-line bg-surface p-3">
+                <p className="text-xs text-inkSoft">Total Sales Billed</p>
+                <p className="mt-1 font-mono text-lg font-bold text-ink">₹{dailySummary.salesBilledToday}</p>
+              </div>
+              <div className="rounded border border-line bg-surface p-3">
+                <p className="text-xs text-inkSoft">Total Udhaar Given</p>
+                <p className="mt-1 font-mono text-lg font-bold text-saffronDeep">₹{dailySummary.creditToday}</p>
+              </div>
+              <div className="rounded border border-line bg-surface p-3">
+                <p className="text-xs text-inkSoft">Total Wasooli</p>
+                <p className="mt-1 font-mono text-lg font-bold text-[#2E6B2E]">₹{dailySummary.wasooliToday}</p>
+              </div>
+              <div className="rounded border border-line bg-surface p-3">
+                <p className="text-xs text-inkSoft">Net Udhaar Pending</p>
+                <p className="mt-1 font-mono text-lg font-bold text-ink">₹{dailySummary.totalOutstanding}</p>
+              </div>
+            </div>
+            {dailySummary.todayConfirmed.length > 0 ? (
+              <div className="space-y-2 pt-2">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-inkSoft">
+                  Confirmed Entries Today
+                </h3>
+                <ul className="divide-y divide-line rounded border border-line bg-surface text-xs">
+                  {dailySummary.todayConfirmed.map((e) => {
+                    const bill = e.type === "order" ? computeOrderBill(e.items, stock) : null;
+                    return (
+                      <li key={e.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+                        <span className="font-semibold text-ink">{e.party || "Cash Customer"}</span>
+                        <span className="text-inkSoft">
+                          {e.items.length > 0
+                            ? e.items.map((it) => `${it.quantity} ${it.unit} ${it.product}`).join(", ")
+                            : e.ledgerAction === "payment_received"
+                              ? "Wasooli"
+                              : "Udhaar"}
+                        </span>
+                        <span className="font-mono font-bold text-ink">
+                          {e.amount !== null ? `₹${e.amount}` : bill && bill.total > 0 ? `₹${bill.total} (Bill)` : "—"}
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            ) : (
+              <p className="text-sm text-inkSoft">Aaj abhi koi confirmed entry record nahi hui hai.</p>
+            )}
+          </div>
+        ) : filter === "khata" ? (
           partyBalances.length === 0 ? (
             <div className="mt-4 rounded-card border border-dashed border-line bg-card p-8 text-center">
               <p className="text-base font-semibold text-ink">Abhi kisi party ka confirmed khata nahi hai.</p>
@@ -1416,11 +1693,14 @@ export default function Home() {
                     <EntryCard
                       key={entry.id}
                       entry={entry}
+                      stock={stock}
                       isClarifying={entry.id === clarifyingEntryId}
                       onUpdate={updateEntry}
                       onDelete={deleteEntry}
                       onConfirm={confirmEntry}
                       onClarify={clarify}
+                      onOpenBill={(e) => setBillEntryId(e.id)}
+                      onAddBillToKhata={addBillToKhata}
                       onQuickClarify={(target, reply) =>
                         void parseAndAdd(reply, { targetClarifyEntry: target })
                       }
@@ -1442,11 +1722,14 @@ export default function Home() {
                     <EntryCard
                       key={entry.id}
                       entry={entry}
+                      stock={stock}
                       isClarifying={entry.id === clarifyingEntryId}
                       onUpdate={updateEntry}
                       onDelete={deleteEntry}
                       onConfirm={confirmEntry}
                       onClarify={clarify}
+                      onOpenBill={(e) => setBillEntryId(e.id)}
+                      onAddBillToKhata={addBillToKhata}
                       onQuickClarify={(target, reply) =>
                         void parseAndAdd(reply, { targetClarifyEntry: target })
                       }
@@ -1458,6 +1741,15 @@ export default function Home() {
           </div>
         )}
       </section>
+
+      {billEntry && (
+        <BillModal
+          entry={billEntry}
+          bill={computeOrderBill(billEntry.items, stock)}
+          shopName={shopName}
+          onClose={() => setBillEntryId(null)}
+        />
+      )}
 
       {toast && (
         <div

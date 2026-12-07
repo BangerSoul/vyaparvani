@@ -6,31 +6,85 @@ export type StockItem = {
   quantity: number;
   unit: string;
   lowThreshold: number;
+  unitPrice: number;
+};
+
+export type BillLine = {
+  product: string;
+  quantity: number;
+  unit: string;
+  unitPrice: number;
+  lineTotal: number;
+};
+
+export type OrderBill = {
+  lines: BillLine[];
+  total: number;
+  pricedCount: number;
+  unpricedCount: number;
 };
 
 export const STOCK_KEY = "vyaparvani.stock.v1";
 
 export const DEFAULT_STOCK: StockItem[] = [
-  { sku: "chawal", label: "chawal (rice)", quantity: 25, unit: "kg", lowThreshold: 8 },
-  { sku: "atta", label: "atta (flour)", quantity: 20, unit: "kg", lowThreshold: 6 },
-  { sku: "chini", label: "chini (sugar)", quantity: 15, unit: "kg", lowThreshold: 5 },
-  { sku: "dal", label: "dal", quantity: 12, unit: "kg", lowThreshold: 4 },
-  { sku: "tel", label: "tel (oil)", quantity: 10, unit: "litre", lowThreshold: 3 },
-  { sku: "surf", label: "surf", quantity: 4, unit: "packet", lowThreshold: 3 },
-  { sku: "sabun", label: "sabun (soap)", quantity: 12, unit: "packet", lowThreshold: 4 },
-  { sku: "namak", label: "namak (salt)", quantity: 10, unit: "kg", lowThreshold: 3 },
+  { sku: "chawal", label: "chawal (rice)", quantity: 25, unit: "kg", lowThreshold: 8, unitPrice: 58 },
+  { sku: "atta", label: "atta (flour)", quantity: 20, unit: "kg", lowThreshold: 6, unitPrice: 44 },
+  { sku: "chini", label: "chini (sugar)", quantity: 15, unit: "kg", lowThreshold: 5, unitPrice: 46 },
+  { sku: "dal", label: "dal", quantity: 12, unit: "kg", lowThreshold: 4, unitPrice: 140 },
+  { sku: "tel", label: "tel (oil)", quantity: 10, unit: "litre", lowThreshold: 3, unitPrice: 165 },
+  { sku: "surf", label: "surf", quantity: 4, unit: "packet", lowThreshold: 3, unitPrice: 22 },
+  { sku: "sabun", label: "sabun (soap)", quantity: 12, unit: "packet", lowThreshold: 4, unitPrice: 35 },
+  { sku: "namak", label: "namak (salt)", quantity: 10, unit: "kg", lowThreshold: 3, unitPrice: 28 },
 ];
+
+const DEFAULT_PRICE_BY_SKU: Record<string, number> = {
+  ...Object.fromEntries(DEFAULT_STOCK.map((s) => [s.sku, s.unitPrice])),
+  "basmati chawal": 110,
+  "amul butter": 56,
+  butter: 56,
+  "britannia biscuit": 20,
+  britannia: 20,
+  biscuit: 20,
+  dudh: 64,
+  ghee: 620,
+  chai: 120,
+  maggi: 15,
+  agarbatti: 30,
+  dove: 55,
+  "parle g": 10,
+  bread: 45,
+};
 
 const KNOWN_DEFAULT_SKUS = new Set(DEFAULT_STOCK.map((s) => s.sku));
 
 const SKU_ALIASES: Record<string, string> = {
   rice: "chawal",
+  akki: "chawal",
+  arisi: "chawal",
+  biyyam: "chawal",
+  tandul: "chawal",
   flour: "atta",
+  godhi: "atta",
   sugar: "chini",
+  sakkare: "chini",
+  sakkarai: "chini",
+  panchadara: "chini",
+  sakhar: "chini",
+  bele: "dal",
+  paruppu: "dal",
+  pappu: "dal",
   oil: "tel",
+  enne: "tel",
+  ennai: "tel",
+  noone: "tel",
   soap: "sabun",
   salt: "namak",
+  uppu: "namak",
   milk: "dudh",
+  haalu: "dudh",
+  paal: "dudh",
+  paalu: "dudh",
+  tuppa: "ghee",
   biscuits: "biscuit",
 };
 
@@ -66,15 +120,22 @@ export function loadStock(): StockItem[] {
     }
     return parsed
       .filter((item) => item && typeof item.sku === "string")
-      .map((item) => ({
-        sku: String(item.sku),
-        label: typeof item.label === "string" && item.label ? item.label : String(item.sku),
-        quantity: Number.isFinite(Number(item.quantity)) ? Math.max(0, Number(item.quantity)) : 0,
-        unit: typeof item.unit === "string" ? item.unit : "",
-        lowThreshold: Number.isFinite(Number(item.lowThreshold))
-          ? Math.max(0, Number(item.lowThreshold))
-          : 3,
-      }));
+      .map((item) => {
+        const sku = String(item.sku);
+        const unitPrice = Number.isFinite(Number(item.unitPrice))
+          ? Math.max(0, Number(item.unitPrice))
+          : (DEFAULT_PRICE_BY_SKU[sku] ?? 0);
+        return {
+          sku,
+          label: typeof item.label === "string" && item.label ? item.label : sku,
+          quantity: Number.isFinite(Number(item.quantity)) ? Math.max(0, Number(item.quantity)) : 0,
+          unit: typeof item.unit === "string" ? item.unit : "",
+          lowThreshold: Number.isFinite(Number(item.lowThreshold))
+            ? Math.max(0, Number(item.lowThreshold))
+            : 3,
+          unitPrice,
+        };
+      });
   } catch {
     return DEFAULT_STOCK.map((s) => ({ ...s }));
   }
@@ -195,6 +256,7 @@ export function applyRestock(
         quantity: Number(it.quantity.toFixed(3)),
         unit: it.unit.trim() || "unit",
         lowThreshold: Math.max(2, Math.round(it.quantity * 0.25)),
+        unitPrice: DEFAULT_PRICE_BY_SKU[skuKey] ?? 0,
       };
       nextStock.push(created);
       updated.push({
@@ -208,6 +270,100 @@ export function applyRestock(
   }
 
   return { nextStock, updated };
+}
+
+export function resolveUnitPrice(product: string, stock: StockItem[]): number {
+  const cleaned = product
+    .toLowerCase()
+    .replace(/\([^)]*\)/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  const skuKey = normalizeSkuKey(product);
+  const directMatch =
+    stock.find((s) => s.sku.toLowerCase() === cleaned) ??
+    stock.find((s) => s.label.toLowerCase() === product.trim().toLowerCase()) ??
+    stock.find((s) => s.sku === skuKey);
+  if (directMatch && Number.isFinite(directMatch.unitPrice) && directMatch.unitPrice > 0) {
+    return directMatch.unitPrice;
+  }
+  return DEFAULT_PRICE_BY_SKU[cleaned] ?? DEFAULT_PRICE_BY_SKU[skuKey] ?? 0;
+}
+
+export function computeOrderBill(items: EntryItem[], stock: StockItem[]): OrderBill {
+  let total = 0;
+  let pricedCount = 0;
+  let unpricedCount = 0;
+  const lines: BillLine[] = items.map((it) => {
+    const unitPrice = resolveUnitPrice(it.product, stock);
+    const qty = Number.isFinite(it.quantity) && it.quantity > 0 ? it.quantity : 0;
+    const lineTotal = unitPrice > 0 && qty > 0 ? Math.round(qty * unitPrice) : 0;
+    if (lineTotal > 0) {
+      pricedCount += 1;
+      total += lineTotal;
+    } else if (qty > 0) {
+      unpricedCount += 1;
+    }
+    return {
+      product: it.product,
+      quantity: it.quantity,
+      unit: it.unit,
+      unitPrice,
+      lineTotal,
+    };
+  });
+  return { lines, total, pricedCount, unpricedCount };
+}
+
+export function updateSkuPrice(stock: StockItem[], sku: string, unitPrice: number): StockItem[] {
+  const cleanPrice = Number.isFinite(unitPrice) && unitPrice >= 0 ? Math.round(unitPrice) : 0;
+  return stock.map((s) => (s.sku === sku ? { ...s, unitPrice: cleanPrice } : s));
+}
+
+export function addCustomSku(
+  stock: StockItem[],
+  input: {
+    label: string;
+    quantity: number;
+    unit: string;
+    unitPrice: number;
+    lowThreshold?: number;
+  },
+): StockItem[] {
+  const rawLabel = input.label.trim();
+  if (!rawLabel) return stock;
+  const sku = rawLabel.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim() || rawLabel.toLowerCase();
+  const qty = Number.isFinite(input.quantity) && input.quantity >= 0 ? Number(input.quantity) : 0;
+  const price = Number.isFinite(input.unitPrice) && input.unitPrice >= 0 ? Math.round(input.unitPrice) : 0;
+  const unit = input.unit.trim() || "unit";
+  const threshold =
+    input.lowThreshold !== undefined && Number.isFinite(input.lowThreshold)
+      ? Math.max(1, Math.round(input.lowThreshold))
+      : Math.max(2, Math.round(qty * 0.25));
+
+  const idx = stock.findIndex((s) => s.sku === sku || s.label.toLowerCase() === rawLabel.toLowerCase());
+  if (idx >= 0) {
+    return stock.map((s, i) =>
+      i === idx
+        ? {
+            ...s,
+            quantity: Number((s.quantity + qty).toFixed(3)),
+            unitPrice: price > 0 ? price : s.unitPrice,
+            unit: unit || s.unit,
+          }
+        : s,
+    );
+  }
+  return [
+    ...stock,
+    {
+      sku,
+      label: rawLabel,
+      quantity: qty,
+      unit,
+      lowThreshold: threshold,
+      unitPrice: price,
+    },
+  ];
 }
 
 export function buildReorderWhatsAppUrl(lowStock: StockItem[]): string {

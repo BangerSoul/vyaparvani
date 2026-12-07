@@ -1,4 +1,5 @@
 import type { Entry, PartyKhataSummary } from "./store";
+import type { OrderBill } from "./inventory";
 
 export function buildEntryWhatsAppMessage(entry: Entry): string {
   const party = entry.party.trim() || "ji";
@@ -106,6 +107,89 @@ export function buildDistributorCsv(entries: Entry[]): string {
         .map(escapeCsvCell)
         .join(","),
     );
+
+  return [header, ...rows].join("\r\n");
+}
+
+export function buildKacchaBillMessage(
+  entry: Entry,
+  bill: OrderBill,
+  shopName = "Apni Dukaan",
+): string {
+  const party = entry.party.trim() || "Customer";
+  const lineSummary = bill.lines
+    .map((l) => {
+      const qtyPart = [l.quantity, l.unit, l.product].filter(Boolean).join(" ");
+      return l.lineTotal > 0
+        ? `• ${qtyPart} @ ₹${l.unitPrice} = ₹${l.lineTotal}`
+        : `• ${qtyPart}`;
+    })
+    .join("\n");
+
+  const lines: string[] = [
+    `*${shopName} — Kaccha Bill*`,
+    `Party: ${party}`,
+    lineSummary,
+  ];
+  if (bill.total > 0) {
+    lines.push(`*Total Bill: ₹${bill.total}*`);
+  }
+  if (entry.amount !== null && entry.amount > 0) {
+    const label =
+      entry.ledgerAction === "payment_received" ? "Jama / Wasooli" : "Khata Udhaar";
+    lines.push(`${label}: ₹${entry.amount}`);
+  }
+  if (entry.dueDate) {
+    lines.push(`Delivery: ${entry.dueDate}`);
+  }
+  lines.push("— VyaparVani");
+  return lines.join("\n");
+}
+
+export function buildKacchaBillWhatsAppUrl(
+  entry: Entry,
+  bill: OrderBill,
+  shopName = "Apni Dukaan",
+): string {
+  return `https://wa.me/?text=${encodeURIComponent(buildKacchaBillMessage(entry, bill, shopName))}`;
+}
+
+export function buildDayCloseCsv(
+  entries: Entry[],
+  shopName = "Apni Dukaan",
+  dateLabel = "",
+): string {
+  const header = [
+    "Shop",
+    "Date",
+    "EntryId",
+    "Status",
+    "Type",
+    "Party",
+    "Items",
+    "LedgerAction",
+    "AmountINR",
+    "Source",
+  ]
+    .map(escapeCsvCell)
+    .join(",");
+
+  const rows = entries.map((e) =>
+    [
+      shopName,
+      dateLabel || e.createdAt.slice(0, 10),
+      e.id,
+      e.status,
+      e.type,
+      e.party,
+      e.items.map((it) => [it.quantity, it.unit, it.product].filter(Boolean).join(" ")).join("; "),
+      e.ledgerAction ?? "",
+      e.amount !== null ? String(e.amount) : "",
+      e.source,
+    ]
+      .map(escapeCsvCell)
+      .join(","),
+  );
 
   return [header, ...rows].join("\r\n");
 }
