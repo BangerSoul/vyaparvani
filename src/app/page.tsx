@@ -22,6 +22,7 @@ import {
   buildReorderWhatsAppUrl,
   getLowStockItems,
   loadStock,
+  normalizeSkuKey,
   parseRestockIntent,
   saveStock,
   stripRestockBoilerplate,
@@ -95,6 +96,11 @@ export default function Home() {
   const [keyInput, setKeyInput] = useState("");
   const [keyError, setKeyError] = useState("");
   const [clarifyingEntryId, setClarifyingEntryId] = useState<string | null>(null);
+  const [voiceAnswer, setVoiceAnswer] = useState<{
+    question: string;
+    answer: string;
+    kind: NonNullable<ParsedEntry["queryKind"]>;
+  } | null>(null);
   const [wisprMode, setWisprMode] = useState(false);
   const [handsFree, setHandsFree] = useState(false);
   const [showDictionary, setShowDictionary] = useState(false);
@@ -360,6 +366,80 @@ export default function Home() {
     return `${party}, ${parts.join(" aur ") || "entry"}. Confirm karein?`;
   }
 
+  function buildVoiceQueryAnswer(query: ParsedEntry): string {
+    const kind = query.queryKind ?? "general";
+
+    if (kind === "party_balance") {
+      const target = query.party.trim();
+      if (target) {
+        const lower = target.toLowerCase();
+        const match =
+          partyBalances.find((p) => p.partyKey === lower) ??
+          partyBalances.find(
+            (p) => p.party.toLowerCase().includes(lower) || lower.includes(p.party.toLowerCase()),
+          );
+        if (!match) {
+          return `${target} ka abhi koi confirmed khata balance nahi hai.`;
+        }
+        if (match.netBalance > 0) {
+          return `${match.party} ka ₹${match.netBalance} baki hai (udhaar ₹${match.creditTotal}, wasooli ₹${match.paidTotal}).`;
+        }
+        if (match.netBalance < 0) {
+          return `${match.party} ke ₹${Math.abs(match.netBalance)} advance jama hain.`;
+        }
+        return `${match.party} ka hisaab clear hai (₹0 baki).`;
+      }
+      const pending = partyBalances.filter((p) => p.netBalance > 0);
+      const totalPending = pending.reduce((sum, p) => sum + p.netBalance, 0);
+      if (pending.length === 0) {
+        return "Abhi kisi bhi party par udhaar baki nahi hai.";
+      }
+      return `Kul ${pending.length} parties par ₹${totalPending} baki hai.`;
+    }
+
+    if (kind === "stock_level") {
+      const rawProd = query.items[0]?.product?.trim() ?? "";
+      if (rawProd) {
+        const sku = normalizeSkuKey(rawProd);
+        const found =
+          stock.find((s) => s.sku === sku) ??
+          stock.find(
+            (s) =>
+              s.label.toLowerCase().includes(rawProd.toLowerCase()) ||
+              rawProd.toLowerCase().includes(s.sku),
+          );
+        if (found) {
+          return `${found.label} stock mein ${found.quantity} ${found.unit} bacha hai${
+            found.quantity <= found.lowThreshold ? " (Low stock alert!)" : "."
+          }`;
+        }
+        return `${rawProd} abhi Stock Pulse mein tracked nahi hai.`;
+      }
+      if (lowStockItems.length > 0) {
+        return `Low stock alerts (${lowStockItems.length}): ${lowStockItems
+          .map((i) => `${i.sku} (${i.quantity} ${i.unit})`)
+          .join(", ")}.`;
+      }
+      return `Sabhi ${stock.length} SKUs stock mein available hain.`;
+    }
+
+    const todayIso = getIstDate(0);
+    const confirmedToday = entries.filter(
+      (e) => e.status === "confirmed" && getEntryIstDate(e.createdAt) === todayIso,
+    );
+    const ordersToday = confirmedToday.filter((e) => e.type === "order").length;
+    const creditToday = confirmedToday
+      .filter((e) => e.ledgerAction === "credit_given" && e.amount)
+      .reduce((sum, e) => sum + (e.amount ?? 0), 0);
+    const paidToday = confirmedToday
+      .filter((e) => e.ledgerAction === "payment_received" && e.amount)
+      .reduce((sum, e) => sum + (e.amount ?? 0), 0);
+    const totalPending = partyBalances
+      .filter((p) => p.netBalance > 0)
+      .reduce((sum, p) => sum + p.netBalance, 0);
+    return `Aaj ${confirmedToday.length} confirmed entries (${ordersToday} orders, ₹${creditToday} udhaar, ₹${paidToday} wasooli). Kul baki ₹${totalPending}, low stock: ${lowStockItems.length} SKUs.`;
+  }
+
   async function parseAndAdd(
     text: string,
     options?: { resetClarify?: boolean; targetClarifyEntry?: Entry },
@@ -415,6 +495,24 @@ export default function Home() {
       }
       const parsed: { entries: ParsedEntry[]; mode?: "demo" | "model" } = await res.json();
       const mode = parsed.mode === "model" ? "model" : "demo";
+
+      if (!activeClarify && !isRestock && parsed.entries[0]?.intent === "query") {
+        const queryEntry = parsed.entries[0];
+        const answerText = buildVoiceQueryAnswer(queryEntry);
+        setVoiceAnswer({
+          question: utterance,
+          answer: answerText,
+          kind: queryEntry.queryKind ?? "general",
+        });
+        setTranscript("");
+        if (textRef.current) {
+          textRef.current.value = "";
+          if (wisprMode) textRef.current.focus();
+        }
+        setStatus("idle");
+        speakHinglishSummary(answerText);
+        return;
+      }
 
       if (isRestock) {
         const restockItems = parsed.entries.flatMap((e) => e.items);
@@ -974,6 +1072,46 @@ export default function Home() {
           </div>
         )}
       </section>
+
+      {voiceAnswer && (
+        <section
+          role="region"
+          aria-label="Voice assistant answer"
+          className="mt-4 rounded-card border-2 border-saffron bg-[#FFF9F2] p-4 shadow-sm"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-wider text-saffronDeep">
+                Voice Q&amp;A •{" "}
+                {voiceAnswer.kind === "party_balance"
+                  ? "Khata Balance"
+                  : voiceAnswer.kind === "stock_level"
+                    ? "Stock Check"
+                    : "Daily Hisaab"}
+              </p>
+              <p className="mt-1 text-xs text-inkSoft">&ldquo;{voiceAnswer.question}&rdquo;</p>
+              <p className="mt-1.5 text-base font-bold text-ink">{voiceAnswer.answer}</p>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => speakHinglishSummary(voiceAnswer.answer)}
+                className="rounded border border-saffron/40 bg-white px-2.5 py-1 text-xs font-semibold text-saffronDeep hover:bg-[#FBF1E3]"
+              >
+                Speak
+              </button>
+              <button
+                type="button"
+                aria-label="Dismiss voice answer"
+                onClick={() => setVoiceAnswer(null)}
+                className="rounded border border-line bg-white px-2 py-1 text-xs text-inkSoft hover:text-ink"
+              >
+                ✕
+              </button>
+            </div>
+          </div>
+        </section>
+      )}
 
       {/* Lightweight Stock / Low-Stock Pulse */}
       {stockHydrated && (

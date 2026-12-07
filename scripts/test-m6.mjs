@@ -1,0 +1,159 @@
+#!/usr/bin/env node
+// M6 verification: Pan-India regional languages + Voice Q&A answer card & TTS.
+// Usage: node scripts/test-m6.mjs [baseUrl]
+
+import { createRequire } from "node:module";
+import fs from "node:fs";
+
+const require = createRequire(import.meta.url);
+const base = (process.argv[2] || "http://localhost:3000").replace(/\/$/, "");
+
+function assert(cond, msg) {
+  if (!cond) throw new Error(`Assertion failed: ${msg}`);
+}
+
+async function postParse(utterance) {
+  const res = await fetch(`${base}/api/parse`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ utterance }),
+  });
+  assert(res.ok, `/api/parse failed (${res.status}) for "${utterance}"`);
+  return res.json();
+}
+
+async function runApiChecks() {
+  const cases = [
+    {
+      utterance: "Gupta store ge 5 kg akki kalisi",
+      lang: "kannada",
+      party: "Gupta Store",
+      productSub: "chawal",
+      qty: 5,
+    },
+    {
+      utterance: "சர்மா ஸ்டோர் 4 கிலோ பருப்பு அனுப்புங்க",
+      lang: "tamil",
+      party: "Sharma Store",
+      productSub: "dal",
+      qty: 4,
+    },
+    {
+      utterance: "Reddy kirana ki 3 kg biyyam pampandi",
+      lang: "telugu",
+      party: "Reddy Kirana",
+      productSub: "chawal",
+      qty: 3,
+    },
+    {
+      utterance: "शर्मा स्टोर ला 2 किलो साखर पाठवा",
+      lang: "marathi",
+      party: "Sharma Store",
+      productSub: "chini",
+      qty: 2,
+    },
+  ];
+
+  for (const c of cases) {
+    const data = await postParse(c.utterance);
+    const entry = data.entries?.[0];
+    assert(entry, `no entry for ${c.utterance}`);
+    assert(
+      entry.language === c.lang,
+      `expected language=${c.lang}, got ${entry.language} for "${c.utterance}"`,
+    );
+    assert(
+      entry.party === c.party,
+      `expected party=${c.party}, got ${entry.party} for "${c.utterance}"`,
+    );
+    assert(
+      entry.items?.[0]?.product?.toLowerCase().includes(c.productSub),
+      `expected product containing ${c.productSub}, got ${JSON.stringify(entry.items)}`,
+    );
+    assert(
+      entry.items?.[0]?.quantity === c.qty,
+      `expected qty=${c.qty}, got ${entry.items?.[0]?.quantity}`,
+    );
+    console.log(`PASS  API regional [${c.lang}]: ${c.utterance}`);
+  }
+}
+
+async function launchBrowser() {
+  const { chromium } = require("playwright");
+  try {
+    return await chromium.launch({ headless: true });
+  } catch (err) {
+    const sysChrome = "/usr/bin/google-chrome";
+    if (fs.existsSync(sysChrome)) {
+      return await chromium.launch({ executablePath: sysChrome, headless: true });
+    }
+    throw err;
+  }
+}
+
+async function runUiChecks() {
+  const browser = await launchBrowser();
+  const context = await browser.newContext();
+  const page = await context.newPage();
+
+  try {
+    await page.goto(base, { waitUntil: "networkidle" });
+
+    // Seed mixed order + udhaar entry and confirm so Khata & Stock reflect it
+    const input = page.locator("#typed");
+    await input.fill("Gupta store ko 5 kg chawal bhej do aur unka 200 udhaar tha");
+    await page.getByRole("button", { name: "Bhejiye" }).click();
+
+    const firstCard = page.locator("article").first();
+    await firstCard.getByRole("button", { name: "Confirm & save" }).waitFor({ state: "visible" });
+    await firstCard.getByRole("button", { name: "Confirm & save" }).click();
+    await firstCard.getByText("Confirmed", { exact: true }).waitFor({ state: "visible" });
+
+    // Ask party balance via Voice Q&A
+    await input.fill("Gupta store ka kitna baki hai?");
+    await page.getByRole("button", { name: "Bhejiye" }).click();
+
+    const answerRegion = page.getByRole("region", { name: "Voice assistant answer" });
+    await answerRegion.waitFor({ state: "visible" });
+    const balanceText = await answerRegion.innerText();
+    assert(
+      balanceText.includes("Gupta Store") && balanceText.includes("₹200"),
+      `Expected Gupta Store ₹200 answer, got: ${balanceText}`,
+    );
+    // Ensure no extra card was added by the query
+    assert(
+      (await page.locator("article").count()) === 1,
+      "Voice Q&A query should not create an extra card",
+    );
+    console.log("PASS  UI Voice Q&A party_balance card");
+
+    // Ask stock level after deduction (25kg - 5kg = 20kg)
+    await input.fill("Chawal kitna bacha hai?");
+    await page.getByRole("button", { name: "Bhejiye" }).click();
+    await page.waitForFunction(() => {
+      const el = document.querySelector('[aria-label="Voice assistant answer"]');
+      return el && el.textContent && el.textContent.includes("20 kg");
+    });
+    console.log("PASS  UI Voice Q&A stock_level card (20 kg)");
+
+    // Ask daily summary
+    await input.fill("Aaj ki total sale aur hisaab batao");
+    await page.getByRole("button", { name: "Bhejiye" }).click();
+    await page.waitForFunction(() => {
+      const el = document.querySelector('[aria-label="Voice assistant answer"]');
+      return el && el.textContent && el.textContent.includes("confirmed entries");
+    });
+    console.log("PASS  UI Voice Q&A daily_summary card");
+
+    // Dismiss answer card
+    await page.getByRole("button", { name: "Dismiss voice answer" }).click();
+    assert((await answerRegion.count()) === 0, "Answer region should dismiss cleanly");
+    console.log("PASS  UI Voice Q&A dismiss");
+  } finally {
+    await browser.close();
+  }
+}
+
+await runApiChecks();
+await runUiChecks();
+console.log("\nAll M6 Pan-India & Voice Q&A checks passed!");

@@ -63,6 +63,15 @@ function checkOne(got, exp, label = "") {
   const diffs = [];
   const prefix = label ? `${label} ` : "";
 
+  if (exp.intent !== undefined && (got?.intent ?? "entry") !== exp.intent) {
+    diffs.push(`${prefix}intent: expected ${JSON.stringify(exp.intent)}, got ${JSON.stringify(got?.intent ?? "entry")}`);
+  }
+  if (exp.queryKind !== undefined && (got?.queryKind ?? null) !== exp.queryKind) {
+    diffs.push(`${prefix}queryKind: expected ${JSON.stringify(exp.queryKind)}, got ${JSON.stringify(got?.queryKind ?? null)}`);
+  }
+  if (exp.billToKhata !== undefined && Boolean(got?.billToKhata) !== Boolean(exp.billToKhata)) {
+    diffs.push(`${prefix}billToKhata: expected ${Boolean(exp.billToKhata)}, got ${Boolean(got?.billToKhata)}`);
+  }
   if ((got?.type ?? null) !== (exp.type ?? null)) {
     diffs.push(`${prefix}type: expected ${JSON.stringify(exp.type ?? null)}, got ${JSON.stringify(got?.type ?? null)}`);
   }

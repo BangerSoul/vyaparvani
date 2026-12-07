@@ -11,6 +11,10 @@ const NUM_WORDS: Record<string, number> = {
   satrah: 17, atharah: 18, unnees: 19, bees: 20,
   pachis: 25, pachchis: 25, tees: 30, chalis: 40, pachas: 50, pachaas: 50,
   sattar: 70, assi: 80, nabbe: 90, sau: 100, hazaar: 1000, hazar: 1000,
+  // Regional numerals (Kannada / Tamil / Telugu)
+  ondu: 1, ondhu: 1, eradu: 2, mooru: 3, naalku: 4, aidu: 5, aaru: 6, elu: 7, entu: 8, ombattu: 9, hattu: 10,
+  onnu: 1, rendu: 2, moonu: 3, naalu: 4, anju: 5,
+  okati: 1, moodu: 3, naalugu: 4, aidhu: 5,
 };
 
 const FRACTION_WORDS: Record<string, number> = {
@@ -30,15 +34,15 @@ const PAYMENT_RECEIVED_WORDS = new Set([
 ]);
 
 const CREDIT_GIVEN_WORDS = new Set([
-  "udhaar", "udhar", "baki", "credit", "lena", "dena",
+  "udhaar", "udhar", "udri", "baki", "credit", "lena", "dena",
 ]);
 
 const EXPLICIT_CREDIT_WORDS = new Set([
-  "udhaar", "udhar", "baki", "credit", "khata",
+  "udhaar", "udhar", "udri", "baki", "credit", "khata",
 ]);
 
 const LEDGER_INTENT_WORDS = new Set([
-  "udhaar", "udhar", "khata", "baki", "jama", "wasooli",
+  "udhaar", "udhar", "udri", "khata", "baki", "jama", "wasooli",
   "credit", "collection", "lena", "dena", "chukta", "mila", "clear",
 ]);
 
@@ -50,10 +54,12 @@ const STOP = new Set([
   "bhej", "bhejo", "do", "dene", "dena", "chahiye", "ko", "ka", "ke", "ki",
   "se", "liye", "mujhe", "bhaiya", "please", "kar", "karo", "hai", "hain",
   "tha", "thi", "the", "ho", "gaya", "likh", "likho", "clear", "mila", "to",
-  "for", "send", "add", "lo",
+  "for", "send", "add", "lo", "pe", "par", "mein", "me",
+  // Regional verbs & postpositions (Kannada / Tamil / Telugu / Marathi)
+  "ge", "ku", "la", "kalisi", "kodi", "anuppunga", "kodu", "pampandi", "ivvandi", "pathva", "dya",
 ]);
 
-const SEPARATORS = new Set(["aur", "and", ","]);
+const SEPARATORS = new Set(["aur", "and", ",", "mattu", "mariyu"]);
 
 const VERB_BEFORE_DO = new Set([
   "bhej", "kar", "likh", "de", "bhejo", "likho", "karo", "rakh",
@@ -70,6 +76,15 @@ const PRODUCT_FIXES: Record<string, string> = {
   maggi: "maggi", biscuit: "biscuit", biscuits: "biscuit", britannia: "britannia",
   amul: "amul", dudh: "dudh (milk)", milk: "dudh (milk)", agarbatti: "agarbatti",
   butter: "butter", bread: "bread",
+  // Pan-India regional retail synonyms (Kannada / Tamil / Telugu / Marathi)
+  akki: "chawal (rice)", arisi: "chawal (rice)", biyyam: "chawal (rice)", tandul: "chawal (rice)", rice: "chawal (rice)",
+  godhi: "atta (flour)", flour: "atta (flour)",
+  sakkare: "chini (sugar)", sakkarai: "chini (sugar)", panchadara: "chini (sugar)", sakhar: "chini (sugar)",
+  bele: "dal", paruppu: "dal", pappu: "dal",
+  enne: "tel (oil)", ennai: "tel (oil)", noone: "tel (oil)",
+  uppu: "namak (salt)", salt: "namak (salt)",
+  haalu: "dudh (milk)", paal: "dudh (milk)", paalu: "dudh (milk)",
+  tuppa: "ghee",
 };
 
 const BRAND_PREFIXES = new Set([
@@ -78,7 +93,19 @@ const BRAND_PREFIXES = new Set([
 
 const KNOWN_PRODUCTS = new Set(Object.keys(PRODUCT_FIXES));
 
-const TIME_WORDS = new Set(["kal", "aaj", "parso", "abhi", "tak", "tomorrow", "today"]);
+const TIME_WORDS = new Set(["kal", "aaj", "parso", "abhi", "tak", "tomorrow", "today", "ivattu", "naale"]);
+
+const QUERY_WORDS = new Set([
+  "kitna", "kitni", "kitne", "eshtu", "evvalavu", "entha", "kitti",
+  "batao", "bataiye", "bacha", "bache", "balance", "hisaab", "hisab",
+  "sale", "sales", "kamai", "status", "check", "remaining",
+]);
+
+const ACTION_VERBS = new Set([
+  "bhej", "bhejo", "likh", "likho", "jama", "wasooli", "add", "daal", "daalo",
+  "kalisi", "kodi", "anuppunga", "kodu", "pampandi", "ivvandi", "pathva", "dya",
+  "clear", "mila", "dena", "lena", "chukta",
+]);
 
 const NON_PARTY_WORDS = new Set<string>([
   ...Object.keys(NUM_WORDS),
@@ -90,8 +117,9 @@ const NON_PARTY_WORDS = new Set<string>([
   ...SEPARATORS,
   ...KNOWN_PRODUCTS,
   ...TIME_WORDS,
+  ...QUERY_WORDS,
   "unka", "unke", "unki", "mera", "meri", "aapka", "sab", "kuch", "koi",
-  "ji", "new",
+  "ji", "new", "total", "stock", "inventory",
 ]);
 
 // Note: "new" is allowed inside multi-word store names like "New Gupta Store",
@@ -190,17 +218,80 @@ function transliterateDevanagariWord(word: string): string {
   return out;
 }
 
+const REGIONAL_DIGITS: Record<string, string> = {
+  ...DEVANAGARI_DIGITS,
+  "೦": "0", "೧": "1", "೨": "2", "೩": "3", "೪": "4",
+  "೫": "5", "೬": "6", "೭": "7", "೮": "8", "೯": "9",
+  "௦": "0", "௧": "1", "௨": "2", "௩": "3", "௪": "4",
+  "௫": "5", "௬": "6", "௭": "7", "௮": "8", "௯": "9",
+  "౦": "0", "౧": "1", "౨": "2", "౩": "3", "౪": "4",
+  "౫": "5", "౬": "6", "౭": "7", "౮": "8", "౯": "9",
+};
+
+const REGIONAL_SCRIPT_WORDS: Record<string, string> = {
+  // Kannada
+  ಅಕ್ಕಿ: "akki", ಗೋಧಿ: "godhi", ಸಕ್ಕರೆ: "sakkare", ಬೇಳೆ: "bele", ಎಣ್ಣೆ: "enne",
+  ಉಪ್ಪು: "uppu", ಹಾಲು: "haalu", ತುಪ್ಪ: "tuppa", ಕಿಲೋ: "kg", ಕೆಜಿ: "kg",
+  ಪ್ಯಾಕೆಟ್: "packet", ಲೀಟರ್: "litre", ಗುಪ್ತಾ: "gupta", ಶರ್ಮಾ: "sharma",
+  ವರ್ಮಾ: "verma", ಪಟೇಲ್: "patel", ಸ್ಟೋರ್: "store", ಕಿರಾಣಾ: "kirana",
+  ಗೆ: "ge", ಕಳುಹಿಸಿ: "kalisi", ಕೊಡಿ: "kodi", ಉಧಾರ್: "udhaar", ಬಾಕಿ: "baki",
+  ಎಷ್ಟು: "eshtu", ಇವತ್ತು: "ivattu", ನಾಳೆ: "naale", ಮತ್ತು: "mattu",
+  // Tamil
+  அரிசி: "arisi", சர்க்கரை: "sakkarai", பருப்பு: "paruppu", எண்ணெய்: "ennai",
+  உப்பு: "uppu", பால்: "paal", கிலோ: "kg", பாக்கெட்: "packet", லிட்டர்: "litre",
+  குப்தா: "gupta", சர்மா: "sharma", ஸ்டோர்: "store", அனுப்புங்க: "anuppunga",
+  // Telugu
+  బియ్యం: "biyyam", పంచదార: "panchadara", పప్పు: "pappu", నూనె: "noone",
+  ఉప్పు: "uppu", పాలు: "paalu", కిలో: "kg", గుప్తా: "gupta", స్టోర్: "store", పంపండి: "pampandi",
+  // Marathi additions over Devanagari
+  तांदूळ: "tandul", तांदुळ: "tandul", साखर: "sakhar", पाठवा: "pathva", द्या: "dya", किती: "kitti",
+};
+
+export function detectInputLanguage(input: string): string {
+  if (/[\u0C80-\u0CFF]/.test(input)) return "kannada";
+  if (/[\u0B80-\u0BFF]/.test(input)) return "tamil";
+  if (/[\u0C00-\u0C7F]/.test(input)) return "telugu";
+  const lower = input.toLowerCase();
+  if (/\b(akki|sakkare|bele|enne|haalu|tuppa|kalisi|kodi|eshtu|ivattu|naale)\b/.test(lower)) {
+    return "kannada";
+  }
+  if (/\b(arisi|sakkarai|paruppu|ennai|anuppunga|evvalavu)\b/.test(lower)) {
+    return "tamil";
+  }
+  if (/\b(biyyam|panchadara|pappu|noone|pampandi|entha)\b/.test(lower)) {
+    return "telugu";
+  }
+  if (/\b(tandul|sakhar|pathva|kitti)\b/.test(lower) || /[\u0900-\u097F]/.test(input) && /पाठवा|तांद/.test(input)) {
+    return "marathi";
+  }
+  if (/[\u0900-\u097F]/.test(input)) return "hindi";
+  return "hinglish";
+}
+
 export function normalizeDevanagari(input: string): string {
-  let s = input.replace(/[०-९]/g, (d) => DEVANAGARI_DIGITS[d] ?? d);
+  let s = input.replace(/[\u200c\u200d]/g, "");
+  s = s.replace(/[०-९೦-೯௦-௯౦-౯]/g, (d) => REGIONAL_DIGITS[d] ?? d);
   s = s.replace(/[।॥]/g, " ");
-  if (!/[\u0900-\u097F]/.test(s)) return s;
+
+  // Handle Kannada/Tamil/Telugu script tokens & attached postpositions ("ಸ್ಟೋರ್‌ಗೆ" / "storeಗೆ")
+  if (/[\u0C80-\u0CFF\u0B80-\u0BFF\u0C00-\u0C7F]/.test(s)) {
+    s = s.replace(/([\u0C80-\u0CFF]+)ಗೆ(?=\s|$)/g, "$1 ge ");
+    s = s.replace(/([\u0B80-\u0BFF]+)க்கு(?=\s|$)/g, "$1 ku ");
+    s = s.replace(/([\u0C00-\u0C7F]+)కి(?=\s|$)/g, "$1 ki ");
+    s = s.replace(/[\u0C80-\u0CFF\u0B80-\u0BFF\u0C00-\u0C7F]+/g, (tok) => {
+      const mapped = REGIONAL_SCRIPT_WORDS[tok];
+      return mapped ? ` ${mapped} ` : ` ${tok} `;
+    });
+  }
+
+  if (!/[\u0900-\u097F]/.test(s)) return s.replace(/\s+/g, " ").trim();
 
   for (const [dev, rom] of DEVANAGARI_PHRASES) {
     s = s.split(dev).join(` ${rom} `);
   }
-  // Replace contiguous Devanagari runs via dictionary or fallback transliteration.
+  // Replace contiguous Devanagari runs via regional/Devanagari dictionary or fallback transliteration.
   s = s.replace(/[\u0900-\u097F]+/g, (tok) => {
-    const mapped = DEVANAGARI_WORDS[tok];
+    const mapped = REGIONAL_SCRIPT_WORDS[tok] ?? DEVANAGARI_WORDS[tok];
     return ` ${mapped ?? transliterateDevanagariWord(tok)} `;
   });
   return s.replace(/\s+/g, " ").trim();
@@ -208,7 +299,7 @@ export function normalizeDevanagari(input: string): string {
 
 function preprocessTokens(input: string): string[] {
   let s = normalizeDevanagari(input).toLowerCase();
-  // Pre-split attached currency symbols/suffixes, units, and glued Hindi verbs before tokenization.
+  // Pre-split attached currency symbols/suffixes, units, and glued Hindi/regional verbs before tokenization.
   s = s.replace(/\b(bhej|likh|kar|de|rakh)(do|dena|lo|diya|dijiye)\b/g, "$1 $2");
   s = s.replace(/₹\s*(\d+(?:\.\d+)?)/g, " $1 rupaye ");
   s = s.replace(/(\d+(?:\.\d+)?)\s*\/-/g, " $1 rupaye ");
@@ -220,6 +311,7 @@ function preprocessTokens(input: string): string[] {
   s = s.replace(/\brs\.(?=\s|,|$)/g, "rs");
   s = s.replace(/,/g, " , ");
   s = s.replace(/[.!?]+(?=\s|$)/g, " ");
+  s = s.replace(/\?+/g, " ");
   return s.split(/\s+/).filter(Boolean);
 }
 
@@ -334,13 +426,16 @@ function extractPartySpan(tokens: string[]): { party: string; span: [number, num
     }
   }
 
-  // Pass 3: "<Name> ka/ki/se/ko/ke liye"
+  // Pass 3: "<Name> ka/ki/se/ko/ke liye/ge/ku/la"
   for (let i = 1; i < tokens.length; i++) {
     const isPost =
       tokens[i] === "ka" ||
       tokens[i] === "ki" ||
       tokens[i] === "se" ||
       tokens[i] === "ko" ||
+      tokens[i] === "ge" ||
+      tokens[i] === "ku" ||
+      tokens[i] === "la" ||
       (tokens[i] === "ke" && tokens[i + 1] === "liye");
     if (!isPost) continue;
 
@@ -396,6 +491,7 @@ function normalizeUnit(u: string): string {
 }
 
 export function parseDemo(input: string): ParsedEntry {
+  const language = detectInputLanguage(input);
   const tokensAll = preprocessTokens(input);
   const lower = tokensAll.join(" ");
 
@@ -403,11 +499,51 @@ export function parseDemo(input: string): ParsedEntry {
   const hasCurrency = tokensAll.some((t) => CURRENCY_WORDS.has(t));
   const missing: string[] = [];
 
+  // Voice Q&A query detection (never intercepts actual transaction commands)
+  const hasQuerySignal = tokensAll.some((t) => QUERY_WORDS.has(t));
+  const hasActionSignal = tokensAll.some((t) => ACTION_VERBS.has(t));
+  if (hasQuerySignal && !hasActionSignal) {
+    const queryTokens = tokensAll.filter((t) => !TIME_WORDS.has(t));
+    const { party: queryParty } = extractPartySpan(queryTokens);
+    const queryProductTok = queryTokens.find((t) => KNOWN_PRODUCTS.has(t));
+    const queryProduct = queryProductTok ? PRODUCT_FIXES[queryProductTok] ?? queryProductTok : null;
+
+    const asksSummary =
+      /\b(sale|sales|hisaab|hisab|kamai|summary)\b/.test(lower) ||
+      (/\b(aaj|today)\b/.test(lower) && /\btotal\b/.test(lower));
+    const asksStock =
+      /\b(stock|inventory|bacha|bache|remaining)\b/.test(lower) ||
+      (Boolean(queryProduct) && !/\b(udhaar|udhar|baki|khata|balance)\b/.test(lower));
+
+    let queryKind: ParsedEntry["queryKind"] = "general";
+    if (asksSummary && !queryParty) queryKind = "daily_summary";
+    else if (asksStock) queryKind = "stock_level";
+    else if (queryParty || /\b(udhaar|udhar|udri|baki|khata|balance)\b/.test(lower)) {
+      queryKind = "party_balance";
+    }
+
+    return parsedEntrySchema.parse({
+      intent: "query",
+      queryKind,
+      language,
+      billToKhata: false,
+      type: queryKind === "party_balance" ? "ledger" : "order",
+      ledgerAction: null,
+      items: queryKind === "stock_level" && queryProduct ? [{ product: queryProduct, quantity: 0, unit: "" }] : [],
+      party: queryParty,
+      dueDate: "",
+      amount: null,
+      confidence: 0.9,
+      missing: [],
+      clarification: "",
+    });
+  }
+
   // Due date from the normalized text, before time words are stripped.
   let dueDate = "";
   if (/\bparso\b/.test(lower)) dueDate = getIstDate(2);
-  else if (/\bkal\b|\btomorrow\b/.test(lower)) dueDate = getIstDate(1);
-  else if (/\baaj\b|\btoday\b/.test(lower)) dueDate = getIstDate(0);
+  else if (/\bkal\b|\bnaale\b|\btomorrow\b/.test(lower)) dueDate = getIstDate(1);
+  else if (/\baaj\b|\bivattu\b|\btoday\b/.test(lower)) dueDate = getIstDate(0);
 
   // Time words are never products or quantities.
   const tokens = tokensAll.filter((t) => !TIME_WORDS.has(t));
@@ -594,7 +730,15 @@ export function parseDemo(input: string): ParsedEntry {
   if (amountTokens.length > 0) amount = amountTokens[0];
 
   const type = items.length > 0 ? "order" : (hasLedgerIntent || (amount !== null && hasCurrency)) ? "ledger" : "order";
-  const ledgerAction = inferLedgerAction(tokensAll, type, amount, items.length > 0, hasCurrency);
+  const billToKhata =
+    type === "order" &&
+    items.length > 0 &&
+    amount === null &&
+    (/\b(?:udhaar|udhar|udri|khate|khata|credit)\s+(?:pe|par|mein|me|likh|likho)\b/.test(lower) ||
+      /\b(?:udhaar|udhar|udri)\b/.test(lower));
+  const ledgerAction = billToKhata
+    ? "credit_given"
+    : inferLedgerAction(tokensAll, type, amount, items.length > 0, hasCurrency);
 
   let confidence = 0.75;
   if (items.length === 0 && amount === null) {
@@ -642,6 +786,10 @@ export function parseDemo(input: string): ParsedEntry {
   }
 
   return parsedEntrySchema.parse({
+    intent: "entry",
+    queryKind: null,
+    language,
+    billToKhata,
     type,
     ledgerAction,
     items,
@@ -761,6 +909,8 @@ export function mergeDemoClarification(
   let dueDate = existing.dueDate ?? "";
   let amount: number | null = existing.amount ?? null;
   const source = existing.source ?? "";
+  const language = existing.language || replyParsed.language || detectInputLanguage(utterance);
+  const billToKhata = Boolean(existing.billToKhata || replyParsed.billToKhata);
 
   // 1. Patch items / quantity / product
   if (replyParsed.items.length > 0) {
@@ -896,6 +1046,10 @@ export function mergeDemoClarification(
   }
 
   return parsedEntrySchema.parse({
+    intent: "entry",
+    queryKind: null,
+    language,
+    billToKhata,
     type,
     ledgerAction,
     items,
