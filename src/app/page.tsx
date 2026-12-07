@@ -930,7 +930,7 @@ export default function Home() {
       {mounted && apiKey && !hasServerKey && (
         <p className="mt-6 flex items-center justify-between gap-3 rounded-card border border-[#B9D3B0] bg-[#EFF5EC] p-3 text-sm text-[#3C6B2F]">
           <span>
-            API key set — ab real model se parsing hogi ({providerDisplayName(activeProvider)}).
+            API key set — ab real model se parsing hogi. ({providerDisplayName(activeProvider)})
           </span>
           <button
             type="button"

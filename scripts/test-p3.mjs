@@ -1,6 +1,18 @@
 #!/usr/bin/env node
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
 import { chromium } from "playwright";
+
+async function launchBrowser() {
+  try {
+    return await chromium.launch({ headless: true });
+  } catch (err) {
+    if (existsSync("/usr/bin/google-chrome")) {
+      return await chromium.launch({ executablePath: "/usr/bin/google-chrome", headless: true });
+    }
+    throw err;
+  }
+}
 
 const base = process.argv[2] || "http://127.0.0.1:3000";
 
@@ -19,7 +31,7 @@ const SAMPLE_CHIPS = [
 ];
 
 await test("REC-13: html[lang='hi-Latn'], saveKey sk- validation + Enter submit, chips + resetClarify, fixed toast + dismiss, Aaj/Pichhle din", async () => {
-  const browser = await chromium.launch({ headless: true });
+  const browser = await launchBrowser();
   try {
     const context = await browser.newContext({ viewport: { width: 1024, height: 900 } });
     const page = await context.newPage();
@@ -144,7 +156,7 @@ await test("REC-13: html[lang='hi-Latn'], saveKey sk- validation + Enter submit,
 });
 
 await test("REC-13: edited?: boolean & No-edit accuracy KPI pill (clarify stays unedited, manual edit counts, persists across reload)", async () => {
-  const browser = await chromium.launch({ headless: true });
+  const browser = await launchBrowser();
   try {
     const context = await browser.newContext({ viewport: { width: 1024, height: 900 } });
     const page = await context.newPage();
@@ -215,7 +227,7 @@ await test("REC-13: edited?: boolean & No-edit accuracy KPI pill (clarify stays 
 });
 
 await test("Demo resilience: 'kg chawal gupta ji ko bhejdo', inline card Update, and Demo Voice Mic in unsupported browser", async () => {
-  const browser = await chromium.launch({ headless: true });
+  const browser = await launchBrowser();
   try {
     const context = await browser.newContext({ viewport: { width: 1024, height: 900 } });
     const page = await context.newPage();

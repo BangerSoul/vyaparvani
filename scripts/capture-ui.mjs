@@ -1,7 +1,18 @@
 #!/usr/bin/env node
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { chromium } from "playwright";
+
+async function launchBrowser() {
+  try {
+    return await chromium.launch({ headless: true });
+  } catch (err) {
+    if (existsSync("/usr/bin/google-chrome")) {
+      return await chromium.launch({ executablePath: "/usr/bin/google-chrome", headless: true });
+    }
+    throw err;
+  }
+}
 
 const baseUrl = process.argv[2] || "http://127.0.0.1:3000";
 const outPath = process.argv[3] || "decks/assets/ui-screenshot.png";
@@ -9,10 +20,10 @@ const resolvedOut = resolve(outPath);
 
 mkdirSync(dirname(resolvedOut), { recursive: true });
 
-const browser = await chromium.launch({ headless: true });
+const browser = await launchBrowser();
 try {
   const context = await browser.newContext({
-    viewport: { width: 860, height: 940 },
+    viewport: { width: 1280, height: 860 },
     deviceScaleFactor: 2,
   });
   const page = await context.newPage();

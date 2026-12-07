@@ -1,6 +1,18 @@
 #!/usr/bin/env node
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
 import { chromium } from "playwright";
+
+async function launchBrowser() {
+  try {
+    return await chromium.launch({ headless: true });
+  } catch (err) {
+    if (existsSync("/usr/bin/google-chrome")) {
+      return await chromium.launch({ executablePath: "/usr/bin/google-chrome", headless: true });
+    }
+    throw err;
+  }
+}
 
 const base = process.argv[2] || "http://127.0.0.1:3000";
 
@@ -162,7 +174,7 @@ await test("POST /api/parse handles mila, clear, dena/lena price-orders, and Hin
 
 // 3. Playwright M3 Demo-mode UI verification
 await test("Playwright M3 UI flows: Wispr/Hands-free defaults, stock deduction, Khata, WhatsApp, CSV", async () => {
-  const browser = await chromium.launch({ headless: true });
+  const browser = await launchBrowser();
   try {
     const context = await browser.newContext({ viewport: { width: 1024, height: 900 } });
     const page = await context.newPage();
@@ -233,7 +245,7 @@ await test("Playwright M3 UI flows: Wispr/Hands-free defaults, stock deduction, 
 });
 
 await test("Playwright M3 remediation flows: multi-word SKU, product-first restock, New Stock Store, Wasooli double-click, confirmed-edit draft revert", async () => {
-  const browser = await chromium.launch({ headless: true });
+  const browser = await launchBrowser();
   try {
     const context = await browser.newContext({ viewport: { width: 1024, height: 900 } });
     const page = await context.newPage();

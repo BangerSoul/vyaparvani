@@ -68,6 +68,10 @@ jobs:
           node scripts/test-m3.mjs http://127.0.0.1:3000
           node scripts/test-p3.mjs http://127.0.0.1:3000
           node scripts/test-finale-e2e.mjs http://127.0.0.1:3000
+          node scripts/test-providers.mjs http://127.0.0.1:3000
+          node scripts/test-m6.mjs http://127.0.0.1:3000
+          node scripts/test-m7.mjs http://127.0.0.1:3000
+          node scripts/test-m8.mjs http://127.0.0.1:3000
 
       - name: Upload UI screenshot artifact
         uses: actions/upload-artifact@v4
