@@ -1,0 +1,264 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { computePartyBalances } from "@/lib/store";
+import { computeOrderBill, getLowStockItems } from "@/lib/inventory";
+import { getIstDate } from "@/lib/schema";
+import type { ShopSnapshot } from "@/lib/server-store";
+
+export default function LiveCounterPage() {
+  const [shopId, setShopId] = useState("DEMO");
+  const [snapshot, setSnapshot] = useState<ShopSnapshot | null>(null);
+  const [backend, setBackend] = useState<string>("local-json");
+  const [paused, setPaused] = useState(false);
+  const [error, setError] = useState("");
+  const [lastSyncAt, setLastSyncAt] = useState<string>("");
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const raw = new URLSearchParams(window.location.search).get("shop");
+    if (raw && raw.trim()) {
+      setShopId(raw.trim().replace(/[^A-Za-z0-9_-]/g, "").slice(0, 32) || "DEMO");
+    }
+  }, []);
+
+  const fetchSnapshot = useCallback(async (targetShop: string) => {
+    try {
+      const res = await fetch(`/api/store?shop=${encodeURIComponent(targetShop)}`, {
+        cache: "no-store",
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = (await res.json()) as {
+        snapshot: ShopSnapshot;
+        backend?: string;
+      };
+      setSnapshot(data.snapshot);
+      if (data.backend) setBackend(data.backend);
+      setLastSyncAt(new Date().toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", second: "2-digit" }));
+      setError("");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Sync error");
+    }
+  }, []);
+
+  useEffect(() => {
+    void fetchSnapshot(shopId);
+    if (paused) return;
+    const id = setInterval(() => {
+      void fetchSnapshot(shopId);
+    }, 2000);
+    return () => clearInterval(id);
+  }, [shopId, paused, fetchSnapshot]);
+
+  const metrics = useMemo(() => {
+    if (!snapshot) {
+      return {
+        salesBilled: 0,
+        creditToday: 0,
+        wasooliToday: 0,
+        outstanding: 0,
+        parties: [],
+        lowStock: [],
+      };
+    }
+    const todayIso = getIstDate(0);
+    const confirmedToday = snapshot.entries.filter(
+      (e) =>
+        e.status === "confirmed" &&
+        getIstDate(0, new Date(e.createdAt)) === todayIso,
+    );
+    const salesBilled = confirmedToday
+      .filter((e) => e.type === "order")
+      .reduce((sum, e) => sum + computeOrderBill(e.items, snapshot.stock).total, 0);
+    const creditToday = confirmedToday
+      .filter((e) => e.ledgerAction === "credit_given" && e.amount)
+      .reduce((sum, e) => sum + (e.amount ?? 0), 0);
+    const wasooliToday = confirmedToday
+      .filter((e) => e.ledgerAction === "payment_received" && e.amount)
+      .reduce((sum, e) => sum + (e.amount ?? 0), 0);
+    const parties = computePartyBalances(snapshot.entries);
+    const outstanding = parties
+      .filter((p) => p.netBalance > 0)
+      .reduce((sum, p) => sum + p.netBalance, 0);
+    const lowStock = getLowStockItems(snapshot.stock);
+    return { salesBilled, creditToday, wasooliToday, outstanding, parties, lowStock };
+  }, [snapshot]);
+
+  return (
+    <main className="mx-auto max-w-4xl px-4 pb-16 pt-6 sm:px-6">
+      <header className="flex flex-wrap items-center justify-between gap-3 rounded-card border border-line bg-card p-4 shadow-sm">
+        <div>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs font-bold uppercase tracking-[0.18em] text-saffronDeep">
+              VyaparVani Live View
+            </span>
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#E5F0E4] px-2.5 py-0.5 text-xs font-semibold text-[#2E6B2E]">
+              <span className="h-2 w-2 rounded-full bg-[#2E6B2E]" />
+              {paused ? "Paused" : "Live sync (2s)"}
+            </span>
+            <span className="rounded-full bg-surface px-2.5 py-0.5 font-mono text-xs text-inkSoft">
+              Shop: {shopId} ({backend})
+            </span>
+          </div>
+          <h1 className="mt-1 text-2xl font-bold text-ink">
+            {snapshot?.shopName || "Apni Dukaan"}
+          </h1>
+          {lastSyncAt && (
+            <p className="text-xs text-inkSoft">Last synced at {lastSyncAt}</p>
+          )}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setPaused((v) => !v)}
+            className="rounded-card border border-line bg-surface px-3 py-1.5 text-xs font-semibold text-ink hover:bg-[#F3EDE0]"
+          >
+            {paused ? "Resume Live" : "Pause"}
+          </button>
+          <button
+            type="button"
+            onClick={() => void fetchSnapshot(shopId)}
+            className="rounded-card border border-line bg-surface px-3 py-1.5 text-xs font-semibold text-ink hover:bg-[#F3EDE0]"
+          >
+            Refresh
+          </button>
+          <Link
+            href="/"
+            className="rounded-card bg-ink px-3 py-1.5 text-xs font-semibold text-white hover:opacity-90"
+          >
+            ← Back to Counter
+          </Link>
+        </div>
+      </header>
+
+      {error && (
+        <p role="alert" className="mt-3 rounded-card border border-[#D8A49A] bg-[#F8E9E5] p-3 text-xs text-[#A03325]">
+          Sync warning: {error}
+        </p>
+      )}
+
+      <section aria-label="Live daily summary" className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <div className="rounded-card border border-line bg-card p-3 shadow-sm">
+          <p className="text-xs text-inkSoft">Aaj Sales (Est.)</p>
+          <p className="mt-1 font-mono text-lg font-bold text-ink">₹{metrics.salesBilled}</p>
+        </div>
+        <div className="rounded-card border border-line bg-card p-3 shadow-sm">
+          <p className="text-xs text-inkSoft">Aaj Udhaar</p>
+          <p className="mt-1 font-mono text-lg font-bold text-saffronDeep">₹{metrics.creditToday}</p>
+        </div>
+        <div className="rounded-card border border-line bg-card p-3 shadow-sm">
+          <p className="text-xs text-inkSoft">Aaj Wasooli</p>
+          <p className="mt-1 font-mono text-lg font-bold text-[#2E6B2E]">₹{metrics.wasooliToday}</p>
+        </div>
+        <div className="rounded-card border border-line bg-card p-3 shadow-sm">
+          <p className="text-xs text-inkSoft">Kul Party Baki</p>
+          <p className="mt-1 font-mono text-lg font-bold text-ink">₹{metrics.outstanding}</p>
+        </div>
+      </section>
+
+      {metrics.lowStock.length > 0 && (
+        <section aria-label="Live low stock" className="mt-4 rounded-card border border-saffron bg-[#FBF1E3] p-3">
+          <p className="text-xs font-bold text-saffronDeep">
+            Low Stock Alerts:{" "}
+            {metrics.lowStock.map((i) => `${i.sku} (${i.quantity} ${i.unit})`).join(", ")}
+          </p>
+        </section>
+      )}
+
+      <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-3">
+        <section aria-label="Live entries feed" className="space-y-3 lg:col-span-2">
+          <h2 className="text-base font-bold text-ink">
+            Live Counter Feed ({snapshot?.entries.length ?? 0})
+          </h2>
+          {!snapshot || snapshot.entries.length === 0 ? (
+            <div className="rounded-card border border-dashed border-line bg-card p-6 text-center text-sm text-inkSoft">
+              Abhi is shop ({shopId}) mein koi entry sync nahi hui hai. Main counter par voice entry
+              bolein aur yahan 2 second mein dekhein!
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {snapshot.entries.map((e) => {
+                const bill = e.type === "order" ? computeOrderBill(e.items, snapshot.stock) : null;
+                return (
+                  <article
+                    key={e.id}
+                    className="rounded-card border border-line bg-card p-4 shadow-sm"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span
+                          className={[
+                            "rounded-full px-2 py-0.5 text-[11px] font-bold uppercase",
+                            e.status === "confirmed"
+                              ? "bg-[#E5F0E4] text-[#2E6B2E]"
+                              : "bg-[#FBF1E3] text-saffronDeep",
+                          ].join(" ")}
+                        >
+                          {e.status === "confirmed" ? "Confirmed" : "Draft"}
+                        </span>
+                        <span className="font-bold text-ink">{e.party || "—"}</span>
+                      </div>
+                      <span className="text-xs text-inkSoft">
+                        {new Date(e.createdAt).toLocaleTimeString("en-IN", {
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })}
+                      </span>
+                    </div>
+                    {e.items.length > 0 && (
+                      <p className="mt-2 text-sm text-ink">
+                        {e.items.map((it) => `${it.quantity} ${it.unit} ${it.product}`).join(", ")}
+                        {bill && bill.total > 0 ? ` — Bill ₹${bill.total}` : ""}
+                      </p>
+                    )}
+                    {e.amount !== null && e.amount > 0 && (
+                      <p className="mt-1 text-xs font-semibold text-saffronDeep">
+                        {e.ledgerAction === "payment_received" ? "Wasooli" : "Udhaar"}: ₹{e.amount}
+                      </p>
+                    )}
+                    <p className="mt-1 text-xs italic text-inkSoft">“{e.source}”</p>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </section>
+
+        <section aria-label="Live party khata" className="space-y-3">
+          <h2 className="text-base font-bold text-ink">
+            Khata ({metrics.parties.length})
+          </h2>
+          {metrics.parties.length === 0 ? (
+            <div className="rounded-card border border-dashed border-line bg-card p-4 text-xs text-inkSoft">
+              Abhi koi confirmed party khata nahi hai.
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              {metrics.parties.map((p) => (
+                <div
+                  key={p.partyKey}
+                  className="rounded-card border border-line bg-card p-3 shadow-sm"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-bold text-ink">{p.party}</span>
+                    <span className="font-mono text-xs font-bold text-saffronDeep">
+                      {p.netBalance > 0
+                        ? `₹${p.netBalance} baki`
+                        : p.netBalance === 0
+                          ? "Settled"
+                          : `₹${Math.abs(p.netBalance)} adv`}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-[11px] text-inkSoft">
+                    Udhaar ₹{p.creditTotal} • Wasooli ₹{p.paidTotal}
+                  </p>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      </div>
+    </main>
+  );
+}

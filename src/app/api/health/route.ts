@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { resolveEnvProvider } from "@/lib/ai-provider";
+import { getStoreBackendName } from "@/lib/server-store";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -12,6 +13,7 @@ export async function GET() {
       status: "healthy",
       mode: envProvider ? "model" : "demo",
       provider: envProvider?.provider ?? "demo",
+      storeBackend: getStoreBackendName(),
       timestamp: new Date().toISOString(),
     },
     {

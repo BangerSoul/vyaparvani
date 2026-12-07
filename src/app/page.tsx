@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import MicControl from "@/components/MicControl";
 import EntryCard from "@/components/EntryCard";
 import BillModal from "@/components/BillModal";
+import QrSyncModal from "@/components/QrSyncModal";
 import {
   buildWasooliEntry,
   computePartyBalances,
@@ -94,7 +95,11 @@ export default function Home() {
   const [toast, setToast] = useState("");
   const [filter, setFilter] = useState<"all" | "order" | "ledger" | "khata" | "dayclose">("all");
   const [selectedPartyKey, setSelectedPartyKey] = useState<string | null>(null);
+  const [shopId, setShopId] = useState("DEMO");
   const [shopName, setShopName] = useState("Apni Dukaan");
+  const [syncStatus, setSyncStatus] = useState<"idle" | "syncing" | "synced" | "offline">("idle");
+  const [storeBackend, setStoreBackend] = useState("local-json");
+  const [showQrModal, setShowQrModal] = useState(false);
   const [billEntryId, setBillEntryId] = useState<string | null>(null);
   const [showAddSku, setShowAddSku] = useState(false);
   const [newSkuName, setNewSkuName] = useState("");
@@ -256,7 +261,59 @@ export default function Home() {
     setHydrated(true);
     setStock(loadStock());
     setStockHydrated(true);
+    try {
+      const savedName = localStorage.getItem("vyaparvani.shopName.v1");
+      if (savedName && savedName.trim()) setShopName(savedName.trim());
+
+      const urlShop = new URLSearchParams(window.location.search).get("shop");
+      const savedId = localStorage.getItem("vyaparvani.shopId.v1");
+      const resolvedId = (urlShop || savedId || `VV-${Math.random().toString(36).slice(2, 6).toUpperCase()}`)
+        .trim()
+        .replace(/[^A-Za-z0-9_-]/g, "")
+        .slice(0, 24);
+      const finalId = resolvedId || "DEMO";
+      setShopId(finalId);
+      localStorage.setItem("vyaparvani.shopId.v1", finalId);
+    } catch {
+      // ignore storage errors
+    }
   }, []);
+
+  useEffect(() => {
+    if (!mounted) return;
+    try {
+      localStorage.setItem("vyaparvani.shopName.v1", shopName);
+    } catch {
+      // ignore
+    }
+  }, [shopName, mounted]);
+
+  useEffect(() => {
+    if (!hydrated || !stockHydrated || !mounted) return;
+    setSyncStatus("syncing");
+    const timer = setTimeout(() => {
+      void fetch("/api/store", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          shopId,
+          shopName,
+          entries,
+          stock,
+        }),
+      })
+        .then(async (res) => {
+          if (!res.ok) throw new Error("sync failed");
+          const data = (await res.json()) as { backend?: string };
+          if (data.backend) setStoreBackend(data.backend);
+          setSyncStatus("synced");
+        })
+        .catch(() => {
+          setSyncStatus("offline");
+        });
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [entries, stock, shopId, shopName, hydrated, stockHydrated, mounted]);
 
   useEffect(() => {
     if (hydrated) saveEntries(entries);
@@ -759,16 +816,70 @@ export default function Home() {
   const listening = status === "listening";
 
   return (
-    <main className="mx-auto max-w-3xl px-4 pb-24 pt-8 sm:px-6">
-      <header>
-        <p className="text-xs font-bold uppercase tracking-[0.18em] text-inkSoft">VyaparVani</p>
-        <h1 className="mt-2 text-3xl font-bold leading-tight text-ink sm:text-4xl">
-          Bolo, samajh gaya, likh diya.
-        </h1>
-        <p className="mt-3 max-w-xl text-base text-inkSoft">
-          Speak naturally in Hinglish — ‘5 kg chawal Gupta store ko bhej do’ — and VyaparVani turns it
-          into a confirmed order, khata entry, or local stock update. No typing while customers wait.
-        </p>
+    <main className="mx-auto max-w-6xl px-4 pb-24 pt-6 sm:px-6">
+      <header className="flex flex-wrap items-center justify-between gap-4 rounded-card border border-line bg-card px-4 py-3.5 shadow-sm">
+        <div>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs font-bold uppercase tracking-[0.18em] text-saffronDeep">
+              VyaparVani
+            </span>
+            <span className="rounded-full bg-surface px-2.5 py-0.5 text-[11px] font-semibold text-inkSoft">
+              {activeProvider ? providerDisplayName(activeProvider) : "Demo parser"}
+            </span>
+            <span
+              className={[
+                "inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold",
+                syncStatus === "synced"
+                  ? "bg-[#E5F0E4] text-[#2E6B2E]"
+                  : syncStatus === "offline"
+                    ? "bg-[#F8E9E5] text-[#A03325]"
+                    : "bg-surface text-inkSoft",
+              ].join(" ")}
+            >
+              <span
+                className={[
+                  "h-1.5 w-1.5 rounded-full",
+                  syncStatus === "synced"
+                    ? "bg-[#2E6B2E]"
+                    : syncStatus === "offline"
+                      ? "bg-[#A03325]"
+                      : "bg-saffron",
+                ].join(" ")}
+              />
+              {syncStatus === "synced"
+                ? `Synced (${shopId})`
+                : syncStatus === "offline"
+                  ? "Offline mode"
+                  : `Live (${shopId})`}
+            </span>
+          </div>
+          <h1 className="mt-1 text-xl font-bold leading-tight text-ink sm:text-2xl">
+            Bolo, samajh gaya, likh diya.
+          </h1>
+          <p className="mt-0.5 text-xs text-inkSoft sm:text-sm">
+            Pan-India voice orders, auto-billing, khata, stock &amp; live judge view — zero typing needed.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="flex items-center gap-1.5 rounded-card border border-line bg-surface px-2.5 py-1.5 text-xs">
+            <span className="font-semibold text-inkSoft">Shop:</span>
+            <input
+              type="text"
+              aria-label="Shop name"
+              value={shopName}
+              onChange={(e) => setShopName(e.target.value)}
+              className="w-28 bg-transparent font-bold text-ink focus:outline-none sm:w-36"
+            />
+          </label>
+          <button
+            type="button"
+            onClick={() => setShowQrModal(true)}
+            className="rounded-card bg-ink px-3.5 py-2 text-xs font-bold text-white hover:opacity-90"
+          >
+            Live View QR
+          </button>
+        </div>
       </header>
 
       {/* API key status: the app must start fully usable with no key (demo parser) */}
@@ -831,10 +942,13 @@ export default function Home() {
         </p>
       )}
 
+      {/* Workspace Grid: Voice + Stock (left) & Hisaab + Entries/Khata/Day Close (right) */}
+      <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-12">
+        <div className="space-y-5 lg:col-span-5">
       {/* Mic control: the dominant element on the counter */}
       <section
         aria-label="Voice entry"
-        className="mt-8 rounded-card border border-line bg-card p-6 shadow-sm"
+        className="rounded-card border border-line bg-card p-6 shadow-sm"
       >
         <div className="flex flex-col items-center gap-6 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex flex-col items-center gap-3">
@@ -1391,12 +1505,14 @@ export default function Home() {
           )}
         </section>
       )}
+        </div>
 
+        <div className="space-y-5 lg:col-span-7">
       {/* Aaj ka Hisaab summary strip */}
       {hydrated && (
         <section
           aria-label="Aaj ka Hisaab"
-          className="mt-4 grid grid-cols-2 gap-2 rounded-card border border-line bg-card p-3 shadow-sm sm:grid-cols-4"
+          className="grid grid-cols-2 gap-2 rounded-card border border-line bg-card p-3 shadow-sm sm:grid-cols-4"
         >
           <div className="rounded border border-line/60 bg-surface/60 px-3 py-2">
             <p className="text-[11px] font-medium text-inkSoft">Aaj Sales (Est.)</p>
@@ -1418,7 +1534,7 @@ export default function Home() {
       )}
 
       {/* Entries */}
-      <section className="mt-8" aria-label="Entries">
+      <section aria-label="Entries">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2.5">
             <h2 className="text-xl font-bold text-ink">
@@ -1741,6 +1857,26 @@ export default function Home() {
           </div>
         )}
       </section>
+        </div>
+      </div>
+
+      {showQrModal && (
+        <QrSyncModal
+          shopId={shopId}
+          shopName={shopName}
+          liveUrl={`${typeof window !== "undefined" ? window.location.origin : "https://vyaparvani-iota.vercel.app"}/live?shop=${encodeURIComponent(shopId)}`}
+          backendLabel={storeBackend}
+          onChangeShopId={(nextId) => {
+            setShopId(nextId);
+            try {
+              localStorage.setItem("vyaparvani.shopId.v1", nextId);
+            } catch {
+              // ignore
+            }
+          }}
+          onClose={() => setShowQrModal(false)}
+        />
+      )}
 
       {billEntry && (
         <BillModal

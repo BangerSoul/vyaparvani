@@ -1,0 +1,17 @@
+{
+  "name": "VyaparVani",
+  "short_name": "VyaparVani",
+  "description": "Voice-first kirana order, khata, billing, and stock assistant",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#FAF6EE",
+  "theme_color": "#D97706",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

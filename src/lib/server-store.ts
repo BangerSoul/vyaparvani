@@ -1,0 +1,259 @@
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { DEFAULT_STOCK, type StockItem } from "./inventory";
+import type { Entry } from "./store";
+
+export type StoreBackend = "upstash" | "turso" | "local-json";
+
+export type ShopSnapshot = {
+  shopId: string;
+  shopName: string;
+  entries: Entry[];
+  stock: StockItem[];
+  updatedAt: string;
+};
+
+const STORE_DIR = path.join(
+  process.env.VYAPARVANI_DATA_DIR || os.tmpdir(),
+  "vyaparvani-store",
+);
+
+const g = globalThis as typeof globalThis & {
+  __vyaparvaniMemStore?: Map<string, ShopSnapshot>;
+};
+function getMemStore(): Map<string, ShopSnapshot> {
+  if (!g.__vyaparvaniMemStore) {
+    g.__vyaparvaniMemStore = new Map<string, ShopSnapshot>();
+  }
+  return g.__vyaparvaniMemStore;
+}
+
+export function sanitizeShopId(raw: string | null | undefined): string {
+  const cleaned = String(raw ?? "")
+    .trim()
+    .replace(/[^A-Za-z0-9_-]/g, "")
+    .slice(0, 32);
+  return cleaned || "DEMO";
+}
+
+export function getStoreBackendName(): StoreBackend {
+  if (process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN) {
+    return "upstash";
+  }
+  if (process.env.TURSO_DATABASE_URL && process.env.TURSO_AUTH_TOKEN) {
+    return "turso";
+  }
+  return "local-json";
+}
+
+export function createDefaultSnapshot(shopId: string): ShopSnapshot {
+  return {
+    shopId,
+    shopName: "Apni Dukaan",
+    entries: [],
+    stock: DEFAULT_STOCK.map((s) => ({ ...s })),
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+function normalizeSnapshot(raw: unknown, fallbackShopId: string): ShopSnapshot {
+  const rec = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const shopId = sanitizeShopId(typeof rec.shopId === "string" ? rec.shopId : fallbackShopId);
+  const shopName =
+    typeof rec.shopName === "string" && rec.shopName.trim()
+      ? rec.shopName.trim().slice(0, 60)
+      : "Apni Dukaan";
+  const entries = Array.isArray(rec.entries) ? (rec.entries as Entry[]) : [];
+  const stock =
+    Array.isArray(rec.stock) && rec.stock.length > 0
+      ? (rec.stock as StockItem[])
+      : DEFAULT_STOCK.map((s) => ({ ...s }));
+  const updatedAt =
+    typeof rec.updatedAt === "string" && rec.updatedAt.trim()
+      ? rec.updatedAt
+      : new Date().toISOString();
+  return { shopId, shopName, entries, stock, updatedAt };
+}
+
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit,
+  timeoutMs = 3500,
+): Promise<Response> {
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: ctrl.signal });
+  } finally {
+    clearTimeout(t);
+  }
+}
+
+async function readUpstash(shopId: string): Promise<ShopSnapshot | null> {
+  const base = process.env.UPSTASH_REDIS_REST_URL!.replace(/\/$/, "");
+  const token = process.env.UPSTASH_REDIS_REST_TOKEN!;
+  const key = encodeURIComponent(`vyaparvani:shop:${shopId}`);
+  const res = await fetchWithTimeout(`${base}/get/${key}`, {
+    headers: { Authorization: `Bearer ${token}` },
+    cache: "no-store",
+  });
+  if (!res.ok) return null;
+  const body = (await res.json()) as { result?: string | null };
+  if (!body.result) return null;
+  return normalizeSnapshot(JSON.parse(body.result), shopId);
+}
+
+async function writeUpstash(snapshot: ShopSnapshot): Promise<void> {
+  const base = process.env.UPSTASH_REDIS_REST_URL!.replace(/\/$/, "");
+  const token = process.env.UPSTASH_REDIS_REST_TOKEN!;
+  const key = `vyaparvani:shop:${snapshot.shopId}`;
+  await fetchWithTimeout(base, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(["SET", key, JSON.stringify(snapshot), "EX", 60 * 60 * 24 * 14]),
+  });
+}
+
+function getTursoHttpUrl(): string {
+  return process.env.TURSO_DATABASE_URL!.replace(/^libsql:\/\//i, "https://").replace(/\/$/, "");
+}
+
+async function tursoPipeline(requests: unknown[]): Promise<Response> {
+  return fetchWithTimeout(`${getTursoHttpUrl()}/v2/pipeline`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${process.env.TURSO_AUTH_TOKEN!}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ requests }),
+  });
+}
+
+async function readTurso(shopId: string): Promise<ShopSnapshot | null> {
+  const res = await tursoPipeline([
+    {
+      type: "execute",
+      stmt: {
+        sql: "CREATE TABLE IF NOT EXISTS shop_snapshots (shop_id TEXT PRIMARY KEY, payload TEXT NOT NULL, updated_at TEXT NOT NULL)",
+      },
+    },
+    {
+      type: "execute",
+      stmt: {
+        sql: "SELECT payload FROM shop_snapshots WHERE shop_id = ?",
+        args: [{ type: "text", value: shopId }],
+      },
+    },
+    { type: "close" },
+  ]);
+  if (!res.ok) return null;
+  const data = (await res.json()) as {
+    results?: Array<{
+      response?: { result?: { rows?: Array<Array<{ value?: string }>> } };
+    }>;
+  };
+  const payload = data.results?.[1]?.response?.result?.rows?.[0]?.[0]?.value;
+  if (!payload) return null;
+  return normalizeSnapshot(JSON.parse(payload), shopId);
+}
+
+async function writeTurso(snapshot: ShopSnapshot): Promise<void> {
+  await tursoPipeline([
+    {
+      type: "execute",
+      stmt: {
+        sql: "CREATE TABLE IF NOT EXISTS shop_snapshots (shop_id TEXT PRIMARY KEY, payload TEXT NOT NULL, updated_at TEXT NOT NULL)",
+      },
+    },
+    {
+      type: "execute",
+      stmt: {
+        sql: "INSERT OR REPLACE INTO shop_snapshots (shop_id, payload, updated_at) VALUES (?, ?, ?)",
+        args: [
+          { type: "text", value: snapshot.shopId },
+          { type: "text", value: JSON.stringify(snapshot) },
+          { type: "text", value: snapshot.updatedAt },
+        ],
+      },
+    },
+    { type: "close" },
+  ]);
+}
+
+async function readLocalJson(shopId: string): Promise<ShopSnapshot | null> {
+  const filePath = path.join(STORE_DIR, `${shopId}.json`);
+  try {
+    const raw = await fs.readFile(filePath, "utf8");
+    const snap = normalizeSnapshot(JSON.parse(raw), shopId);
+    getMemStore().set(shopId, snap);
+    return snap;
+  } catch {
+    return getMemStore().get(shopId) ?? null;
+  }
+}
+
+async function writeLocalJson(snapshot: ShopSnapshot): Promise<void> {
+  getMemStore().set(snapshot.shopId, snapshot);
+  try {
+    await fs.mkdir(STORE_DIR, { recursive: true });
+    const filePath = path.join(STORE_DIR, `${snapshot.shopId}.json`);
+    await fs.writeFile(filePath, JSON.stringify(snapshot), "utf8");
+  } catch {
+    // fallback safely to in-memory map if filesystem is read-only
+  }
+}
+
+export async function loadShopSnapshot(rawShopId: string | null | undefined): Promise<{
+  backend: StoreBackend;
+  snapshot: ShopSnapshot;
+}> {
+  const shopId = sanitizeShopId(rawShopId);
+  const backend = getStoreBackendName();
+
+  try {
+    if (backend === "upstash") {
+      const snap = await readUpstash(shopId);
+      if (snap) return { backend, snapshot: snap };
+    } else if (backend === "turso") {
+      const snap = await readTurso(shopId);
+      if (snap) return { backend, snapshot: snap };
+    }
+  } catch {
+    // fall through cleanly to local fallback
+  }
+
+  const local = await readLocalJson(shopId);
+  return { backend, snapshot: local ?? createDefaultSnapshot(shopId) };
+}
+
+export async function saveShopSnapshot(input: {
+  shopId?: string;
+  shopName?: string;
+  entries?: Entry[];
+  stock?: StockItem[];
+}): Promise<{ backend: StoreBackend; snapshot: ShopSnapshot }> {
+  const snapshot = normalizeSnapshot(
+    {
+      ...input,
+      updatedAt: new Date().toISOString(),
+    },
+    sanitizeShopId(input.shopId),
+  );
+  const backend = getStoreBackendName();
+
+  try {
+    if (backend === "upstash") {
+      await writeUpstash(snapshot);
+    } else if (backend === "turso") {
+      await writeTurso(snapshot);
+    }
+  } catch {
+    // preserve local backup regardless of remote error
+  }
+  await writeLocalJson(snapshot);
+  return { backend, snapshot };
+}
