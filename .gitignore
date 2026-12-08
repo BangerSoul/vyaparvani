@@ -5,6 +5,7 @@ node_modules/
 out/
 dist/
 *.log
+eval/audio/last-run.json
 .tmp-eval/
 .DS_Store
 next-env.d.ts

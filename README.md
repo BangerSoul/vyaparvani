@@ -133,6 +133,21 @@ node scripts/bench-latency.mjs http://127.0.0.1:3000    # N=30 parse latency ben
 - **Demo Mode (`₹0` rule parser):** Server `X-Parse-Ms` `p50=1ms`, `p95=1ms`, `p99=1ms` (Client RTT `p50=3ms`, `p95=6ms`, `p99=61ms`).
 - **Voice Budget Guard:** Model calls race a `1400ms` (`VOICE_BUDGET_MS`) budget timer and cleanly degrade to Demo fallback (`degraded: true`) instead of blocking the counter.
 
+### Audio Eval (`eval/audio`)
+
+End-to-end ASR + Parse accuracy & Word Error Rate (WER) across Hinglish, Hindi, Kannada, Tamil, Telugu, and Marathi clips:
+
+```bash
+# Offline manifest & parse verification (CI-verified on 6 synthetic WAV placeholders)
+node scripts/eval-audio.mjs --transcripts http://127.0.0.1:3000
+
+# Live Whisper/Gemini ASR + Parse + WER (drop real clips into eval/audio/clips/)
+GROQ_API_KEY=gsk_... node scripts/eval-audio.mjs http://127.0.0.1:3000
+```
+
+- **Synthetic CI baseline (`--transcripts`):** `6/6 (100%)` manifest parse accuracy (`eval/audio/last-run.json`).
+- **Real phone recordings (20 clips):** _Pending live field recording run (WER: __% | End-to-End Parse Accuracy: __/20 | Latency p50/p95: __ms / __ms)._
+
 ---
 
 ## Live Stage Counter Flow

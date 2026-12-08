@@ -1,0 +1,110 @@
+[
+  {
+    "id": "aud-01-hinglish",
+    "file": "clips/01-hinglish.wav",
+    "language": "hinglish",
+    "synthetic": true,
+    "transcript": "5 kg chawal Gupta store ko bhej do",
+    "expected": {
+      "intent": "entry",
+      "type": "order",
+      "ledgerAction": null,
+      "items": [["chawal", 5, "kg"]],
+      "party": "Gupta Store",
+      "dueDate": "",
+      "amount": null,
+      "needsClarification": false
+    },
+    "notes": "Synthetic WAV fixture; replace with 16kHz/mono real phone recording before live ASR bench"
+  },
+  {
+    "id": "aud-02-hindi",
+    "file": "clips/02-hindi.wav",
+    "language": "hindi",
+    "synthetic": true,
+    "transcript": "शर्मा किराना का ५०० रुपये उधार जमा हो गया",
+    "expected": {
+      "intent": "entry",
+      "type": "ledger",
+      "ledgerAction": "payment_received",
+      "items": [],
+      "party": "Sharma Kirana",
+      "dueDate": "",
+      "amount": 500,
+      "needsClarification": false
+    },
+    "notes": "Synthetic WAV fixture; Devanagari ledger payment"
+  },
+  {
+    "id": "aud-03-kannada",
+    "file": "clips/03-kannada.wav",
+    "language": "kannada",
+    "synthetic": true,
+    "transcript": "ಗುಪ್ತಾ ಸ್ಟೋರ್ ಗೆ 3 ಕಿಲೋ ಸಕ್ಕರೆ ಕೊಡಿ",
+    "expected": {
+      "intent": "entry",
+      "type": "order",
+      "ledgerAction": null,
+      "items": [["chini", 3, "kg"]],
+      "party": "Gupta Store",
+      "dueDate": "",
+      "amount": null,
+      "needsClarification": false
+    },
+    "notes": "Synthetic WAV fixture; Kannada script order"
+  },
+  {
+    "id": "aud-04-tamil",
+    "file": "clips/04-tamil.wav",
+    "language": "tamil",
+    "synthetic": true,
+    "transcript": "சர்மா ஸ்டோர் 4 கிலோ பருப்பு அனுப்புங்க",
+    "expected": {
+      "intent": "entry",
+      "type": "order",
+      "ledgerAction": null,
+      "items": [["dal", 4, "kg"]],
+      "party": "Sharma Store",
+      "dueDate": "",
+      "amount": null,
+      "needsClarification": false
+    },
+    "notes": "Synthetic WAV fixture; Tamil script order"
+  },
+  {
+    "id": "aud-05-telugu",
+    "file": "clips/05-telugu.wav",
+    "language": "telugu",
+    "synthetic": true,
+    "transcript": "గుప్తా స్టోర్ 2 కిలో పంచదార పంపండి",
+    "expected": {
+      "intent": "entry",
+      "type": "order",
+      "ledgerAction": null,
+      "items": [["chini", 2, "kg"]],
+      "party": "Gupta Store",
+      "dueDate": "",
+      "amount": null,
+      "needsClarification": false
+    },
+    "notes": "Synthetic WAV fixture; Telugu script order"
+  },
+  {
+    "id": "aud-06-marathi",
+    "file": "clips/06-marathi.wav",
+    "language": "marathi",
+    "synthetic": true,
+    "transcript": "शर्मा स्टोर ला 2 किलो साखर पाठवा",
+    "expected": {
+      "intent": "entry",
+      "type": "order",
+      "ledgerAction": null,
+      "items": [["chini", 2, "kg"]],
+      "party": "Sharma Store",
+      "dueDate": "",
+      "amount": null,
+      "needsClarification": false
+    },
+    "notes": "Synthetic WAV fixture; Marathi order"
+  }
+]
