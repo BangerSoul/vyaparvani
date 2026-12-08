@@ -145,7 +145,11 @@ for (let idx = 0; idx < CASES.length; idx++) {
     const res = await fetch(`${base}/api/parse`, {
       method: "POST",
       headers,
-      body: JSON.stringify({ utterance: c.utterance }),
+      body: JSON.stringify(
+        useLlm
+          ? { utterance: c.utterance, budgetMs: 15000 }
+          : { utterance: c.utterance },
+      ),
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     parsed = await res.json();

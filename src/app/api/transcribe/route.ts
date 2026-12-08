@@ -58,6 +58,7 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  const started = performance.now();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TRANSCRIBE_TIMEOUT_MS);
   const label = providerDisplayName(resolved.provider);
@@ -70,7 +71,11 @@ export async function POST(req: NextRequest) {
       prompt: KIRANA_WHISPER_PROMPT,
       abortSignal: controller.signal,
     });
-    return NextResponse.json({ text, provider: resolved.provider });
+    const durationMs = Math.max(1, Math.round(performance.now() - started));
+    return NextResponse.json(
+      { text, provider: resolved.provider, durationMs },
+      { headers: { "X-Transcribe-Ms": String(durationMs) } },
+    );
   } catch (err: unknown) {
     if (err instanceof ProviderHttpError) {
       if (err.statusCode === 401) {

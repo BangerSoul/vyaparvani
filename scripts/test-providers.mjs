@@ -27,17 +27,42 @@ await test("GET /api/parse reports hasServerKey=false and serverProvider=null wi
   assert.equal(data.serverProvider, null);
 });
 
-await test("POST /api/parse returns provider='demo' in zero-key Demo mode", async () => {
+await test("POST /api/parse returns provider='demo' and X-Parse-Ms header in zero-key Demo mode", async () => {
   const res = await fetch(`${base}/api/parse`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ utterance: "5 kg chawal Gupta store ko bhej do" }),
   });
   assert.equal(res.status, 200);
+  const hdrMs = Number(res.headers.get("x-parse-ms"));
+  assert.ok(Number.isFinite(hdrMs) && hdrMs >= 0, `Expected X-Parse-Ms header, got ${res.headers.get("x-parse-ms")}`);
   const data = await res.json();
   assert.equal(data.mode, "demo");
   assert.equal(data.provider, "demo");
+  assert.equal(typeof data.durationMs, "number");
   assert.equal(data.entries[0].party, "Gupta Store");
+});
+
+await test("POST /api/parse respects VOICE_BUDGET_MS (budgetMs=1) and degrades to demo cleanly", async () => {
+  const started = Date.now();
+  const res = await fetch(`${base}/api/parse`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "x-api-key": "sk-slow_budget_test_key_12345",
+    },
+    body: JSON.stringify({
+      utterance: "5 kg chawal Gupta store ko bhej do",
+      budgetMs: 1,
+    }),
+  });
+  const elapsed = Date.now() - started;
+  assert.equal(res.status, 200, "Expired voice budget should degrade cleanly to 200 demo fallback");
+  const data = await res.json();
+  assert.equal(data.mode, "demo");
+  assert.equal(data.degraded, true);
+  assert.equal(data.entries[0].party, "Gupta Store");
+  assert.ok(elapsed < 1200, `Expected degraded fallback fast, took ${elapsed}ms`);
 });
 
 await test("POST /api/parse routes invalid Groq/Gemini/OpenAI keys cleanly without 500", async () => {

@@ -193,7 +193,15 @@ export default function EntryCard({
           )}
           {entry.mode === "demo" && (
             <span className="hidden rounded-full bg-[#EFEAE0] px-2.5 py-0.5 text-xs text-inkSoft sm:inline">
-              Demo parser
+              {entry.degraded ? "Demo fallback (timeout)" : "Demo parser"}
+            </span>
+          )}
+          {typeof entry.parseMs === "number" && (
+            <span
+              aria-label={`Parsed in ${entry.parseMs}ms`}
+              className="rounded-full bg-surface px-2 py-0.5 font-mono text-[11px] font-semibold text-inkSoft"
+            >
+              ⚡ {entry.parseMs}ms
             </span>
           )}
         </div>

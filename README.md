@@ -120,13 +120,18 @@ npm run eval -- http://127.0.0.1:3000
 # Core & Round 3 E2E Test Suites
 node scripts/test-p0.mjs http://127.0.0.1:3000          # 14 parser edge/clarify API checks
 node scripts/test-m3.mjs http://127.0.0.1:3000          # 11 ASR, Khata, Stock & WhatsApp UI flows
-node scripts/test-p3.mjs http://127.0.0.1:3000          # 3 BYOK validation, sample chip & No-edit KPI checks
+node scripts/test-p3.mjs http://127.0.0.1:3000          # 5 BYOK, Mic VAD, mute & No-edit KPI checks
 node scripts/test-finale-e2e.mjs http://127.0.0.1:3000  # 4-beat end-to-end finale counter loop
-node scripts/test-providers.mjs http://127.0.0.1:3000   # 5 multi-provider Groq/Gemini/OpenAI routing checks
-node scripts/test-m6.mjs http://127.0.0.1:3000          # 8 pan-India regional & Voice Q&A UI checks
+node scripts/test-providers.mjs http://127.0.0.1:3000   # 6 multi-provider & budget fallback checks
+node scripts/test-m6.mjs http://127.0.0.1:3000          # 9 pan-India, lang switcher & Voice Q&A UI checks
 node scripts/test-m7.mjs http://127.0.0.1:3000          # 6 rate card, Kaccha Bill & Day Close UI checks
 node scripts/test-m8.mjs http://127.0.0.1:3000          # 7 /api/store sync, QR SVG, /live 2s poll & PWA checks
+node scripts/bench-latency.mjs http://127.0.0.1:3000    # N=30 parse latency benchmark
 ```
+
+**Measured Latency (`node scripts/bench-latency.mjs`, N=30 varied utterances):**
+- **Demo Mode (`₹0` rule parser):** Server `X-Parse-Ms` `p50=1ms`, `p95=1ms`, `p99=1ms` (Client RTT `p50=3ms`, `p95=6ms`, `p99=61ms`).
+- **Voice Budget Guard:** Model calls race a `1400ms` (`VOICE_BUDGET_MS`) budget timer and cleanly degrade to Demo fallback (`degraded: true`) instead of blocking the counter.
 
 ---
 

@@ -22,6 +22,7 @@ import {
 
 export const runtime = "nodejs";
 
+const VOICE_BUDGET_MS = 1400;
 const MODEL_TIMEOUT_MS = 15000;
 const TOTAL_BUDGET_MS = 25000;
 const MIN_RETRY_ATTEMPT_MS = 3000;
@@ -50,9 +51,16 @@ export async function GET() {
 export async function POST(req: NextRequest) {
   let utterance = "";
   let existingEntry: ExistingDraftInput | undefined;
+  let rawBudgetMs: number | undefined;
   try {
     const body = await req.json();
     utterance = String(body?.utterance ?? "").slice(0, 500);
+    if (body?.budgetMs !== undefined && Number.isFinite(Number(body.budgetMs))) {
+      rawBudgetMs = Number(body.budgetMs);
+    } else if (req.nextUrl.searchParams.has("budgetMs")) {
+      const q = Number(req.nextUrl.searchParams.get("budgetMs"));
+      if (Number.isFinite(q)) rawBudgetMs = q;
+    }
     if (body?.existingEntry !== undefined && body?.existingEntry !== null) {
       const parsedExisting = existingEntrySchema.safeParse(body.existingEntry);
       if (!parsedExisting.success) {
@@ -70,6 +78,11 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "utterance is required" }, { status: 400 });
   }
 
+  const voiceBudgetMs =
+    rawBudgetMs !== undefined
+      ? Math.max(1, Math.min(TOTAL_BUDGET_MS, Math.round(rawBudgetMs)))
+      : VOICE_BUDGET_MS;
+
   // Server env key first; otherwise a per-request key the user typed into the
   // app (kept in their browser session, never logged or persisted here).
   const headerKey = (
@@ -80,23 +93,36 @@ export async function POST(req: NextRequest) {
   const preferredProvider = req.headers.get(PROVIDER_HEADER);
   const resolved = resolveServerProvider(headerKey, preferredProvider);
   const started = Date.now();
+  const perfStart = performance.now();
+
+  const runDemoEntries = () =>
+    existingEntry
+      ? [mergeDemoClarification(utterance, existingEntry)]
+      : parseDemoUtterance(utterance);
 
   if (!resolved) {
     // Demo mode: local rule-based parser, clearly not the real model.
     try {
-      const entries = existingEntry
-        ? [mergeDemoClarification(utterance, existingEntry)]
-        : parseDemoUtterance(utterance);
+      const entries = runDemoEntries();
+      const durationMs = Math.max(1, Math.round(performance.now() - perfStart));
       console.log(JSON.stringify({
         mode: "demo",
         provider: "demo",
         model: "rule-based",
         clarify: Boolean(existingEntry),
-        latencyMs: Date.now() - started,
+        latencyMs: durationMs,
         utteranceLength: utterance.length,
         entries: entries.length,
       }));
-      return NextResponse.json({ entries, mode: "demo", provider: "demo" });
+      return NextResponse.json(
+        { entries, mode: "demo", provider: "demo", durationMs },
+        {
+          headers: {
+            "X-Parse-Ms": String(durationMs),
+            "X-Parse-Provider": "demo",
+          },
+        },
+      );
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       return NextResponse.json(
@@ -112,101 +138,168 @@ export async function POST(req: NextRequest) {
     ? `Existing draft entry JSON:\n${JSON.stringify(existingEntry)}\n\nUser clarification reply: "${utterance}"\nReturn a single merged entry in "entries" with missing fields patched in place.`
     : utterance;
 
-  for (let attempt = 0; attempt <= MAX_429_RETRIES; attempt++) {
-    const remainingBudget = TOTAL_BUDGET_MS - (Date.now() - started);
-    if (remainingBudget <= 0) {
+  const budgetController = new AbortController();
+  const combinedController = new AbortController();
+  const onReqAbort = () => combinedController.abort();
+  const onBudgetAbort = () => combinedController.abort();
+  req.signal.addEventListener("abort", onReqAbort, { once: true });
+  budgetController.signal.addEventListener("abort", onBudgetAbort, { once: true });
+
+  const buildDegradedResponse = () => {
+    try {
+      const entries = runDemoEntries();
+      const durationMs = Math.max(1, Math.round(performance.now() - perfStart));
+      return NextResponse.json(
+        {
+          entries,
+          mode: "demo",
+          provider: "demo",
+          degraded: true,
+          degradedFrom: resolved.provider,
+          durationMs,
+        },
+        {
+          headers: {
+            "X-Parse-Ms": String(durationMs),
+            "X-Parse-Provider": "demo-fallback",
+          },
+        },
+      );
+    } catch {
       return NextResponse.json(
         { error: "Model request timed out — thodi der baad dobara koshish kijiye." },
         { status: 504 },
       );
     }
+  };
 
-    const timeoutMs = Math.max(1, Math.min(MODEL_TIMEOUT_MS, remainingBudget));
-    try {
-      const { entries, usage } = await callModelOnce({
-        resolved,
-        system: systemPrompt,
-        prompt,
-        timeoutMs,
-        outerSignal: req.signal,
-      });
-      console.log(JSON.stringify({
-        mode: "model",
-        provider: resolved.provider,
-        model: attempt > 0 ? `${resolved.model} (retry ${attempt})` : resolved.model,
-        clarify: Boolean(existingEntry),
-        latencyMs: Date.now() - started,
-        promptTokens: usage?.promptTokens,
-        completionTokens: usage?.completionTokens,
-        entries: entries.length,
-      }));
-      return NextResponse.json({ entries, mode: "model", provider: resolved.provider });
-    } catch (err: unknown) {
-      if (isAbortError(err)) {
-        return NextResponse.json(
-          { error: "Model request timed out — thodi der baad dobara koshish kijiye." },
-          { status: 504 },
-        );
+  let budgetTimer: ReturnType<typeof setTimeout> | null = null;
+  const budgetTimeoutPromise = new Promise<"budget_timeout">((resolve) => {
+    budgetTimer = setTimeout(() => {
+      budgetController.abort();
+      resolve("budget_timeout");
+    }, voiceBudgetMs);
+  });
+
+  const modelWork = (async (): Promise<NextResponse> => {
+    for (let attempt = 0; attempt <= MAX_429_RETRIES; attempt++) {
+      const remainingBudget = Math.min(TOTAL_BUDGET_MS, voiceBudgetMs) - (Date.now() - started);
+      if (remainingBudget <= 0) {
+        return buildDegradedResponse();
       }
 
-      const { statusCode, message, responseBody } = extractErrorInfo(err);
-      const combinedText = `${message}\n${responseBody}`;
-
-      if (
-        statusCode === 401 ||
-        /invalid_api_key|incorrect api key|unauthorized|api_key_invalid/i.test(combinedText)
-      ) {
+      const timeoutMs = Math.max(1, Math.min(MODEL_TIMEOUT_MS, remainingBudget));
+      try {
+        const { entries, usage } = await callModelOnce({
+          resolved,
+          system: systemPrompt,
+          prompt,
+          timeoutMs,
+          outerSignal: combinedController.signal,
+        });
+        const durationMs = Math.max(1, Math.round(performance.now() - perfStart));
+        console.log(JSON.stringify({
+          mode: "model",
+          provider: resolved.provider,
+          model: attempt > 0 ? `${resolved.model} (retry ${attempt})` : resolved.model,
+          clarify: Boolean(existingEntry),
+          latencyMs: durationMs,
+          promptTokens: usage?.promptTokens,
+          completionTokens: usage?.completionTokens,
+          entries: entries.length,
+        }));
         return NextResponse.json(
           {
-            error:
-              `${label} API key galat hai — sahi key daaliye ya key hatakar Demo parser chalayein.`,
+            entries,
+            mode: "model",
+            provider: resolved.provider,
+            durationMs,
+            ...(usage ? { usage } : {}),
           },
-          { status: 401 },
+          {
+            headers: {
+              "X-Parse-Ms": String(durationMs),
+              "X-Parse-Provider": resolved.provider,
+            },
+          },
+        );
+      } catch (err: unknown) {
+        if (budgetController.signal.aborted && !req.signal.aborted) {
+          return buildDegradedResponse();
+        }
+        if (isAbortError(err)) {
+          return buildDegradedResponse();
+        }
+
+        const { statusCode, message, responseBody } = extractErrorInfo(err);
+        const combinedText = `${message}\n${responseBody}`;
+
+        if (
+          statusCode === 401 ||
+          /invalid_api_key|incorrect api key|unauthorized|api_key_invalid/i.test(combinedText)
+        ) {
+          return NextResponse.json(
+            {
+              error:
+                `${label} API key galat hai — sahi key daaliye ya key hatakar Demo parser chalayein.`,
+            },
+            { status: 401 },
+          );
+        }
+
+        if (
+          statusCode === 429 ||
+          /rate.?limit|too many requests|\b429\b|resource_exhausted/i.test(combinedText)
+        ) {
+          if (/insufficient_quota/i.test(combinedText) || attempt >= MAX_429_RETRIES) {
+            return NextResponse.json(
+              { error: `${label} rate limit — thodi der baad try karein` },
+              { status: 429 },
+            );
+          }
+
+          const backoffMs = BASE_BACKOFF_MS * 2 ** attempt;
+          const remainingAfterWait =
+            Math.min(TOTAL_BUDGET_MS, voiceBudgetMs) - (Date.now() - started) - backoffMs;
+          if (remainingAfterWait < MIN_RETRY_ATTEMPT_MS) {
+            return NextResponse.json(
+              { error: `${label} rate limit — thodi der baad try karein` },
+              { status: 429 },
+            );
+          }
+
+          try {
+            await sleepWithAbort(backoffMs, combinedController.signal);
+          } catch {
+            return buildDegradedResponse();
+          }
+          continue;
+        }
+
+        return NextResponse.json(
+          { error: "Parsing failed", detail: message },
+          { status: 502 },
         );
       }
-
-      if (
-        statusCode === 429 ||
-        /rate.?limit|too many requests|\b429\b|resource_exhausted/i.test(combinedText)
-      ) {
-        if (/insufficient_quota/i.test(combinedText) || attempt >= MAX_429_RETRIES) {
-          return NextResponse.json(
-            { error: `${label} rate limit — thodi der baad try karein` },
-            { status: 429 },
-          );
-        }
-
-        const backoffMs = BASE_BACKOFF_MS * 2 ** attempt;
-        const remainingAfterWait = TOTAL_BUDGET_MS - (Date.now() - started) - backoffMs;
-        if (remainingAfterWait < MIN_RETRY_ATTEMPT_MS) {
-          return NextResponse.json(
-            { error: `${label} rate limit — thodi der baad try karein` },
-            { status: 429 },
-          );
-        }
-
-        try {
-          await sleepWithAbort(backoffMs, req.signal);
-        } catch {
-          return NextResponse.json(
-            { error: "Model request timed out — thodi der baad dobara koshish kijiye." },
-            { status: 504 },
-          );
-        }
-        continue;
-      }
-
-      return NextResponse.json(
-        { error: "Parsing failed", detail: message },
-        { status: 502 },
-      );
     }
-  }
 
-  return NextResponse.json(
-    { error: `${label} rate limit — thodi der baad try karein` },
-    { status: 429 },
-  );
+    return NextResponse.json(
+      { error: `${label} rate limit — thodi der baad try karein` },
+      { status: 429 },
+    );
+  })();
+
+  try {
+    const raced = await Promise.race([modelWork, budgetTimeoutPromise]);
+    if (raced === "budget_timeout") {
+      return buildDegradedResponse();
+    }
+    return raced;
+  } finally {
+    if (budgetTimer) clearTimeout(budgetTimer);
+    req.signal.removeEventListener("abort", onReqAbort);
+    budgetController.signal.removeEventListener("abort", onBudgetAbort);
+  }
 }
 
 async function callModelOnce(opts: {

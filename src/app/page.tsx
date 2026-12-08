@@ -136,6 +136,8 @@ export default function Home() {
   const [selectedLangId, setSelectedLangId] = useState<LanguageId>("hinglish");
   const [langMicHint, setLangMicHint] = useState("");
   const [muted, setMuted] = useState(false);
+  const [lastParseMs, setLastParseMs] = useState<number | null>(null);
+  const [lastDegraded, setLastDegraded] = useState(false);
   const textRef = useRef<HTMLInputElement>(null);
   const voicesRef = useRef<SpeechSynthesisVoice[]>([]);
   const mutedRef = useRef(muted);
@@ -681,8 +683,22 @@ export default function Home() {
         const body = await res.json().catch(() => ({}));
         throw new Error(body.detail || body.error || `Server ne ${res.status} bheja`);
       }
-      const parsed: { entries: ParsedEntry[]; mode?: "demo" | "model" } = await res.json();
+      const headerMs = Number(res.headers.get("x-parse-ms"));
+      const parsed: {
+        entries: ParsedEntry[];
+        mode?: "demo" | "model";
+        durationMs?: number;
+        degraded?: boolean;
+      } = await res.json();
       const mode = parsed.mode === "model" ? "model" : "demo";
+      const parseMs = Number.isFinite(headerMs)
+        ? headerMs
+        : typeof parsed.durationMs === "number"
+          ? parsed.durationMs
+          : undefined;
+      const degraded = Boolean(parsed.degraded);
+      setLastParseMs(typeof parseMs === "number" ? parseMs : null);
+      setLastDegraded(degraded);
 
       if (!activeClarify && !isRestock && parsed.entries[0]?.intent === "query") {
         const queryEntry = parsed.entries[0];
@@ -743,6 +759,8 @@ export default function Home() {
                   clarification: patched.clarification,
                   source: `${e.source} — ${utterance}`,
                   mode,
+                  ...(typeof parseMs === "number" ? { parseMs } : {}),
+                  ...(degraded ? { degraded: true } : { degraded: false }),
                   status: "draft",
                 }
               : e,
@@ -769,18 +787,23 @@ export default function Home() {
 
       const drafts = parsed.entries.map((e) => {
         const draft = toDraft(e, utterance, mode);
-        if (e.billToKhata && draft.amount === null && draft.items.length > 0) {
-          const bill = computeOrderBill(draft.items, stock);
+        const withTiming: Entry = {
+          ...draft,
+          ...(typeof parseMs === "number" ? { parseMs } : {}),
+          ...(degraded ? { degraded: true } : {}),
+        };
+        if (e.billToKhata && withTiming.amount === null && withTiming.items.length > 0) {
+          const bill = computeOrderBill(withTiming.items, stock);
           if (bill.total > 0) {
             return {
-              ...draft,
+              ...withTiming,
               amount: bill.total,
               ledgerAction: "credit_given" as const,
               billToKhata: true,
             };
           }
         }
-        return draft;
+        return withTiming;
       });
       setEntries((prev) => [...drafts, ...prev]);
       setTranscript("");
@@ -1162,7 +1185,17 @@ export default function Home() {
           </div>
           <div className="w-full sm:max-w-xs">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-sm font-semibold text-inkSoft">Live transcript</h2>
+              <div className="flex items-center gap-1.5">
+                <h2 className="text-sm font-semibold text-inkSoft">Live transcript</h2>
+                {lastParseMs !== null && (
+                  <span
+                    aria-label={`Last parse latency ${lastParseMs}ms`}
+                    className="rounded-full bg-[#EFEAE0] px-2 py-0.5 font-mono text-[11px] font-semibold text-inkSoft"
+                  >
+                    ⚡ {lastParseMs}ms{lastDegraded ? " · fallback" : ""}
+                  </span>
+                )}
+              </div>
               <div className="flex flex-wrap items-center gap-1.5">
                 {mounted && !keyReady && (
                   <button
@@ -1206,9 +1239,18 @@ export default function Home() {
             </div>
             <p
               aria-live="polite"
-              className="mt-2 min-h-[3.5rem] rounded-card bg-surface p-3 text-base leading-relaxed text-ink"
+              className={[
+                "mt-2 min-h-[3.5rem] rounded-card p-3 transition-all",
+                listening
+                  ? "border-2 border-saffron bg-[#FFF9F2] text-xl font-bold leading-snug text-ink shadow-sm"
+                  : "bg-surface text-base leading-relaxed text-ink",
+              ].join(" ")}
             >
-              {transcript || <span className="text-inkSoft">Bolna shuru kijiye…</span>}
+              {transcript || (
+                <span className={listening ? "text-base font-medium text-saffronDeep" : "text-inkSoft"}>
+                  Bolna shuru kijiye…
+                </span>
+              )}
             </p>
             {usingDemoVoice && (
               <div className="mt-2 rounded-card border border-line bg-surface px-2.5 py-2 text-xs text-inkSoft">
@@ -1770,9 +1812,18 @@ export default function Home() {
         )}
 
         {status === "parsing" && (
-          <p className="mt-4 rounded-card border border-line bg-card p-4 text-sm text-inkSoft" role="status">
-            Aapki baat samajh raha hoon…
-          </p>
+          <div
+            role="status"
+            aria-label="Parsing draft"
+            className="mt-4 animate-pulse space-y-2 rounded-card border border-line bg-card p-4"
+          >
+            <div className="flex items-center justify-between">
+              <div className="h-4 w-28 rounded bg-[#EAE3D4]" />
+              <span className="text-xs font-medium text-inkSoft">Aapki baat samajh raha hoon…</span>
+            </div>
+            <div className="h-5 w-3/4 rounded bg-[#EFEAE0]" />
+            <div className="h-4 w-1/2 rounded bg-[#F3EDE0]" />
+          </div>
         )}
 
         {!hydrated ? null : filter === "dayclose" ? (

@@ -18,6 +18,8 @@ export type Entry = {
   stockDeducted?: boolean;
   edited?: boolean;
   billToKhata?: boolean;
+  parseMs?: number;
+  degraded?: boolean;
 };
 
 export function toDraft(parsed: ParsedEntry, source: string, mode: "demo" | "model"): Entry {
@@ -180,6 +182,8 @@ function normalizeEntry(raw: unknown): Entry | null {
     ...(typeof e.stockDeducted === "boolean" ? { stockDeducted: e.stockDeducted } : {}),
     ...(typeof e.edited === "boolean" ? { edited: e.edited } : {}),
     ...(typeof e.billToKhata === "boolean" ? { billToKhata: e.billToKhata } : {}),
+    ...(typeof e.parseMs === "number" && Number.isFinite(e.parseMs) ? { parseMs: e.parseMs } : {}),
+    ...(typeof e.degraded === "boolean" ? { degraded: e.degraded } : {}),
   };
 }
 
