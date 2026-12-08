@@ -10,6 +10,7 @@ type Props = {
   entry: Entry;
   stock?: StockItem[];
   isClarifying?: boolean;
+  isHighlighted?: boolean;
   onUpdate: (id: string, patch: Partial<Entry>) => void;
   onDelete: (id: string) => void;
   onConfirm: (id: string) => void;
@@ -57,6 +58,7 @@ export default function EntryCard({
   entry,
   stock = DEFAULT_STOCK,
   isClarifying = false,
+  isHighlighted = false,
   onUpdate,
   onDelete,
   onConfirm,
@@ -150,12 +152,14 @@ export default function EntryCard({
     <article
       aria-label={entry.type === "order" ? "Order entry" : "Udhaar entry"}
       className={[
-        "rounded-card border bg-card p-4 shadow-sm",
+        "rounded-card border bg-card p-4 shadow-sm transition-colors",
         isClarifying
           ? "border-2 border-saffron ring-2 ring-saffron/20"
-          : lowConfidence && entry.status === "draft"
-            ? "border-saffron"
-            : "border-line",
+          : isHighlighted
+            ? "border-2 border-[#2E6B2E] ring-2 ring-[#2E6B2E]/20"
+            : lowConfidence && entry.status === "draft"
+              ? "border-saffron"
+              : "border-line",
       ].join(" ")}
     >
       <div className="flex items-center justify-between gap-2">
@@ -194,6 +198,11 @@ export default function EntryCard({
           {entry.mode === "demo" && (
             <span className="hidden rounded-full bg-[#EFEAE0] px-2.5 py-0.5 text-xs text-inkSoft sm:inline">
               {entry.degraded ? "Demo fallback (timeout)" : "Demo parser"}
+            </span>
+          )}
+          {isHighlighted && (
+            <span className="rounded-full bg-[#E5F0E4] px-2 py-0.5 text-[11px] font-bold text-[#2E6B2E]">
+              Updated
             </span>
           )}
           {typeof entry.parseMs === "number" && (
@@ -518,7 +527,17 @@ export default function EntryCard({
           {entry.dueDate && (
             <p className="mt-1 text-sm text-inkSoft">Delivery: {entry.dueDate}</p>
           )}
-          <p className="mt-2 line-clamp-2 text-xs italic text-inkSoft">“{entry.source}”</p>
+          {entry.source.includes(" ↳ ") ? (
+            <div className="mt-2 space-y-0.5 text-xs italic text-inkSoft">
+              {entry.source.split(" ↳ ").map((part, idx) => (
+                <p key={idx} className={idx > 0 ? "pl-2 text-[#2E6B2E]" : ""}>
+                  {idx === 0 ? `“${part}”` : `↳ “${part}”`}
+                </p>
+              ))}
+            </div>
+          ) : (
+            <p className="mt-2 line-clamp-2 text-xs italic text-inkSoft">“{entry.source}”</p>
+          )}
         </div>
       )}
 

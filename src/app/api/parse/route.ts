@@ -135,7 +135,7 @@ export async function POST(req: NextRequest) {
   const label = providerDisplayName(resolved.provider);
   const systemPrompt = buildSystemPrompt(getIstTodayIso());
   const prompt = existingEntry
-    ? `Existing draft entry JSON:\n${JSON.stringify(existingEntry)}\n\nUser clarification reply: "${utterance}"\nReturn a single merged entry in "entries" with missing fields patched in place.`
+    ? `Existing draft entry JSON:\n${JSON.stringify(existingEntry)}\n\nUser clarification or continuation reply: "${utterance}"\nReturn a single merged entry in "entries" with missing fields patched or additional items unioned by SKU (sum quantities if SKU matches) while keeping party.`
     : utterance;
 
   const budgetController = new AbortController();

@@ -9,7 +9,7 @@
 [![CI](https://github.com/BangerSoul/vyaparvani/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/BangerSoul/vyaparvani/actions/workflows/ci.yml)
 ![Next.js 15](https://img.shields.io/badge/Next.js-15-1F2A24?style=flat-square&logo=nextdotjs&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.8-2F6F5E?style=flat-square&logo=typescript&logoColor=white)
-![Golden Eval](https://img.shields.io/badge/Demo_Eval-93%2F93_Exact--Match-C7660A?style=flat-square)
+![Golden Eval](https://img.shields.io/badge/Demo_Eval-96%2F96_Exact--Match-C7660A?style=flat-square)
 ![Docker](https://img.shields.io/badge/Docker-Standalone_%7C_No_Keys_Needed-2F6F5E?style=flat-square&logo=docker&logoColor=white)
 ![Hackathon](https://img.shields.io/badge/Scaler_%C3%97_Wispr_Flow-Round_3_Finale-C7660A?style=flat-square)
 
@@ -37,7 +37,7 @@ India's 13 million neighborhood kirana stores still hold ~88% of grocery retail,
 
 ## Core Capabilities
 
-- **Multi-Provider AI + Zero-Key Demo Mode:** Auto-detects **Groq** (`gsk_...` → `llama-3.3-70b-versatile` + `whisper-large-v3-turbo`), **Google Gemini** (`AIza...` → `gemini-2.5-flash` text & inline audio), and **OpenAI** (`sk-...` → `gpt-4o-mini` + `whisper-1`). Runs completely without keys via the deterministic pan-India rule parser (`93/93` exact match).
+- **Multi-Provider AI + Zero-Key Demo Mode:** Auto-detects **Groq** (`gsk_...` → `llama-3.3-70b-versatile` + `whisper-large-v3-turbo`), **Google Gemini** (`AIza...` → `gemini-2.5-flash` text & inline audio), and **OpenAI** (`sk-...` → `gpt-4o-mini` + `whisper-1`). Runs completely without keys via the deterministic pan-India rule parser (`96/96` exact match).
 - **Pan-India Languages & Voice Q&A:** Supports Hinglish, Hindi Devanagari, Kannada (`ಅಕ್ಕಿ`/`akki`), Tamil (`அரிசி`/`arisi`), Telugu (`బియ్యం`/`biyyam`), and Marathi (`साखर`/`sakhar`). Asking *"Gupta store ka kitna baki hai?"*, *"Chawal kitna bacha hai?"*, or *"Aaj ki total sale aur hisaab batao"* renders an instant answer card + voice readback.
 - **SKU Rate Card, Auto-Billing & Kaccha Bill:** Default prices per SKU with inline live rate editing (`₹/unit`), custom **`+ Add SKU`** creation, auto-computed order bills, **`Add ₹... to Khata`**, printable & WhatsApp **Kaccha Bill** modal, and **Day Close Register** with CSV export.
 - **Khata & Stock Pulse:** Signed party ledger (`Credit` vs `Wasooli`), 1-tap settlement, real-time stock deductions on confirmation, low-stock pills + WhatsApp distributor reorder, and `No-edit accuracy` live KPI tracking.
@@ -96,7 +96,7 @@ Mic / Wispr Flow Dictation Mode / Regional Typed Input
    │
    ▼
 POST /api/parse (Zod contract + pan-India trade glossary + IST dates + Voice Q&A intent)
-   ├── No key ──────────► Deterministic pan-India rule parser (93/93, ₹0, ~3ms median)
+   ├── No key ──────────► Deterministic pan-India rule parser (96/96, ₹0, ~1ms server)
    ├── Key present ─────► Groq / Gemini / OpenAI (15s AbortController + 2x 429 exponential backoff)
    └── Ambiguous draft ─► Inline "Clarify kijiye" patches the same draft in place
    │
@@ -114,7 +114,7 @@ Counter Workspace + Auto-Sync
 Every push triggers [`.github/workflows/ci.yml`](.github/workflows/ci.yml), building both the Next.js standalone runtime and Docker image and executing **8 automated test scripts** plus PDF deck validation:
 
 ```bash
-# 93-case Golden Parser Eval (Hinglish, Hindi, Kannada, Tamil, Telugu, Marathi, English & Q&A)
+# 96-case Golden Parser Eval (Hinglish, Hindi, Kannada, Tamil, Telugu, Marathi, English, Q&A & Continuations)
 npm run eval -- http://127.0.0.1:3000
 
 # Core & Round 3 E2E Test Suites
@@ -163,8 +163,8 @@ GROQ_API_KEY=gsk_... node scripts/eval-audio.mjs http://127.0.0.1:3000
 
 ```
 vyaparvani/
-├── .github/workflows/ci.yml        # Full CI: typecheck, 93-case eval, 8 E2E suites, PDF & Docker
-├── eval/golden.json                # 93 golden pan-India + English + Voice Q&A utterances
+├── .github/workflows/ci.yml        # Full CI: typecheck, 96-case eval, E2E suites, audio eval, PDF & Docker
+├── eval/golden.json                # 96 golden pan-India + English + Q&A + continuation utterances
 ├── public/                         # PWA manifest, SVG icon, and offline service worker (sw.js)
 ├── scripts/
 │   ├── build-deck.py               # Native-text ReportLab PDF deck builder

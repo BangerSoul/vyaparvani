@@ -138,6 +138,8 @@ export default function Home() {
   const [muted, setMuted] = useState(false);
   const [lastParseMs, setLastParseMs] = useState<number | null>(null);
   const [lastDegraded, setLastDegraded] = useState(false);
+  const [lastDraftMeta, setLastDraftMeta] = useState<{ id: string; at: number } | null>(null);
+  const [highlightedEntryId, setHighlightedEntryId] = useState<string | null>(null);
   const textRef = useRef<HTMLInputElement>(null);
   const voicesRef = useRef<SpeechSynthesisVoice[]>([]);
   const mutedRef = useRef(muted);
@@ -645,51 +647,99 @@ export default function Home() {
       : options?.targetClarifyEntry ?? clarifyingEntry;
     if (options?.resetClarify) {
       setClarifyingEntryId(null);
+      setLastDraftMeta(null);
     }
     const isRestock = !activeClarify && parseRestockIntent(utterance);
     const parseInput = isRestock ? stripRestockBoilerplate(utterance) || utterance : utterance;
+
+    const recentDraft =
+      !activeClarify &&
+      !isRestock &&
+      !options?.resetClarify &&
+      lastDraftMeta &&
+      Date.now() - lastDraftMeta.at <= 60_000
+        ? entries.find((e) => e.id === lastDraftMeta.id && e.status === "draft") ?? null
+        : null;
+    const isConnectorStart =
+      /^(aur|usme|usmein|isme|ismein|isko|plus|bhi|also|and|और|इसमें|उसमें)\b/i.test(
+        parseInput,
+      ) &&
+      !/\b(store|kirana|shop|trader|traders|mart|bhandar|agency|udhaar|udhar|wasooli|jama|baki|hisaab|sale|kitna|kitni|eshtu)\b/i.test(
+        parseInput,
+      );
+    let isContinuation = Boolean(
+      !activeClarify && recentDraft && recentDraft.party.trim() && isConnectorStart,
+    );
+    let activeTarget: Entry | null = activeClarify ?? (isContinuation ? recentDraft : null);
+
+    const buildExistingPayload = (target: Entry) => ({
+      type: target.type,
+      ledgerAction: target.ledgerAction,
+      items: target.items,
+      party: target.party,
+      dueDate: target.dueDate,
+      amount: target.amount,
+      confidence: target.confidence,
+      missing: target.missing,
+      clarification: target.clarification,
+      source: target.source,
+    });
+
     try {
-      const payload = activeClarify
-        ? {
-            utterance: parseInput,
-            existingEntry: {
-              type: activeClarify.type,
-              ledgerAction: activeClarify.ledgerAction,
-              items: activeClarify.items,
-              party: activeClarify.party,
-              dueDate: activeClarify.dueDate,
-              amount: activeClarify.amount,
-              confidence: activeClarify.confidence,
-              missing: activeClarify.missing,
-              clarification: activeClarify.clarification,
-              source: activeClarify.source,
-            },
-          }
-        : { utterance: parseInput };
-      const res = await fetch("/api/parse", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...(apiKey
-            ? {
-                "x-api-key": apiKey,
-                "x-openai-key": apiKey,
-              }
-            : {}),
-        },
-        body: JSON.stringify(payload),
-      });
-      if (!res.ok) {
-        const body = await res.json().catch(() => ({}));
-        throw new Error(body.detail || body.error || `Server ne ${res.status} bheja`);
+      const requestParse = async (existing: Entry | null) => {
+        const res = await fetch("/api/parse", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            ...(apiKey
+              ? {
+                  "x-api-key": apiKey,
+                  "x-openai-key": apiKey,
+                }
+              : {}),
+          },
+          body: JSON.stringify(
+            existing
+              ? { utterance: parseInput, existingEntry: buildExistingPayload(existing) }
+              : { utterance: parseInput },
+          ),
+        });
+        if (!res.ok) {
+          const body = await res.json().catch(() => ({}));
+          throw new Error(body.detail || body.error || `Server ne ${res.status} bheja`);
+        }
+        const headerMs = Number(res.headers.get("x-parse-ms"));
+        const body: {
+          entries: ParsedEntry[];
+          mode?: "demo" | "model";
+          durationMs?: number;
+          degraded?: boolean;
+        } = await res.json();
+        return { headerMs, body };
+      };
+
+      let { headerMs, body: parsed } = await requestParse(activeTarget);
+
+      // Non-connector low-confidence item fragment ("2 kilo chini") while a recent draft exists -> merge
+      if (
+        !activeTarget &&
+        !isRestock &&
+        recentDraft &&
+        recentDraft.party.trim() &&
+        parsed.entries.length === 1 &&
+        parsed.entries[0]?.intent !== "query" &&
+        parsed.entries[0]?.confidence < 0.6 &&
+        parsed.entries[0]?.items.length > 0 &&
+        !parsed.entries[0]?.party.trim() &&
+        parsed.entries[0]?.ledgerAction === null
+      ) {
+        isContinuation = true;
+        activeTarget = recentDraft;
+        const merged = await requestParse(recentDraft);
+        headerMs = merged.headerMs;
+        parsed = merged.body;
       }
-      const headerMs = Number(res.headers.get("x-parse-ms"));
-      const parsed: {
-        entries: ParsedEntry[];
-        mode?: "demo" | "model";
-        durationMs?: number;
-        degraded?: boolean;
-      } = await res.json();
+
       const mode = parsed.mode === "model" ? "model" : "demo";
       const parseMs = Number.isFinite(headerMs)
         ? headerMs
@@ -740,24 +790,35 @@ export default function Home() {
         return;
       }
 
-      if (activeClarify && parsed.entries.length > 0) {
+      if (activeTarget && parsed.entries.length > 0) {
         const patched = parsed.entries[0];
+        const mergedBillAmount =
+          (activeTarget.billToKhata || patched.billToKhata) && patched.items.length > 0
+            ? computeOrderBill(patched.items, stock).total || patched.amount
+            : patched.amount;
         setEntries((prev) =>
           prev.map((e) =>
-            e.id === activeClarify.id
+            e.id === activeTarget!.id
               ? {
                   ...e,
                   type: patched.type,
                   ledgerAction:
-                    patched.ledgerAction ?? (patched.type === "ledger" ? "credit_given" : null),
+                    patched.ledgerAction ??
+                    (e.billToKhata || patched.billToKhata
+                      ? "credit_given"
+                      : patched.type === "ledger"
+                        ? "credit_given"
+                        : null),
                   items: patched.items,
                   party: patched.party,
                   dueDate: patched.dueDate,
-                  amount: patched.amount,
+                  amount: mergedBillAmount,
                   confidence: patched.confidence,
                   missing: Array.isArray(patched.missing) ? patched.missing : [],
                   clarification: patched.clarification,
-                  source: `${e.source} — ${utterance}`,
+                  source: isContinuation
+                    ? `${e.source} ↳ ${utterance}`
+                    : `${e.source} — ${utterance}`,
                   mode,
                   ...(typeof parseMs === "number" ? { parseMs } : {}),
                   ...(degraded ? { degraded: true } : { degraded: false }),
@@ -766,7 +827,14 @@ export default function Home() {
               : e,
           ),
         );
-        setClarifyingEntryId(null);
+        if (activeClarify) setClarifyingEntryId(null);
+        setLastDraftMeta({ id: activeTarget.id, at: Date.now() });
+        if (isContinuation) {
+          setHighlightedEntryId(activeTarget.id);
+          setTimeout(() => {
+            setHighlightedEntryId((cur) => (cur === activeTarget!.id ? null : cur));
+          }, 3000);
+        }
         setTranscript("");
         if (textRef.current) {
           textRef.current.value = "";
@@ -775,12 +843,14 @@ export default function Home() {
         setStatus("idle");
         const stillUnsure = patched.confidence < 0.6 || (patched.missing?.length ?? 0) > 0;
         setToast(
-          stillUnsure
-            ? "Entry update hui — ek aur sawaal baaki hai."
-            : "Entry clear ho gayi, confirm kijiye.",
+          isContinuation
+            ? "Order update ho gaya — item add ho gaya."
+            : stillUnsure
+              ? "Entry update hui — ek aur sawaal baaki hai."
+              : "Entry clear ho gayi, confirm kijiye.",
         );
         if (handsFreeRef.current) {
-          speakHinglishSummary(summarizeEntryForSpeech(patched));
+          speakHinglishSummary(summarizeEntryForSpeech(patched, { stockSnapshot: stock }));
         }
         return;
       }
@@ -806,6 +876,7 @@ export default function Home() {
         return withTiming;
       });
       setEntries((prev) => [...drafts, ...prev]);
+      setLastDraftMeta(drafts.length > 0 ? { id: drafts[0].id, at: Date.now() } : null);
       setTranscript("");
       if (textRef.current) {
         textRef.current.value = "";
@@ -849,6 +920,7 @@ export default function Home() {
   function deleteEntry(id: string) {
     setEntries((prev) => prev.filter((e) => e.id !== id));
     if (clarifyingEntryId === id) setClarifyingEntryId(null);
+    if (lastDraftMeta?.id === id) setLastDraftMeta(null);
     setToast("Entry delete ho gayi.");
   }
 
@@ -902,6 +974,7 @@ export default function Home() {
       ),
     );
     if (clarifyingEntryId === id) setClarifyingEntryId(null);
+    if (lastDraftMeta?.id === id) setLastDraftMeta(null);
     setToast(`Entry save ho gayi.${lowAlert}`);
     speakHinglishSummary(summarizeEntryForSpeech(entry, { confirmed: true, stockSnapshot: stock }));
   }
@@ -2014,6 +2087,7 @@ export default function Home() {
                       entry={entry}
                       stock={stock}
                       isClarifying={entry.id === clarifyingEntryId}
+                      isHighlighted={entry.id === highlightedEntryId}
                       onUpdate={updateEntry}
                       onDelete={deleteEntry}
                       onConfirm={confirmEntry}
@@ -2051,6 +2125,7 @@ export default function Home() {
                       entry={entry}
                       stock={stock}
                       isClarifying={entry.id === clarifyingEntryId}
+                      isHighlighted={entry.id === highlightedEntryId}
                       onUpdate={updateEntry}
                       onDelete={deleteEntry}
                       onConfirm={confirmEntry}

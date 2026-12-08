@@ -142,14 +142,15 @@ for (let idx = 0; idx < CASES.length; idx++) {
       headers["x-api-key"] = apiKey;
       headers["x-openai-key"] = apiKey;
     }
+    const reqBody = {
+      utterance: c.utterance,
+      ...(c.existingEntry ? { existingEntry: c.existingEntry } : {}),
+      ...(useLlm ? { budgetMs: 15000 } : {}),
+    };
     const res = await fetch(`${base}/api/parse`, {
       method: "POST",
       headers,
-      body: JSON.stringify(
-        useLlm
-          ? { utterance: c.utterance, budgetMs: 15000 }
-          : { utterance: c.utterance },
-      ),
+      body: JSON.stringify(reqBody),
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     parsed = await res.json();

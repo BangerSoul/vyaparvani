@@ -108,6 +108,35 @@ async function run() {
     await page.locator("article", { hasText: "Sharma Kirana" }).getByText("₹280 baki").waitFor({ state: "visible" });
     console.log("PASS  Khata reflects billed & auto-credit entries");
 
+    // 7. P0-6 Multi-turn continuation: "Gupta store ko 3 kilo chawal" + "aur 2 kilo chini add kar do"
+    await page.getByRole("tab", { name: "Sab" }).click();
+    const beforeCount = await page.locator("article").count();
+    await input.fill("Gupta store ko 3 kilo chawal");
+    await submitBtn.click();
+    await page.waitForFunction(
+      (n) => document.querySelectorAll("article").length === n + 1,
+      beforeCount,
+    );
+
+    await input.fill("aur 2 kilo chini add kar do");
+    await submitBtn.click();
+    await page.locator("article").first().getByText("2 kilo chini (sugar)", { exact: true }).waitFor({ state: "visible" });
+    assert(
+      (await page.locator("article").count()) === beforeCount + 1,
+      "Continuation must merge into existing draft without creating a 2nd card",
+    );
+    const mergedCard = page.locator("article").first();
+    await mergedCard.getByText("3 kilo chawal (rice)", { exact: true }).waitFor({ state: "visible" });
+    await mergedCard.getByText("2 kilo chini (sugar)", { exact: true }).waitFor({ state: "visible" });
+    // Note chawal rate was edited to ₹70 in step 4: 3*70 + 2*46 = 210 + 92 = ₹302
+    await mergedCard.getByText("Bill: ₹302", { exact: true }).waitFor({ state: "visible" });
+    await mergedCard.getByText("↳ “aur 2 kilo chini add kar do”", { exact: false }).waitFor({ state: "visible" });
+    await mergedCard.getByRole("button", { name: "Confirm & save" }).click();
+    await mergedCard.getByText("Confirmed", { exact: true }).waitFor({ state: "visible" });
+    await page.getByText("17 kg", { exact: false }).first().waitFor({ state: "visible" });
+    await page.getByText("13 kg", { exact: false }).first().waitFor({ state: "visible" });
+    console.log("PASS  P0-6 Continuation merges into 1 card, 2 items, Bill ₹302, confirms & deducts stock once");
+
     console.log("\nAll M7 SKU Rate Card, Auto-Billing & Kaccha Bill checks passed!");
   } finally {
     await browser.close();

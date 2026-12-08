@@ -55,6 +55,7 @@ const STOP = new Set([
   "se", "liye", "mujhe", "bhaiya", "please", "kar", "karo", "hai", "hain",
   "tha", "thi", "the", "ho", "gaya", "likh", "likho", "clear", "mila", "to",
   "for", "send", "add", "lo", "pe", "par", "mein", "me", "give", "from", "of",
+  "usme", "usmein", "isme", "ismein", "isko", "bhi", "daal", "daalo", "rakh", "plus", "also",
   // Regional verbs & postpositions (Kannada / Tamil / Telugu / Marathi)
   "ge", "ku", "la", "kalisi", "kodi", "anuppunga", "kodu", "pampandi", "ivvandi", "pathva", "dya",
 ]);
@@ -899,6 +900,44 @@ function parseBareHinglishAmount(tokens: string[]): number | null {
   return sawNumber && total >= 0 ? total : null;
 }
 
+function normalizeProductMergeKey(product: string): string {
+  return product
+    .toLowerCase()
+    .replace(/\([^)]*\)/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function canonicalMergeUnit(u: string): string {
+  const s = (u || "").trim().toLowerCase();
+  if (s === "kilo" || s === "kilos" || s === "kgs" || s === "kg") return "kg";
+  if (s === "litres" || s === "ltr" || s === "litre") return "litre";
+  return s;
+}
+
+function mergeOrderItemsBySku(
+  base: ParsedEntry["items"],
+  incoming: ParsedEntry["items"],
+): ParsedEntry["items"] {
+  const out = base.map((it) => ({ ...it }));
+  for (const next of incoming) {
+    const key = normalizeProductMergeKey(next.product);
+    const nextUnit = canonicalMergeUnit(next.unit);
+    const match = out.find((ex) => {
+      if (normalizeProductMergeKey(ex.product) !== key) return false;
+      const exUnit = canonicalMergeUnit(ex.unit);
+      return !exUnit || !nextUnit || exUnit === nextUnit;
+    });
+    if (match) {
+      match.quantity = Number(((match.quantity || 0) + (next.quantity || 0)).toFixed(3));
+      if (!match.unit && next.unit) match.unit = next.unit;
+    } else {
+      out.push({ ...next });
+    }
+  }
+  return out;
+}
+
 export function mergeDemoClarification(
   utterance: string,
   existing: ExistingDraftInput,
@@ -923,16 +962,15 @@ export function mergeDemoClarification(
   const language = existing.language || replyParsed.language || detectInputLanguage(utterance);
   const billToKhata = Boolean(existing.billToKhata || replyParsed.billToKhata);
 
-  // 1. Patch items / quantity / product
+  // 1. Patch items / quantity / product (unioning matching SKUs)
   if (replyParsed.items.length > 0) {
     if (items.length === 0) {
       items = replyParsed.items;
     } else if (items.some((it) => it.quantity <= 0)) {
-      // Replace zero-quantity placeholders
       const rest = items.filter((it) => it.quantity > 0);
-      items = [...rest, ...replyParsed.items];
+      items = mergeOrderItemsBySku(rest, replyParsed.items);
     } else {
-      items = [...items, ...replyParsed.items];
+      items = mergeOrderItemsBySku(items, replyParsed.items);
     }
     type = "order";
   } else {
