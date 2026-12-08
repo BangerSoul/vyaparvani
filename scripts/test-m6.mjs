@@ -149,6 +149,33 @@ async function runUiChecks() {
     await page.getByRole("button", { name: "Dismiss voice answer" }).click();
     assert((await answerRegion.count()) === 0, "Answer region should dismiss cleanly");
     console.log("PASS  UI Voice Q&A dismiss");
+
+    // P0-1: Language switcher chip row + vv.lang persistence across reload + Kannada billing
+    const langGroup = page.getByRole("radiogroup", { name: "Counter language" });
+    await langGroup.waitFor({ state: "visible" });
+    const kannadaRadio = langGroup.getByRole("radio", { name: /Kannada/ });
+    await kannadaRadio.click();
+    assert((await kannadaRadio.getAttribute("aria-checked")) === "true", "Kannada radio should be checked");
+    assert(
+      (await page.evaluate(() => localStorage.getItem("vv.lang"))) === "kannada",
+      "localStorage vv.lang should persist kannada",
+    );
+
+    await page.reload({ waitUntil: "networkidle" });
+    const reloadedKannada = page.getByRole("radiogroup", { name: "Counter language" }).getByRole("radio", {
+      name: /Kannada/,
+    });
+    assert(
+      (await reloadedKannada.getAttribute("aria-checked")) === "true",
+      "Kannada selection must survive reload",
+    );
+
+    await page.locator("#typed").fill("ಗುಪ್ತಾ ಸ್ಟೋರ್ ಗೆ 3 ಕಿಲೋ ಸಕ್ಕರೆ ಕೊಡಿ");
+    await page.getByRole("button", { name: "Bhejiye" }).click();
+    const kanCard = page.locator("article", { hasText: "3 kg chini (sugar)" }).first();
+    await kanCard.waitFor({ state: "visible" });
+    await kanCard.getByText("Bill: ₹138", { exact: true }).waitFor({ state: "visible" });
+    console.log("PASS  UI Language switcher persists vv.lang and bills Kannada order (₹138)");
   } finally {
     await browser.close();
   }

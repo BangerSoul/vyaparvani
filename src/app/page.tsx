@@ -41,6 +41,13 @@ import {
   type AiProvider,
 } from "@/lib/ai-provider";
 import {
+  LANG_STORAGE_KEY,
+  SUPPORTED_LANGUAGES,
+  getLanguageSpec,
+  pickSpeechVoice,
+  type LanguageId,
+} from "@/lib/languages";
+import {
   DEMO_VOICE_PHRASES,
   DemoVoiceAdapter,
   WebSpeechAdapter,
@@ -126,7 +133,10 @@ export default function Home() {
   const [demoPhraseIdx, setDemoPhraseIdx] = useState(0);
   const [autoStartMicKey, setAutoStartMicKey] = useState(0);
   const [wisprPending, setWisprPending] = useState(false);
+  const [selectedLangId, setSelectedLangId] = useState<LanguageId>("hinglish");
+  const [langMicHint, setLangMicHint] = useState("");
   const textRef = useRef<HTMLInputElement>(null);
+  const voicesRef = useRef<SpeechSynthesisVoice[]>([]);
   const wisprTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const parsingLockRef = useRef(false);
   const handsFreeRef = useRef(handsFree);
@@ -189,9 +199,11 @@ export default function Home() {
     serverProvider ?? (apiKey ? detectProviderFromKey(apiKey) ?? "openai" : "demo");
   const keyReady = Boolean(apiKey) || hasServerKey;
 
+  const selectedLang = useMemo(() => getLanguageSpec(selectedLangId), [selectedLangId]);
+
   const webSpeechSupported = useMemo(
-    () => (mounted ? new WebSpeechAdapter("hi-IN").isSupported() : true),
-    [mounted],
+    () => (mounted ? new WebSpeechAdapter(selectedLang.speechLang).isSupported() : true),
+    [mounted, selectedLang.speechLang],
   );
 
   const speechAdapter = useMemo<SpeechInputAdapter>(() => {
@@ -201,8 +213,8 @@ export default function Home() {
     if (mounted && !keyReady && (demoVoiceMode || !webSpeechSupported)) {
       return new DemoVoiceAdapter(() => demoVoicePhraseRef.current);
     }
-    return new WebSpeechAdapter("hi-IN");
-  }, [mounted, keyReady, webSpeechSupported, useWhisperFallback, demoVoiceMode]);
+    return new WebSpeechAdapter(selectedLang.speechLang);
+  }, [mounted, keyReady, webSpeechSupported, useWhisperFallback, demoVoiceMode, selectedLang.speechLang]);
 
   const usingWhisper = mounted && keyReady && (!webSpeechSupported || useWhisperFallback);
   const usingDemoVoice = mounted && !keyReady && (demoVoiceMode || !webSpeechSupported);
@@ -262,6 +274,11 @@ export default function Home() {
     setStock(loadStock());
     setStockHydrated(true);
     try {
+      const savedLang = localStorage.getItem(LANG_STORAGE_KEY);
+      if (savedLang) {
+        setSelectedLangId(getLanguageSpec(savedLang).id);
+      }
+
       const savedName = localStorage.getItem("vyaparvani.shopName.v1");
       if (savedName && savedName.trim()) setShopName(savedName.trim());
 
@@ -278,6 +295,31 @@ export default function Home() {
       // ignore storage errors
     }
   }, []);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+    const syncVoices = () => {
+      try {
+        voicesRef.current = window.speechSynthesis.getVoices();
+      } catch {
+        voicesRef.current = [];
+      }
+    };
+    syncVoices();
+    window.speechSynthesis.addEventListener?.("voiceschanged", syncVoices);
+    return () => {
+      window.speechSynthesis.removeEventListener?.("voiceschanged", syncVoices);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!mounted) return;
+    try {
+      localStorage.setItem(LANG_STORAGE_KEY, selectedLangId);
+    } catch {
+      // ignore
+    }
+  }, [selectedLangId, mounted]);
 
   useEffect(() => {
     if (!mounted) return;
@@ -298,6 +340,7 @@ export default function Home() {
         body: JSON.stringify({
           shopId,
           shopName,
+          language: selectedLangId,
           entries,
           stock,
         }),
@@ -313,7 +356,7 @@ export default function Home() {
         });
     }, 300);
     return () => clearTimeout(timer);
-  }, [entries, stock, shopId, shopName, hydrated, stockHydrated, mounted]);
+  }, [entries, stock, shopId, shopName, selectedLangId, hydrated, stockHydrated, mounted]);
 
   useEffect(() => {
     if (hydrated) saveEntries(entries);
@@ -455,7 +498,13 @@ export default function Home() {
     try {
       window.speechSynthesis.cancel();
       const utter = new SpeechSynthesisUtterance(text);
-      utter.lang = "hi-IN";
+      utter.lang = selectedLang.speechLang;
+      const voices =
+        voicesRef.current.length > 0
+          ? voicesRef.current
+          : window.speechSynthesis.getVoices?.() ?? [];
+      const voice = pickSpeechVoice(voices, selectedLang.speechLang);
+      if (voice) utter.voice = voice;
       utter.rate = 1;
       window.speechSynthesis.speak(utter);
     } catch {
@@ -950,12 +999,51 @@ export default function Home() {
         aria-label="Voice entry"
         className="rounded-card border border-line bg-card p-6 shadow-sm"
       >
+        <div
+          role="radiogroup"
+          aria-label="Counter language"
+          className="mb-4 flex items-center gap-1.5 overflow-x-auto pb-1"
+        >
+          {SUPPORTED_LANGUAGES.map((lang) => {
+            const active = lang.id === selectedLangId;
+            return (
+              <button
+                key={lang.id}
+                type="button"
+                role="radio"
+                aria-checked={active}
+                onClick={() => {
+                  setSelectedLangId(lang.id);
+                  setLangMicHint("");
+                  setErrorMsg("");
+                }}
+                className={[
+                  "shrink-0 rounded-full border px-2.5 py-1 text-xs transition-colors",
+                  active
+                    ? "border-saffron bg-[#FBF1E3] font-bold text-saffronDeep"
+                    : "border-line bg-surface font-medium text-inkSoft hover:border-saffron/60 hover:text-ink",
+                ].join(" ")}
+              >
+                {lang.label}
+              </button>
+            );
+          })}
+        </div>
+        {langMicHint && (
+          <p
+            role="status"
+            className="mb-3 rounded border border-[#E4C88A] bg-[#FBF3DF] px-2.5 py-1.5 text-xs text-[#7A5A12]"
+          >
+            {langMicHint}
+          </p>
+        )}
         <div className="flex flex-col items-center gap-6 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex flex-col items-center gap-3">
             <MicControl
               listening={listening}
               disabled={!mounted || status === "parsing"}
               adapter={speechAdapter}
+              speechLang={selectedLang.speechLang}
               autoStartKey={autoStartMicKey}
               onStart={() => {
                 setStatus("listening");
@@ -982,6 +1070,11 @@ export default function Home() {
                 if (browserMicUnavailable) {
                   setErrorMsg("");
                   setStatus("idle");
+                  if (m === "language-not-supported" || !webSpeechSupported) {
+                    setLangMicHint(
+                      `${selectedLang.label} (${selectedLang.speechLang}) ka browser mic support nahi hai — neeche type karein ya Wispr Flow / Whisper ASR use karein.`,
+                    );
+                  }
                   if (keyReady) {
                     setUseWhisperFallback(true);
                     setAutoStartMicKey((k) => k + 1);
@@ -1005,7 +1098,9 @@ export default function Home() {
                 className="h-4 w-4 rounded border-line accent-saffron"
               />
               <span>Hands-free mode</span>
-              <span className="font-normal text-inkSoft">(auto-submit + hi-IN bolke sunaye)</span>
+              <span className="font-normal text-inkSoft">
+                (auto-submit + {selectedLang.speechLang} bolke sunaye)
+              </span>
             </label>
           </div>
           <div className="w-full sm:max-w-xs">
@@ -1214,7 +1309,7 @@ export default function Home() {
                 }
               }}
               className="w-full rounded-card border border-line bg-surface px-3 py-2 text-base text-ink"
-              placeholder="5 kg chawal Gupta store ko bhej do"
+              placeholder={selectedLang.sample}
               defaultValue=""
             />
             <button

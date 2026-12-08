@@ -12,6 +12,7 @@ type Props = {
   onError: (message: string) => void;
   disabled?: boolean;
   adapter?: SpeechInputAdapter;
+  speechLang?: string;
   autoStartKey?: number;
 };
 
@@ -24,6 +25,7 @@ export default function MicControl({
   onError,
   disabled,
   adapter,
+  speechLang = "hi-IN",
   autoStartKey = 0,
 }: Props) {
   const [supported, setSupported] = useState(true);
@@ -84,7 +86,7 @@ export default function MicControl({
   }
 
   useEffect(() => {
-    const impl = adapter ?? new WebSpeechAdapter("hi-IN");
+    const impl = adapter ?? new WebSpeechAdapter(speechLang);
     adapterRef.current = impl;
     setSupported(impl.isSupported());
     if (autoStartKey > 0 && autoStartKey !== lastAutoStartKeyRef.current) {
@@ -97,7 +99,7 @@ export default function MicControl({
       setTranscribing(false);
       impl.stop();
     };
-  }, [adapter, autoStartKey]);
+  }, [adapter, speechLang, autoStartKey]);
 
   function start() {
     if (transcribing) return;

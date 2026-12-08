@@ -37,6 +37,7 @@ export async function PUT(req: NextRequest) {
   const body = raw as {
     shopId?: string;
     shopName?: string;
+    language?: string;
     entries?: Entry[];
     stock?: StockItem[];
   };
@@ -51,6 +52,7 @@ export async function PUT(req: NextRequest) {
   const result = await saveShopSnapshot({
     shopId: body.shopId,
     shopName: body.shopName,
+    language: body.language,
     entries: body.entries?.slice(0, 500),
     stock: body.stock?.slice(0, 200),
   });

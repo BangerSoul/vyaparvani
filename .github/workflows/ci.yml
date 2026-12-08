@@ -59,7 +59,7 @@ jobs:
           fi
 
           EVAL_OUT="$(npm run eval -- http://127.0.0.1:3000 | tee /dev/stderr)"
-          echo "$EVAL_OUT" | grep -q "78/78 exact-match" || { echo "Golden eval failed (< 78/78)"; exit 1; }
+          echo "$EVAL_OUT" | grep -q "93/93 exact-match" || { echo "Golden eval failed (< 93/93)"; exit 1; }
           node scripts/test-p0.mjs http://127.0.0.1:3000
 
           npm install --no-save playwright

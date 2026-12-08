@@ -30,7 +30,7 @@ const UNITS = new Set([
 ]);
 
 const PAYMENT_RECEIVED_WORDS = new Set([
-  "wasooli", "jama", "clear", "collection", "mila", "chukta",
+  "wasooli", "jama", "clear", "collection", "mila", "chukta", "received", "paid",
 ]);
 
 const CREDIT_GIVEN_WORDS = new Set([
@@ -43,7 +43,7 @@ const EXPLICIT_CREDIT_WORDS = new Set([
 
 const LEDGER_INTENT_WORDS = new Set([
   "udhaar", "udhar", "udri", "khata", "baki", "jama", "wasooli",
-  "credit", "collection", "lena", "dena", "chukta", "mila", "clear",
+  "credit", "collection", "lena", "dena", "chukta", "mila", "clear", "received", "paid", "due",
 ]);
 
 const CURRENCY_WORDS = new Set([
@@ -54,7 +54,7 @@ const STOP = new Set([
   "bhej", "bhejo", "do", "dene", "dena", "chahiye", "ko", "ka", "ke", "ki",
   "se", "liye", "mujhe", "bhaiya", "please", "kar", "karo", "hai", "hain",
   "tha", "thi", "the", "ho", "gaya", "likh", "likho", "clear", "mila", "to",
-  "for", "send", "add", "lo", "pe", "par", "mein", "me",
+  "for", "send", "add", "lo", "pe", "par", "mein", "me", "give", "from", "of",
   // Regional verbs & postpositions (Kannada / Tamil / Telugu / Marathi)
   "ge", "ku", "la", "kalisi", "kodi", "anuppunga", "kodu", "pampandi", "ivvandi", "pathva", "dya",
 ]);
@@ -265,6 +265,12 @@ export function detectInputLanguage(input: string): string {
     return "marathi";
   }
   if (/[\u0900-\u097F]/.test(input)) return "hindi";
+  if (
+    /\b(rice|sugar|flour|oil|milk|salt|send|give|credit|received|due|today|tomorrow)\b/.test(lower) &&
+    !/\b(chawal|chini|atta|tel|dudh|udhaar|wasooli|bhej|likh|karo|baki|kilo)\b/.test(lower)
+  ) {
+    return "english";
+  }
   return "hinglish";
 }
 
@@ -649,7 +655,12 @@ export function parseDemo(input: string): ParsedEntry {
         continue;
       }
 
-      // "<qty> udhaar/wasooli/..." is money, not an item quantity.
+      // "<qty> udhaar/wasooli/..." or "received/wasooli/udhaar <qty>" is money, not an item quantity.
+      if (!nextIsUnit && !nextIsProduct && i > 0 && LEDGER_INTENT_WORDS.has(tokens[i - 1])) {
+        amountTokens.push(qty);
+        i = nextIndex;
+        continue;
+      }
       if (!nextIsUnit && j < tokens.length && LEDGER_INTENT_WORDS.has(tokens[j])) {
         amountTokens.push(qty);
         i = j + 1;

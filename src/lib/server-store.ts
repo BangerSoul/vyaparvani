@@ -9,6 +9,7 @@ export type StoreBackend = "upstash" | "turso" | "local-json";
 export type ShopSnapshot = {
   shopId: string;
   shopName: string;
+  language?: string;
   entries: Entry[];
   stock: StockItem[];
   updatedAt: string;
@@ -51,6 +52,7 @@ export function createDefaultSnapshot(shopId: string): ShopSnapshot {
   return {
     shopId,
     shopName: "Apni Dukaan",
+    language: "hinglish",
     entries: [],
     stock: DEFAULT_STOCK.map((s) => ({ ...s })),
     updatedAt: new Date().toISOString(),
@@ -64,6 +66,10 @@ function normalizeSnapshot(raw: unknown, fallbackShopId: string): ShopSnapshot {
     typeof rec.shopName === "string" && rec.shopName.trim()
       ? rec.shopName.trim().slice(0, 60)
       : "Apni Dukaan";
+  const language =
+    typeof rec.language === "string" && rec.language.trim()
+      ? rec.language.trim().slice(0, 24)
+      : "hinglish";
   const entries = Array.isArray(rec.entries) ? (rec.entries as Entry[]) : [];
   const stock =
     Array.isArray(rec.stock) && rec.stock.length > 0
@@ -73,7 +79,7 @@ function normalizeSnapshot(raw: unknown, fallbackShopId: string): ShopSnapshot {
     typeof rec.updatedAt === "string" && rec.updatedAt.trim()
       ? rec.updatedAt
       : new Date().toISOString();
-  return { shopId, shopName, entries, stock, updatedAt };
+  return { shopId, shopName, language, entries, stock, updatedAt };
 }
 
 async function fetchWithTimeout(
@@ -233,6 +239,7 @@ export async function loadShopSnapshot(rawShopId: string | null | undefined): Pr
 export async function saveShopSnapshot(input: {
   shopId?: string;
   shopName?: string;
+  language?: string;
   entries?: Entry[];
   stock?: StockItem[];
 }): Promise<{ backend: StoreBackend; snapshot: ShopSnapshot }> {

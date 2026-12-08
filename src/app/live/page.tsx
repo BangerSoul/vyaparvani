@@ -5,6 +5,7 @@ import Link from "next/link";
 import { computePartyBalances } from "@/lib/store";
 import { computeOrderBill, getLowStockItems } from "@/lib/inventory";
 import { getIstDate } from "@/lib/schema";
+import { getLanguageSpec } from "@/lib/languages";
 import type { ShopSnapshot } from "@/lib/server-store";
 
 export default function LiveCounterPage() {
@@ -99,6 +100,9 @@ export default function LiveCounterPage() {
             </span>
             <span className="rounded-full bg-surface px-2.5 py-0.5 font-mono text-xs text-inkSoft">
               Shop: {shopId} ({backend})
+            </span>
+            <span className="rounded-full bg-[#FBF1E3] px-2.5 py-0.5 text-xs font-semibold text-saffronDeep">
+              {getLanguageSpec(snapshot?.language).label}
             </span>
           </div>
           <h1 className="mt-1 text-2xl font-bold text-ink">
