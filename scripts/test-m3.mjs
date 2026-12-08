@@ -180,7 +180,8 @@ await test("Playwright M3 UI flows: Wispr/Hands-free defaults, stock deduction, 
     const page = await context.newPage();
     await page.goto(base, { waitUntil: "networkidle" });
 
-    // Toggles must default to false so automation is never hijacked
+    // Expand Voice & Samples panel to test Wispr/Hands-free defaults and dictionary
+    await page.getByRole("button", { name: /Voice & Samples/i }).click();
     const wisprToggle = page.getByLabel(/Wispr Flow Dictation Mode/i);
     const handsFreeToggle = page.getByLabel(/Hands-free mode/i);
     await wisprToggle.waitFor({ timeout: 10000 });
@@ -212,19 +213,20 @@ await test("Playwright M3 UI flows: Wispr/Hands-free defaults, stock deduction, 
     await guptaCard.waitFor({ timeout: 10000 });
     await guptaCard.getByRole("button", { name: "Confirm & save" }).click();
 
-    const stockPulse = page.getByLabel("Stock pulse");
-    await stockPulse.getByText("Low stock: surf (1 packet bacha)", { exact: true }).waitFor({ timeout: 5000 });
-    const reorderHref = await stockPulse.getByRole("link", { name: "Reorder on WhatsApp" }).getAttribute("href");
+    const lowAlert = page.getByLabel("Low stock alert");
+    await lowAlert.getByText("Low stock: surf (1 packet bacha)", { exact: true }).waitFor({ timeout: 5000 });
+    const reorderHref = await lowAlert.getByRole("link", { name: "Reorder on WhatsApp" }).getAttribute("href");
     assert.ok(reorderHref && reorderHref.startsWith("https://wa.me/?text="));
 
-    // Confirmed EntryCard WhatsApp slip + Distributor CSV buttons
+    // Confirmed EntryCard WhatsApp slip + Distributor CSV buttons in Stock & Galla tab
     const cardWaHref = await guptaCard.getByRole("link", { name: "WhatsApp pe bhejein" }).getAttribute("href");
     assert.ok(cardWaHref && cardWaHref.startsWith("https://wa.me/?text="));
+    await page.getByRole("tab", { name: /Stock & Galla/i }).click();
     await page.getByRole("button", { name: "Distributor Order Sheet (CSV)" }).waitFor({ timeout: 5000 });
     await page.getByRole("button", { name: "Copy CSV" }).waitFor({ timeout: 5000 });
 
-    // Khata (Parties) tab net balance + Wasooli record karo
-    await page.getByRole("tab", { name: "Khata (Parties)" }).click();
+    // Customers (Khata) tab net balance + Wasooli record karo
+    await page.getByRole("tab", { name: /Customers \(Khata\)/i }).click();
     const khataCard = page.locator("article", { hasText: "Gupta Store" }).first();
     await khataCard.getByText("₹200 baki", { exact: true }).waitFor({ timeout: 5000 });
     const khataWaHref = await khataCard.getByRole("link", { name: "WhatsApp pe bhejein" }).getAttribute("href");
@@ -237,7 +239,7 @@ await test("Playwright M3 UI flows: Wispr/Hands-free defaults, stock deduction, 
     await input.fill("5 packet surf stock mein add karo");
     await submitBtn.click();
     await page.getByText("Stock updated:", { exact: false }).first().waitFor({ timeout: 10000 });
-    const lowCount = await stockPulse.getByText("Low stock: surf", { exact: false }).count();
+    const lowCount = await page.getByText("Low stock: surf", { exact: false }).count();
     assert.equal(lowCount, 0);
   } finally {
     await browser.close();
@@ -253,18 +255,20 @@ await test("Playwright M3 remediation flows: multi-word SKU, product-first resto
 
     const input = page.locator("#typed");
     const submitBtn = page.getByRole("button", { name: "Bhejiye" });
-    const stockPulse = page.getByLabel("Stock pulse");
 
-    // Open stock drawer and check initial chawal = 25 kg
-    await stockPulse.getByRole("button", { name: "Manage stock" }).click();
+    // Open Stock & Galla tab and check initial chawal = 25 kg
+    await page.getByRole("tab", { name: /Stock & Galla/i }).click();
+    const stockPulse = page.getByLabel("Stock pulse");
     await stockPulse.getByText("25 kg", { exact: true }).waitFor({ timeout: 5000 });
 
     // Multi-word SKU "basmati chawal" deducts chawal stock (25 -> 23)
+    await page.getByRole("tab", { name: /Aaj ka Hisaab/i }).click();
     await input.fill("2 kg basmati chawal Gupta store ko bhej do");
     await submitBtn.click();
     const guptaCard = page.locator("article", { hasText: "Gupta Store" }).first();
     await guptaCard.waitFor({ timeout: 10000 });
     await guptaCard.getByRole("button", { name: "Confirm & save" }).click();
+    await page.getByRole("tab", { name: /Stock & Galla/i }).click();
     await stockPulse.getByText("23 kg", { exact: true }).waitFor({ timeout: 5000 });
 
     // Product-first restock updates chawal (23 -> 33) and does NOT create bogus "stock" SKU
@@ -274,6 +278,7 @@ await test("Playwright M3 remediation flows: multi-word SKU, product-first resto
     await stockPulse.getByText("8 SKUs tracked", { exact: true }).waitFor({ timeout: 5000 });
 
     // Customer order for "New Stock Store" creates an order card (not restock)
+    await page.getByRole("tab", { name: /Aaj ka Hisaab/i }).click();
     await input.fill("New Stock Store ke liye 5 peti oil add karo");
     await submitBtn.click();
     const newStockCard = page.locator("article", { hasText: "New Stock Store" }).first();
@@ -281,12 +286,13 @@ await test("Playwright M3 remediation flows: multi-word SKU, product-first resto
 
     // Editing a confirmed entry to quantity 0 reverts status to Draft
     await newStockCard.getByRole("button", { name: "Confirm & save" }).click();
-    await newStockCard.getByText("Confirmed", { exact: true }).waitFor({ timeout: 5000 });
-    const topOrderCard = page.locator("article", { hasText: "Order" }).first();
-    await topOrderCard.getByRole("button", { name: "Edit" }).click();
-    await topOrderCard.getByLabel("Quantity 1").fill("0");
-    await topOrderCard.getByRole("button", { name: "Save edits" }).click();
-    await newStockCard.getByText("Draft", { exact: true }).waitFor({ timeout: 5000 });
+    await newStockCard.getByText("✓ Saved", { exact: false }).waitFor({ timeout: 5000 });
+    await newStockCard.getByRole("button", { name: "More actions" }).click();
+    await newStockCard.getByRole("button", { name: "Edit" }).click();
+    const editingCard = page.locator("article", { hasText: "Save edits" }).first();
+    await editingCard.getByLabel("Quantity 1").fill("0");
+    await editingCard.getByRole("button", { name: "Save edits" }).click();
+    await newStockCard.getByText("Order Draft", { exact: true }).waitFor({ timeout: 5000 });
 
     // Rapid double-click on Wasooli record karo creates only 1 payment entry -> Settled
     await input.fill("Mehta store ka 300 udhaar likh do");
@@ -294,9 +300,9 @@ await test("Playwright M3 remediation flows: multi-word SKU, product-first resto
     const mehtaOrderCard = page.locator("article", { hasText: "Mehta Store" }).first();
     await mehtaOrderCard.waitFor({ timeout: 10000 });
     await mehtaOrderCard.getByRole("button", { name: "Confirm & save" }).click();
-    await mehtaOrderCard.getByText("Confirmed", { exact: true }).waitFor({ timeout: 5000 });
+    await mehtaOrderCard.getByText("✓ Saved", { exact: false }).waitFor({ timeout: 5000 });
 
-    await page.getByRole("tab", { name: "Khata (Parties)" }).click();
+    await page.getByRole("tab", { name: /Customers \(Khata\)/i }).click();
     const mehtaKhataCard = page.locator("article", { hasText: "Mehta Store" }).first();
     await mehtaKhataCard.getByText("₹300 baki", { exact: true }).waitFor({ timeout: 5000 });
 

@@ -54,7 +54,7 @@ try {
   const page = await context.newPage();
 
   await page.goto(baseUrl, { waitUntil: "networkidle" });
-  await page.getByText("API key set nahi hai", { exact: false }).waitFor({ timeout: 15000 });
+  await page.locator("header").waitFor({ timeout: 15000 });
   await snap(page, "01-ready.png");
 
   const input = page.locator("#typed");
@@ -69,7 +69,7 @@ try {
   await snap(page, "02-draft-gupta.png");
 
   await guptaCard.getByRole("button", { name: "Confirm & save" }).click();
-  await guptaCard.getByText("Confirmed").waitFor({ timeout: 10000 });
+  await guptaCard.getByText("✓ Saved", { exact: false }).waitFor({ timeout: 10000 });
   await snap(page, "03-confirmed-lowstock.png");
 
   // 2. Create a draft entry with an inline Hinglish clarification question
@@ -124,8 +124,8 @@ try {
     await snap(page, "08-kaccha-bill.png");
     await page.getByRole("button", { name: "Close Kaccha Bill" }).click();
 
-    // 6. Khata tab
-    await page.getByRole("tab", { name: "Khata (Parties)" }).click();
+    // 6. Customers (Khata) tab
+    await page.getByRole("tab", { name: /Customers \(Khata\)/i }).click();
     await page.locator("h2", { hasText: "Khata (Parties)" }).waitFor({ timeout: 5000 });
     await snap(page, "09-khata.png");
 

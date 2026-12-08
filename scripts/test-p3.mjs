@@ -41,7 +41,8 @@ await test("REC-13: html[lang='hi-Latn'], saveKey sk- validation + Enter submit,
     const lang = await page.locator("html").getAttribute("lang");
     assert.equal(lang, "hi-Latn");
 
-    // 2. saveKey validation + <button type="submit"> + Key hatayein
+    // 2. saveKey validation + <button type="submit"> + Key hatayein inside Setup drawer
+    await page.getByRole("button", { name: /Setup/i }).click();
     await page.getByText("API key set nahi hai", { exact: false }).waitFor({ timeout: 10000 });
     const apiKeyInput = page.locator("#api-key");
     const saveKeyBtn = page.getByRole("button", { name: "Key save kijiye" });
@@ -82,7 +83,8 @@ await test("REC-13: html[lang='hi-Latn'], saveKey sk- validation + Enter submit,
     await page.getByText("API key set nahi hai", { exact: false }).waitFor({ timeout: 5000 });
     assert.equal(await page.evaluate(() => sessionStorage.getItem("vyaparvani.key")), null);
 
-    // 3. 4 clickable Hinglish sample chips below #typed + resetClarify
+    // 3. 4 clickable Hinglish sample chips inside Voice & Samples + resetClarify
+    await page.getByRole("button", { name: /Voice & Samples/i }).click();
     const chipContainer = page.getByLabel("Sample Hinglish commands");
     for (const chip of SAMPLE_CHIPS) {
       await chipContainer.getByRole("button", { name: chip, exact: true }).waitFor({ timeout: 5000 });
@@ -142,12 +144,11 @@ await test("REC-13: html[lang='hi-Latn'], saveKey sk- validation + Enter submit,
     });
     await page.reload({ waitUntil: "networkidle" });
 
-    await page.locator("h2", { hasText: "Entries" }).waitFor({ timeout: 10000 });
     await page.locator("h3", { hasText: "Aaj" }).waitFor({ timeout: 5000 });
     await page.locator("h3", { hasText: "Pichhle din" }).waitFor({ timeout: 5000 });
 
-    // On Khata (Parties) tab, h2 updates to Khata (Parties) and Aaj/Pichhle din do not show
-    await page.getByRole("tab", { name: "Khata (Parties)" }).click();
+    // On Customers (Khata) tab, h2 updates to Khata (Parties) and Aaj/Pichhle din do not show
+    await page.getByRole("tab", { name: /Customers \(Khata\)/i }).click();
     await page.locator("h2", { hasText: "Khata (Parties)" }).waitFor({ timeout: 5000 });
     assert.equal(await page.locator("h3", { hasText: "Pichhle din" }).count(), 0);
   } finally {
@@ -162,10 +163,12 @@ await test("REC-13: edited?: boolean & No-edit accuracy KPI pill (clarify stays 
     const page = await context.newPage();
     await page.goto(base, { waitUntil: "networkidle" });
 
+    await page.getByRole("button", { name: /Setup/i }).click();
     const kpi = page.getByLabel("No-edit accuracy");
     await kpi.waitFor({ timeout: 10000 });
     assert.equal((await kpi.innerText()).trim(), "No-edit accuracy: —");
 
+    await page.getByRole("button", { name: /Voice & Samples/i }).click();
     const chipContainer = page.getByLabel("Sample Hinglish commands");
 
     // 1st entry: sample chip confirmed without edit -> 100% (1/1)
@@ -175,7 +178,7 @@ await test("REC-13: edited?: boolean & No-edit accuracy KPI pill (clarify stays 
     const guptaCard = page.locator("article", { hasText: "Gupta Store" }).first();
     await guptaCard.waitFor({ timeout: 10000 });
     await guptaCard.getByRole("button", { name: "Confirm & save" }).click();
-    await guptaCard.getByText("Confirmed", { exact: true }).waitFor({ timeout: 5000 });
+    await guptaCard.getByText("✓ Saved", { exact: false }).waitFor({ timeout: 5000 });
     assert.equal((await kpi.innerText()).trim(), "No-edit accuracy: 100% (1/1)");
 
     // 2nd entry: guided inline clarification + confirm must NOT count as edited -> 100% (2/2)
@@ -188,7 +191,7 @@ await test("REC-13: edited?: boolean & No-edit accuracy KPI pill (clarify stays 
     const vermaCard = page.locator("article", { hasText: "Verma Store" }).first();
     await vermaCard.waitFor({ timeout: 10000 });
     await vermaCard.getByRole("button", { name: "Confirm & save" }).click();
-    await vermaCard.getByText("Confirmed", { exact: true }).waitFor({ timeout: 5000 });
+    await vermaCard.getByText("✓ Saved", { exact: false }).waitFor({ timeout: 5000 });
     assert.equal((await kpi.innerText()).trim(), "No-edit accuracy: 100% (2/2)");
 
     // 3rd entry: manual Edit -> Save edits -> Confirm -> edited: true -> 67% (2/3)
@@ -204,13 +207,14 @@ await test("REC-13: edited?: boolean & No-edit accuracy KPI pill (clarify stays 
     const editedCard = page.locator("article", { hasText: "Sharma Kirana Edited" }).first();
     await editedCard.waitFor({ timeout: 5000 });
     await editedCard.getByRole("button", { name: "Confirm & save" }).click();
-    await editedCard.getByText("Confirmed", { exact: true }).waitFor({ timeout: 5000 });
+    await editedCard.getByText("✓ Saved", { exact: false }).waitFor({ timeout: 5000 });
     assert.equal((await kpi.innerText()).trim(), "No-edit accuracy: 67% (2/3)");
 
     // Reload and verify edited?: boolean & KPI persist via normalizeEntry()
     await page.reload({ waitUntil: "networkidle" });
-    await kpi.waitFor({ timeout: 10000 });
-    assert.equal((await kpi.innerText()).trim(), "No-edit accuracy: 67% (2/3)");
+    await page.getByRole("button", { name: /Setup/i }).click();
+    await page.getByLabel("No-edit accuracy").waitFor({ timeout: 10000 });
+    assert.equal((await page.getByLabel("No-edit accuracy").innerText()).trim(), "No-edit accuracy: 67% (2/3)");
 
     const stored = await page.evaluate(() =>
       JSON.parse(localStorage.getItem("vyaparvani.entries.v1") || "[]"),
@@ -244,9 +248,10 @@ await test("Demo resilience: 'kg chawal gupta ji ko bhejdo', inline card Update,
     await guptaCard.getByRole("button", { name: "Clarify kijiye" }).click();
     await guptaCard.getByPlaceholder("Yahan jawaab likhein", { exact: false }).fill("5");
     await guptaCard.getByRole("button", { name: "Update" }).click();
-    await guptaCard.getByText("5 kg chawal (rice)", { exact: true }).waitFor({ timeout: 5000 });
+    await guptaCard.getByText("5 kg chawal (rice)", { exact: false }).first().waitFor({ timeout: 5000 });
 
-    // 2. Demo Voice Mic pill + Hands-free auto-submit
+    // 2. Demo Voice Mic pill + Hands-free auto-submit inside Voice & Samples
+    await page.getByRole("button", { name: /Voice & Samples/i }).click();
     await page.getByLabel(/Hands-free mode/i).check();
     const demoMicToggle = page.getByRole("button", { name: "Demo Voice Mic", exact: true });
     await demoMicToggle.click();
@@ -259,7 +264,7 @@ await test("Demo resilience: 'kg chawal gupta ji ko bhejdo', inline card Update,
     // Default first Demo Voice phrase creates Gupta Store 3 packet surf + 200 udhaar
     const streamedCard = page.locator("article", { hasText: "Gupta Store" }).first();
     await streamedCard.waitFor({ timeout: 15000 });
-    await streamedCard.getByText("3 packet surf", { exact: true }).waitFor({ timeout: 5000 });
+    await streamedCard.getByText("3 packet surf", { exact: false }).first().waitFor({ timeout: 5000 });
 
     // 3. Simulate Brave cloud speech 'network' error -> 1-click auto-fallback to Demo Voice Mic
     await page.evaluate(() => {

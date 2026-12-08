@@ -84,9 +84,11 @@ async function runLiveSyncUiCheck() {
   try {
     await page.goto(base, { waitUntil: "networkidle" });
 
-    // Edit shop name cleanly
+    // Open Setup drawer & edit shop name cleanly
+    await page.getByRole("button", { name: /Setup/i }).click();
     const shopInput = page.getByLabel("Shop name");
     await shopInput.fill("Patel Super Store");
+    await page.getByRole("button", { name: /Setup/i }).click();
 
     // Log and confirm an entry
     const input = page.locator("#typed");
@@ -95,7 +97,7 @@ async function runLiveSyncUiCheck() {
 
     const guptaCard = page.locator("article", { hasText: "Gupta Store" }).first();
     await guptaCard.getByRole("button", { name: "Confirm & save" }).click();
-    await guptaCard.getByText("Confirmed", { exact: true }).waitFor({ state: "visible" });
+    await guptaCard.getByText("✓ Saved", { exact: false }).waitFor({ state: "visible" });
 
     // Wait for debounced store sync indicator
     await page.getByText("Synced (", { exact: false }).waitFor({ state: "visible", timeout: 5000 });
@@ -138,6 +140,7 @@ async function runLiveSyncUiCheck() {
     await demoPage.getByText("Bhalla Mart", { exact: true }).first().waitFor({ state: "visible" });
     const resetBtn = demoPage.getByRole("button", { name: "Reset demo" });
     await resetBtn.waitFor({ state: "visible" });
+    await demoPage.locator("article").first().getByRole("button", { name: "More actions" }).click();
     await demoPage.locator("article").first().getByRole("button", { name: "Delete" }).click();
     await resetBtn.click();
     await demoPage.getByText("Gupta Store", { exact: true }).first().waitFor({ state: "visible" });

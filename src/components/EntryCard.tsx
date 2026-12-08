@@ -73,6 +73,7 @@ export default function EntryCard({
       ? computeOrderBill(entry.items, stock)
       : null;
   const [editing, setEditing] = useState(false);
+  const [showMore, setShowMore] = useState(false);
   const [quickReply, setQuickReply] = useState("");
   const [draft, setDraft] = useState<EditDraft>({
     type: entry.type,
@@ -84,6 +85,32 @@ export default function EntryCard({
   });
 
   const lowConfidence = entry.confidence < 0.6 || entry.missing.length > 0;
+  const isConfirmed = entry.status === "confirmed";
+  const heroTotal =
+    entry.amount !== null && entry.amount > 0
+      ? entry.amount
+      : bill && bill.total > 0
+        ? bill.total
+        : null;
+
+  const statusPill = (() => {
+    if (!isConfirmed) {
+      if (entry.ledgerAction === "payment_received") {
+        return { text: "Wasooli Draft", cls: "bg-[#E5F0E4] text-[#2E6B2E]" };
+      }
+      if (entry.type === "ledger" || entry.ledgerAction === "credit_given") {
+        return { text: "Udhaar Draft", cls: "bg-[#FFF0CC] text-[#8A5300]" };
+      }
+      return { text: "Order Draft", cls: "bg-[#F3EDE0] text-inkSoft" };
+    }
+    if (entry.ledgerAction === "payment_received") {
+      return { text: "✓ Saved · Wasooli", cls: "bg-[#E5F0E4] text-[#2E6B2E]" };
+    }
+    if (entry.ledgerAction === "credit_given" || entry.type === "ledger") {
+      return { text: "✓ Saved · Udhaar", cls: "bg-[#FBF1E3] text-saffronDeep" };
+    }
+    return { text: "✓ Saved · Paid", cls: "bg-[#E5F0E4] text-[#2E6B2E]" };
+  })();
 
   function beginEdit() {
     setDraft({
@@ -94,6 +121,7 @@ export default function EntryCard({
       amount: entry.amount,
       dueDate: entry.dueDate,
     });
+    setShowMore(false);
     setEditing(true);
   }
 
@@ -127,7 +155,8 @@ export default function EntryCard({
       cleanedItems.some((it) => !Number.isFinite(it.quantity) || it.quantity <= 0) ||
       (cleanedItems.length === 0 && normalizedAmount === null) ||
       (cleaned.type === "ledger" && !cleaned.party);
-    const confidence = missing.length === 0 ? Math.max(entry.confidence, 0.85) : Math.min(entry.confidence, 0.5);
+    const confidence =
+      missing.length === 0 ? Math.max(entry.confidence, 0.85) : Math.min(entry.confidence, 0.5);
     const clarification =
       missing.length === 0
         ? ""
@@ -148,87 +177,80 @@ export default function EntryCard({
     setEditing(false);
   }
 
+  const timeLabel = new Date(entry.createdAt).toLocaleTimeString("en-IN", {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+
+  const billLineTotal = (it: EntryItem) => {
+    const found = bill?.lines.find((l) => l.product === it.product);
+    return found && found.lineTotal > 0 ? found.lineTotal : 0;
+  };
+
   return (
     <article
       aria-label={entry.type === "order" ? "Order entry" : "Udhaar entry"}
       className={[
-        "rounded-card border bg-card p-4 shadow-sm transition-colors",
+        "rounded-2xl border bg-card p-4 shadow-sm transition-colors",
         isClarifying
-          ? "border-2 border-saffron ring-2 ring-saffron/20"
+          ? "border-2 border-saffron bg-[#FFFCF6] ring-2 ring-saffron/20"
           : isHighlighted
             ? "border-2 border-[#2E6B2E] ring-2 ring-[#2E6B2E]/20"
-            : lowConfidence && entry.status === "draft"
-              ? "border-saffron"
+            : !isConfirmed
+              ? "border-2 border-saffron bg-[#FFFCF6]"
               : "border-line",
       ].join(" ")}
     >
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <span
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h3 className="truncate text-[17px] font-extrabold text-ink">
+            {entry.party || (entry.type === "order" ? "Cash / Walk-in Order" : "Khata Entry")}
+          </h3>
+          <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-inkSoft">
+            <span>{timeLabel}</span>
+            <span>·</span>
+            <span>{isConfirmed ? "Passbook updated" : "Draft check kijiye"}</span>
+            {isHighlighted && (
+              <span className="rounded-full bg-[#E5F0E4] px-2 py-0.5 text-[11px] font-bold text-[#2E6B2E]">
+                Updated
+              </span>
+            )}
+          </div>
+        </div>
+        <div className="shrink-0 text-right">
+          <div
             className={[
-              "rounded-full px-2.5 py-0.5 text-xs font-semibold",
-              entry.type === "order" ? "bg-[#EEF3EC] text-ink" : "bg-[#F6EBDD] text-saffronDeep",
+              "font-mono text-xl font-extrabold leading-none",
+              entry.ledgerAction === "payment_received"
+                ? "text-[#2E6B2E]"
+                : entry.ledgerAction === "credit_given" || entry.type === "ledger"
+                  ? "text-saffronDeep"
+                  : "text-ink",
             ].join(" ")}
           >
-            {entry.type === "order" ? "Order" : "Udhaar / khata"}
+            {heroTotal !== null ? `₹${heroTotal}` : "—"}
+          </div>
+          <span
+            className={[
+              "mt-1.5 inline-block rounded-full px-2.5 py-0.5 text-[11px] font-bold",
+              statusPill.cls,
+            ].join(" ")}
+          >
+            {statusPill.text}
           </span>
-          {entry.ledgerAction && (
-            <span
-              className={[
-                "rounded-full px-2.5 py-0.5 text-xs font-semibold",
-                entry.ledgerAction === "payment_received"
-                  ? "bg-[#E5F0E4] text-[#2E6B2E]"
-                  : "bg-[#FBF1E3] text-saffronDeep",
-              ].join(" ")}
-            >
-              {entry.ledgerAction === "payment_received"
-                ? "Wasooli / Jama (-₹)"
-                : "Udhaar diya (+₹)"}
-            </span>
-          )}
-          {entry.status === "confirmed" ? (
-            <span className="rounded-full bg-[#E5F0E4] px-2.5 py-0.5 text-xs font-semibold text-[#2E6B2E]">
-              Confirmed
-            </span>
-          ) : (
-            <span className="rounded-full bg-[#F3EDE0] px-2.5 py-0.5 text-xs font-semibold text-inkSoft">
-              Draft
-            </span>
-          )}
-          {entry.mode === "demo" && (
-            <span className="hidden rounded-full bg-[#EFEAE0] px-2.5 py-0.5 text-xs text-inkSoft sm:inline">
-              {entry.degraded ? "Demo fallback (timeout)" : "Demo parser"}
-            </span>
-          )}
-          {isHighlighted && (
-            <span className="rounded-full bg-[#E5F0E4] px-2 py-0.5 text-[11px] font-bold text-[#2E6B2E]">
-              Updated
-            </span>
-          )}
-          {typeof entry.parseMs === "number" && (
-            <span
-              aria-label={`Parsed in ${entry.parseMs}ms`}
-              className="rounded-full bg-surface px-2 py-0.5 font-mono text-[11px] font-semibold text-inkSoft"
-            >
-              ⚡ {entry.parseMs}ms
-            </span>
-          )}
         </div>
-        <span className="text-xs text-inkSoft">
-          {new Date(entry.createdAt).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}
-        </span>
       </div>
 
-      {lowConfidence && entry.status === "draft" && !editing && (
-        <div className="mt-3 rounded-card border border-saffron bg-[#FBF1E3] p-3">
-          <p className="text-sm text-saffronDeep">
+      {lowConfidence && !isConfirmed && !editing && (
+        <div className="mt-3 rounded-xl border border-saffron/70 bg-[#FBF1E3] p-3">
+          <p className="text-sm font-medium text-saffronDeep">
             Ye entry pakki nahi hai.{" "}
             {entry.clarification ? `Sawaal: ${entry.clarification}` : "Kripya check kijiye."}
           </p>
           <button
             type="button"
             onClick={() => onClarify(entry)}
-            className="mt-2 rounded-card bg-saffron px-3 py-1.5 text-sm font-semibold text-white hover:bg-saffronDeep"
+            className="mt-2 rounded-xl bg-saffron px-3 py-1.5 text-xs font-bold text-white hover:bg-saffronDeep"
           >
             {isClarifying ? "Jawaab neeche likh rahe hain…" : "Clarify kijiye"}
           </button>
@@ -248,11 +270,11 @@ export default function EntryCard({
                 value={quickReply}
                 onChange={(e) => setQuickReply(e.target.value)}
                 placeholder="Yahan jawaab likhein (jaise: 5 kg ya Gupta store)"
-                className="w-full rounded-card border border-saffron/50 bg-white px-3 py-1.5 text-sm text-ink"
+                className="w-full rounded-xl border border-saffron/50 bg-white px-3 py-1.5 text-sm text-ink"
               />
               <button
                 type="submit"
-                className="shrink-0 rounded-card bg-ink px-3 py-1.5 text-xs font-semibold text-white hover:opacity-90"
+                className="shrink-0 rounded-xl bg-ink px-3 py-1.5 text-xs font-semibold text-white hover:opacity-90"
               >
                 Update
               </button>
@@ -262,273 +284,231 @@ export default function EntryCard({
       )}
 
       {editing ? (
-        <div className="mt-3 space-y-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-sm font-medium text-inkSoft">Type:</span>
-            <button
-              type="button"
-              onClick={() =>
-                setDraft((d) => ({
-                  ...d,
-                  type: "order",
-                }))
-              }
-              className={[
-                "rounded-card border px-3 py-1 text-xs font-semibold",
-                draft.type === "order"
-                  ? "border-ink bg-ink text-white"
-                  : "border-line bg-surface text-inkSoft",
-              ].join(" ")}
+        <div className="mt-3 space-y-3 rounded-xl border border-line bg-surface p-3">
+          <div className="flex flex-wrap gap-2">
+            <select
+              aria-label="Entry type"
+              value={draft.type}
+              onChange={(e) => {
+                const nextType = e.target.value as "order" | "ledger";
+                setDraft({
+                  ...draft,
+                  type: nextType,
+                  ledgerAction:
+                    nextType === "ledger" ? draft.ledgerAction ?? "credit_given" : null,
+                });
+              }}
+              className="rounded-card border border-line bg-white px-2.5 py-1.5 text-sm font-semibold text-ink"
             >
-              Order
-            </button>
-            <button
-              type="button"
-              onClick={() =>
-                setDraft((d) => ({
-                  ...d,
-                  type: "ledger",
-                  ledgerAction: d.ledgerAction ?? "credit_given",
-                }))
-              }
-              className={[
-                "rounded-card border px-3 py-1 text-xs font-semibold",
-                draft.type === "ledger"
-                  ? "border-saffronDeep bg-saffronDeep text-white"
-                  : "border-line bg-surface text-inkSoft",
-              ].join(" ")}
-            >
-              Udhaar / khata
-            </button>
+              <option value="order">Order</option>
+              <option value="ledger">Udhaar / Khata</option>
+            </select>
+            {(draft.type === "ledger" || (draft.amount !== null && draft.amount > 0)) && (
+              <select
+                aria-label="Ledger action"
+                value={draft.ledgerAction ?? "credit_given"}
+                onChange={(e) =>
+                  setDraft({
+                    ...draft,
+                    ledgerAction: e.target.value as "credit_given" | "payment_received",
+                  })
+                }
+                className="rounded-card border border-line bg-white px-2.5 py-1.5 text-sm font-semibold text-ink"
+              >
+                <option value="credit_given">Udhaar diya (+₹)</option>
+                <option value="payment_received">Wasooli / Jama (-₹)</option>
+              </select>
+            )}
           </div>
-
-          {(draft.type === "ledger" || (draft.amount !== null && draft.amount > 0) || draft.ledgerAction !== null) && (
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-sm font-medium text-inkSoft">Khata direction:</span>
-              <button
-                type="button"
-                onClick={() => setDraft((d) => ({ ...d, ledgerAction: "credit_given" }))}
-                className={[
-                  "rounded-card border px-3 py-1 text-xs font-semibold",
-                  draft.ledgerAction === "credit_given"
-                    ? "border-saffronDeep bg-saffronDeep text-white"
-                    : "border-line bg-surface text-inkSoft",
-                ].join(" ")}
-              >
-                Udhaar diya (+₹)
-              </button>
-              <button
-                type="button"
-                onClick={() => setDraft((d) => ({ ...d, ledgerAction: "payment_received" }))}
-                className={[
-                  "rounded-card border px-3 py-1 text-xs font-semibold",
-                  draft.ledgerAction === "payment_received"
-                    ? "border-[#2E6B2E] bg-[#2E6B2E] text-white"
-                    : "border-line bg-surface text-inkSoft",
-                ].join(" ")}
-              >
-                Wasooli / Jama (-₹)
-              </button>
-              {draft.type === "order" && (
-                <button
-                  type="button"
-                  onClick={() => setDraft((d) => ({ ...d, ledgerAction: null }))}
-                  className={[
-                    "rounded-card border px-3 py-1 text-xs font-semibold",
-                    draft.ledgerAction === null
-                      ? "border-ink bg-ink text-white"
-                      : "border-line bg-surface text-inkSoft",
-                  ].join(" ")}
-                >
-                  Price only
-                </button>
-              )}
-            </div>
-          )}
-
-          <label className="block text-sm">
-            <span className="font-medium text-inkSoft">Party / dukaan</span>
+          <div>
+            <label className="block text-xs font-medium text-inkSoft">Party / Dukaan</label>
             <input
-              className="mt-1 w-full rounded-card border border-line bg-surface px-3 py-2 text-ink"
               value={draft.party}
-              onChange={(e) => setDraft((d) => ({ ...d, party: e.target.value }))}
+              onChange={(e) => setDraft({ ...draft, party: e.target.value })}
+              className="mt-1 w-full rounded-card border border-line bg-white px-3 py-2 text-base text-ink"
               placeholder="Gupta store"
             />
-          </label>
-
-          <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-sm font-medium text-inkSoft">Items</span>
-              <button
-                type="button"
-                onClick={() =>
-                  setDraft((d) => ({
-                    ...d,
-                    items: [...d.items, { product: "", quantity: 1, unit: "kg" }],
-                  }))
-                }
-                className="rounded-card border border-line bg-surface px-2.5 py-1 text-xs font-semibold text-ink hover:bg-[#F3EDE0]"
-              >
-                + Add item
-              </button>
-            </div>
-            {draft.items.map((it, idx) => (
-              <div key={idx} className="flex items-center gap-2">
-                <input
-                  aria-label={`Product ${idx + 1}`}
-                  className="w-full rounded-card border border-line bg-surface px-3 py-2 text-ink"
-                  value={it.product}
-                  placeholder="chawal"
-                  onChange={(e) => {
-                    const items = draft.items.map((x, i) =>
-                      i === idx ? { ...x, product: e.target.value } : x,
-                    );
-                    setDraft((d) => ({ ...d, items }));
-                  }}
-                />
-                <input
-                  aria-label={`Quantity ${idx + 1}`}
-                  type="number"
-                  min="0"
-                  step="any"
-                  className="w-20 rounded-card border border-line bg-surface px-3 py-2 text-ink"
-                  value={it.quantity}
-                  onChange={(e) => {
-                    const val = e.target.value === "" ? 0 : Number(e.target.value);
-                    const items = draft.items.map((x, i) =>
-                      i === idx ? { ...x, quantity: Number.isFinite(val) ? val : 0 } : x,
-                    );
-                    setDraft((d) => ({ ...d, items }));
-                  }}
-                />
-                <input
-                  aria-label={`Unit ${idx + 1}`}
-                  className="w-20 rounded-card border border-line bg-surface px-3 py-2 text-ink"
-                  value={it.unit}
-                  placeholder="kg"
-                  onChange={(e) => {
-                    const items = draft.items.map((x, i) =>
-                      i === idx ? { ...x, unit: e.target.value } : x,
-                    );
-                    setDraft((d) => ({ ...d, items }));
-                  }}
-                />
+          </div>
+          {draft.type === "order" && (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-medium text-inkSoft">Items</span>
                 <button
                   type="button"
-                  aria-label={`Remove item ${idx + 1}`}
                   onClick={() =>
-                    setDraft((d) => ({
-                      ...d,
-                      items: d.items.filter((_, i) => i !== idx),
-                    }))
+                    setDraft({
+                      ...draft,
+                      items: [...draft.items, { product: "", quantity: 1, unit: "kg" }],
+                    })
                   }
-                  className="shrink-0 rounded-card border border-line bg-surface px-2.5 py-2 text-xs font-semibold text-[#A03325] hover:bg-[#F8E9E5]"
+                  className="text-xs font-semibold text-saffronDeep underline"
                 >
-                  × Remove
+                  + Item jodein
                 </button>
               </div>
-            ))}
-          </div>
-
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <label className="block text-sm">
-              <span className="font-medium text-inkSoft">Raqam (₹)</span>
+              {draft.items.map((it, idx) => (
+                <div key={idx} className="grid grid-cols-12 gap-2">
+                  <input
+                    aria-label={`Quantity ${idx + 1}`}
+                    type="number"
+                    min="0"
+                    step="0.25"
+                    value={it.quantity}
+                    onChange={(e) => {
+                      const val = Number(e.target.value);
+                      const items = draft.items.map((row, r) =>
+                        r === idx ? { ...row, quantity: Number.isFinite(val) ? val : 0 } : row,
+                      );
+                      setDraft({ ...draft, items });
+                    }}
+                    className="col-span-3 rounded-card border border-line bg-white px-2.5 py-2 text-sm text-ink"
+                  />
+                  <input
+                    aria-label={`Unit ${idx + 1}`}
+                    value={it.unit}
+                    onChange={(e) => {
+                      const items = draft.items.map((row, r) =>
+                        r === idx ? { ...row, unit: e.target.value } : row,
+                      );
+                      setDraft({ ...draft, items });
+                    }}
+                    className="col-span-3 rounded-card border border-line bg-white px-2.5 py-2 text-sm text-ink"
+                    placeholder="kg"
+                  />
+                  <input
+                    aria-label={`Product ${idx + 1}`}
+                    value={it.product}
+                    onChange={(e) => {
+                      const items = draft.items.map((row, r) =>
+                        r === idx ? { ...row, product: e.target.value } : row,
+                      );
+                      setDraft({ ...draft, items });
+                    }}
+                    className="col-span-5 rounded-card border border-line bg-white px-2.5 py-2 text-sm text-ink"
+                    placeholder="chawal"
+                  />
+                  <button
+                    type="button"
+                    aria-label={`Remove item ${idx + 1}`}
+                    onClick={() =>
+                      setDraft({
+                        ...draft,
+                        items: draft.items.filter((_, r) => r !== idx),
+                      })
+                    }
+                    className="col-span-1 text-sm text-[#A03325] hover:opacity-75"
+                  >
+                    ×
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-medium text-inkSoft">Raqam (₹)</label>
               <input
                 type="number"
-                min="0"
-                step="any"
-                className="mt-1 w-full rounded-card border border-line bg-surface px-3 py-2 text-ink"
                 value={draft.amount ?? ""}
-                placeholder="Optional (e.g. 200)"
                 onChange={(e) =>
-                  setDraft((d) => ({
-                    ...d,
-                    amount: e.target.value === "" ? null : Number(e.target.value),
-                  }))
+                  setDraft({ ...draft, amount: e.target.value === "" ? null : Number(e.target.value) })
                 }
+                className="mt-1 w-full rounded-card border border-line bg-white px-3 py-2 text-base text-ink"
+                placeholder="500"
               />
-            </label>
-            <label className="block text-sm">
-              <span className="font-medium text-inkSoft">Delivery date (YYYY-MM-DD)</span>
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-inkSoft">Delivery Date</label>
               <input
                 type="date"
-                className="mt-1 w-full rounded-card border border-line bg-surface px-3 py-2 text-ink"
                 value={draft.dueDate}
-                onChange={(e) => setDraft((d) => ({ ...d, dueDate: e.target.value }))}
+                onChange={(e) => setDraft({ ...draft, dueDate: e.target.value })}
+                className="mt-1 w-full rounded-card border border-line bg-white px-3 py-2 text-base text-ink"
               />
-            </label>
+            </div>
           </div>
-
-          <div className="flex gap-2">
+          <div className="flex gap-2 pt-1">
             <button
               type="button"
               onClick={saveEdit}
-              className="rounded-card bg-ink px-4 py-2 text-sm font-semibold text-white hover:opacity-90"
+              className="rounded-xl bg-ink px-4 py-2 text-sm font-semibold text-white hover:opacity-90"
             >
               Save edits
             </button>
             <button
               type="button"
               onClick={() => setEditing(false)}
-              className="rounded-card border border-line bg-surface px-4 py-2 text-sm font-semibold text-ink hover:bg-[#F3EDE0]"
+              className="rounded-xl border border-line bg-white px-4 py-2 text-sm font-semibold text-ink hover:bg-[#F3EDE0]"
             >
               Cancel
             </button>
           </div>
         </div>
       ) : (
-        <div className="mt-3">
-          {entry.party && <p className="text-base font-semibold text-ink">{entry.party}</p>}
+        <div className="mt-3 space-y-2">
           {entry.items.length > 0 ? (
-            <ul className="mt-1 space-y-1">
-              {entry.items.map((it, idx) => (
-                <li key={idx} className="text-base text-ink">
-                  {it.quantity} {it.unit} {it.product}
-                  {it.quantity === 0 && (
-                    <span className="ml-2 rounded bg-[#FBF1E3] px-1.5 py-0.5 text-xs font-semibold text-saffronDeep">
-                      matra? (kam confidence)
+            <div className="rounded-xl bg-surface px-3 py-2 text-sm font-semibold text-ink">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                {entry.items.map((it, idx) => {
+                  const lineTotal = billLineTotal(it);
+                  return (
+                    <span key={idx} className="inline-flex items-center gap-1">
+                      <span>
+                        • {it.quantity} {it.unit} {it.product}
+                      </span>
+                      {lineTotal > 0 && (
+                        <span className="font-mono text-xs font-bold text-inkSoft">
+                          — ₹{lineTotal}
+                        </span>
+                      )}
+                      {it.quantity === 0 && (
+                        <span className="rounded bg-[#FBF1E3] px-1.5 py-0.5 text-[11px] font-semibold text-saffronDeep">
+                          matra?
+                        </span>
+                      )}
                     </span>
-                  )}
-                </li>
-              ))}
-            </ul>
-          ) : entry.amount !== null ? (
-            <p className="mt-1 text-lg font-semibold text-ink">₹{entry.amount}</p>
-          ) : (
-            <p className="mt-1 text-base text-inkSoft">Koi item ya raqam samajh nahi aayi.</p>
-          )}
-          {entry.items.length > 0 && entry.amount !== null && (
-            <p className="mt-1.5 text-sm font-semibold text-saffronDeep">
-              Raqam / Udhaar: ₹{entry.amount}
-            </p>
-          )}
-          {bill && bill.total > 0 && (
-            <div className="mt-2 flex flex-wrap items-center gap-2 rounded border border-line/80 bg-surface/70 px-2.5 py-1.5 text-xs">
-              <span className="font-mono font-semibold text-ink">
-                Bill: ₹{bill.total}
-              </span>
-              <span className="text-inkSoft">
-                ({bill.lines
-                  .filter((l) => l.lineTotal > 0)
-                  .map((l) => `${l.quantity}×₹${l.unitPrice}`)
-                  .join(" + ")})
-              </span>
-              {entry.amount === null && onAddBillToKhata && (
-                <button
-                  type="button"
-                  onClick={() => onAddBillToKhata(entry.id, bill.total)}
-                  className="ml-auto rounded border border-saffron/40 bg-[#FBF1E3] px-2 py-0.5 font-semibold text-saffronDeep hover:bg-[#F5E1C7]"
-                >
-                  Add ₹{bill.total} to Khata
-                </button>
+                  );
+                })}
+              </div>
+              {entry.amount !== null && bill && bill.total > 0 && entry.amount !== bill.total && (
+                <p className="mt-1 text-xs font-semibold text-saffronDeep">
+                  Item bill: ₹{bill.total} · Ledger udhaar: ₹{entry.amount}
+                </p>
               )}
             </div>
+          ) : entry.amount !== null ? (
+            <div className="rounded-xl bg-surface px-3 py-2 text-sm font-semibold text-ink">
+              {entry.ledgerAction === "payment_received"
+                ? `Wasooli / Jama: ₹${entry.amount}`
+                : `Udhaar entry: ₹${entry.amount}`}
+            </div>
+          ) : (
+            <p className="rounded-xl bg-surface px-3 py-2 text-sm text-inkSoft">
+              Koi item ya raqam samajh nahi aayi.
+            </p>
           )}
+
+          {entry.type === "order" && bill && bill.total > 0 && entry.amount === null && onAddBillToKhata && (
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="text-inkSoft">
+                Cash / Paid order (Bill: <span className="font-mono font-bold text-ink">₹{bill.total}</span>)
+              </span>
+              <button
+                type="button"
+                onClick={() => onAddBillToKhata(entry.id, bill.total)}
+                className="rounded-full border border-saffron/40 bg-[#FBF1E3] px-2.5 py-0.5 font-semibold text-saffronDeep hover:bg-[#F5E1C7]"
+              >
+                Add ₹{bill.total} to Khata
+              </button>
+            </div>
+          )}
+
           {entry.dueDate && (
-            <p className="mt-1 text-sm text-inkSoft">Delivery: {entry.dueDate}</p>
+            <p className="text-xs font-medium text-inkSoft">Delivery: {entry.dueDate}</p>
           )}
+
           {entry.source.includes(" ↳ ") ? (
-            <div className="mt-2 space-y-0.5 text-xs italic text-inkSoft">
+            <div className="space-y-0.5 text-xs italic text-inkSoft">
               {entry.source.split(" ↳ ").map((part, idx) => (
                 <p key={idx} className={idx > 0 ? "pl-2 text-[#2E6B2E]" : ""}>
                   {idx === 0 ? `“${part}”` : `↳ “${part}”`}
@@ -536,66 +516,114 @@ export default function EntryCard({
               ))}
             </div>
           ) : (
-            <p className="mt-2 line-clamp-2 text-xs italic text-inkSoft">“{entry.source}”</p>
+            <p className="line-clamp-1 text-xs italic text-inkSoft">“{entry.source}”</p>
           )}
         </div>
       )}
 
-      <div className="mt-4 flex flex-wrap gap-2">
-        {!editing && (
-          <button
-            type="button"
-            onClick={beginEdit}
-            className="rounded-card border border-line bg-surface px-4 py-2 text-sm font-semibold text-ink hover:bg-[#F3EDE0]"
-          >
-            Edit
-          </button>
-        )}
-        <button
-          type="button"
-          onClick={() => onDelete(entry.id)}
-          className="rounded-card border border-line bg-surface px-4 py-2 text-sm font-semibold text-[#A03325] hover:bg-[#F8E9E5]"
-        >
-          Delete
-        </button>
-        {entry.type === "order" && entry.items.length > 0 && !editing && onOpenBill && (
-          <button
-            type="button"
-            onClick={() => onOpenBill(entry)}
-            className="rounded-card border border-line bg-surface px-3 py-2 text-sm font-semibold text-ink hover:bg-[#F3EDE0]"
-          >
-            Kaccha Bill
-          </button>
-        )}
-        {!editing && onSpeak && (
-          <button
-            type="button"
-            onClick={() => onSpeak(entry)}
-            aria-label="Speak entry summary"
-            className="rounded-card border border-line bg-surface px-3 py-2 text-sm font-semibold text-ink hover:bg-[#F3EDE0]"
-          >
-            Suniye
-          </button>
-        )}
-        {entry.status === "confirmed" && !editing && (
-          <a
-            href={buildEntryWhatsAppUrl(entry)}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="rounded-card border border-[#2E6B2E]/30 bg-[#E5F0E4] px-4 py-2 text-sm font-semibold text-[#2E6B2E] hover:opacity-90"
-          >
-            WhatsApp pe bhejein
-          </a>
-        )}
-        <button
-          type="button"
-          onClick={() => onConfirm(entry.id)}
-          disabled={entry.status === "confirmed"}
-          className="rounded-card bg-ink px-4 py-2 text-sm font-semibold text-white hover:opacity-90 disabled:opacity-40 sm:ml-auto"
-        >
-          {entry.status === "confirmed" ? "Save ho gaya" : "Confirm & save"}
-        </button>
-      </div>
+      {!editing && (
+        <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2">
+          {isConfirmed ? (
+            <>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {entry.type === "order" && entry.items.length > 0 && onOpenBill && (
+                  <button
+                    type="button"
+                    aria-label="Kaccha Bill"
+                    onClick={() => onOpenBill(entry)}
+                    className="rounded-xl border border-line bg-surface px-3 py-1.5 text-xs font-bold text-ink hover:bg-[#F3EDE0]"
+                  >
+                    Parchi
+                  </button>
+                )}
+                {onSpeak && (
+                  <button
+                    type="button"
+                    onClick={() => onSpeak(entry)}
+                    aria-label="Speak entry summary"
+                    className="rounded-xl border border-line bg-surface px-3 py-1.5 text-xs font-bold text-ink hover:bg-[#F3EDE0]"
+                  >
+                    Suniye
+                  </button>
+                )}
+                <button
+                  type="button"
+                  aria-label="More actions"
+                  aria-expanded={showMore}
+                  onClick={() => setShowMore((v) => !v)}
+                  className="rounded-xl border border-line bg-surface px-2.5 py-1.5 text-xs font-bold text-ink hover:bg-[#F3EDE0]"
+                >
+                  ⋯
+                </button>
+                {showMore && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={beginEdit}
+                      className="rounded-xl border border-line bg-white px-2.5 py-1.5 text-xs font-bold text-ink hover:bg-[#F3EDE0]"
+                    >
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onDelete(entry.id)}
+                      className="rounded-xl border border-[#D8A49A] bg-[#F8E9E5] px-2.5 py-1.5 text-xs font-bold text-[#A03325] hover:opacity-90"
+                    >
+                      Delete
+                    </button>
+                  </>
+                )}
+              </div>
+              <a
+                href={buildEntryWhatsAppUrl(entry)}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="WhatsApp pe bhejein"
+                className="rounded-xl border border-[#B4DABF] bg-[#E5F3E8] px-3.5 py-1.5 text-xs font-bold text-[#1E6B38] hover:opacity-90"
+              >
+                WhatsApp Parchi ↗
+              </a>
+            </>
+          ) : (
+            <>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={beginEdit}
+                  className="rounded-xl border border-line bg-surface px-3 py-1.5 text-xs font-bold text-ink hover:bg-[#F3EDE0]"
+                >
+                  Edit
+                </button>
+                {onSpeak && (
+                  <button
+                    type="button"
+                    onClick={() => onSpeak(entry)}
+                    aria-label="Speak entry summary"
+                    className="rounded-xl border border-line bg-surface px-3 py-1.5 text-xs font-bold text-ink hover:bg-[#F3EDE0]"
+                  >
+                    Suniye
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => onDelete(entry.id)}
+                  className="rounded-xl border border-line bg-surface px-3 py-1.5 text-xs font-bold text-[#A03325] hover:bg-[#F8E9E5]"
+                >
+                  Delete
+                </button>
+              </div>
+              <button
+                type="button"
+                aria-label="Confirm & save"
+                onClick={() => onConfirm(entry.id)}
+                className="rounded-xl bg-ink px-4 py-2 text-xs font-bold text-white hover:opacity-90"
+              >
+                ✓ Confirm &amp; Save
+              </button>
+            </>
+          )}
+        </div>
+      )}
     </article>
   );
 }
