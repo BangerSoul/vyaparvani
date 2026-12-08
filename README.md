@@ -1,10 +1,14 @@
+> **Judges — start here:** VyaparVani turns natural Hinglish & Indic shopkeeper voice into itemized kirana bills, Khata ledgers, stock updates, Kaccha Bills, and a QR-linked live view (`/?demo=1` loads a ready booth store).
+> **Run with zero API keys:** `docker compose up --build` (or open `https://vyaparvani-iota.vercel.app`).
+> **Measured metrics:** **96/96 exact-match** golden eval (7 languages + Q&A + continuations) · **1ms p50 server / 3ms RTT** Demo parse latency (`1400ms` voice budget fallback) · **6/6 (100%)** audio manifest eval (`--transcripts`).
+
 <div align="center">
 
 # VyaparVani
 
 ### **Bolo, samajh gaya, likh diya.**
 
-*A finished voice-first kirana counter OS for India — speak naturally in Hinglish, Hindi, Kannada, Tamil, Telugu, or Marathi to capture billed orders, Khata balances, stock, Kaccha Bills, and live QR judge sync with zero typing.*
+*A finished voice-first kirana counter OS for India — speak naturally in Hinglish, Hindi, Kannada, Tamil, Telugu, Marathi, or English to capture billed orders, Khata balances, stock, Kaccha Bills, and live QR judge sync with zero typing.*
 
 [![CI](https://github.com/BangerSoul/vyaparvani/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/BangerSoul/vyaparvani/actions/workflows/ci.yml)
 ![Next.js 15](https://img.shields.io/badge/Next.js-15-1F2A24?style=flat-square&logo=nextdotjs&logoColor=white)
@@ -13,7 +17,11 @@
 ![Docker](https://img.shields.io/badge/Docker-Standalone_%7C_No_Keys_Needed-2F6F5E?style=flat-square&logo=docker&logoColor=white)
 ![Hackathon](https://img.shields.io/badge/Scaler_%C3%97_Wispr_Flow-Round_3_Finale-C7660A?style=flat-square)
 
-[**Live Demo**](https://vyaparvani-iota.vercel.app) · [**Quick Start**](#quick-start) · [**Features**](#core-capabilities) · [**Architecture**](#architecture--resilience) · [**Eval & CI**](#golden-eval--ci-verification) · [**Live Stage Flow**](#live-stage-counter-flow)
+[**Live Demo**](https://vyaparvani-iota.vercel.app) · [**Seeded Demo (?demo=1)**](https://vyaparvani-iota.vercel.app/?demo=1) · [**Quick Start**](#quick-start) · [**Morning Preflight**](#golden-eval--ci-verification) · [**Eval & CI**](#golden-eval--ci-verification) · [**Known Limitations**](#known-limitations)
+
+<br />
+
+![VyaparVani Live Counter Demo](docs/hero.gif)
 
 </div>
 
@@ -114,6 +122,9 @@ Counter Workspace + Auto-Sync
 Every push triggers [`.github/workflows/ci.yml`](.github/workflows/ci.yml), building both the Next.js standalone runtime and Docker image and executing **8 automated test scripts** plus PDF deck validation:
 
 ```bash
+# First check to run on the morning of the finale (verifies health, parse, Kannada, Q&A, /api/store, /live & PWA):
+node scripts/preflight.mjs http://127.0.0.1:3000
+
 # 96-case Golden Parser Eval (Hinglish, Hindi, Kannada, Tamil, Telugu, Marathi, English, Q&A & Continuations)
 npm run eval -- http://127.0.0.1:3000
 
@@ -124,13 +135,13 @@ node scripts/test-p3.mjs http://127.0.0.1:3000          # 5 BYOK, Mic VAD, mute 
 node scripts/test-finale-e2e.mjs http://127.0.0.1:3000  # 4-beat end-to-end finale counter loop
 node scripts/test-providers.mjs http://127.0.0.1:3000   # 6 multi-provider & budget fallback checks
 node scripts/test-m6.mjs http://127.0.0.1:3000          # 9 pan-India, lang switcher & Voice Q&A UI checks
-node scripts/test-m7.mjs http://127.0.0.1:3000          # 6 rate card, Kaccha Bill & Day Close UI checks
-node scripts/test-m8.mjs http://127.0.0.1:3000          # 7 /api/store sync, QR SVG, /live 2s poll & PWA checks
+node scripts/test-m7.mjs http://127.0.0.1:3000          # 7 rate card, Kaccha Bill, continuation & Day Close checks
+node scripts/test-m8.mjs http://127.0.0.1:3000          # 8 /api/store sync, write-token guard, QR, /live & ?demo=1 checks
 node scripts/bench-latency.mjs http://127.0.0.1:3000    # N=30 parse latency benchmark
 ```
 
 **Measured Latency (`node scripts/bench-latency.mjs`, N=30 varied utterances):**
-- **Demo Mode (`₹0` rule parser):** Server `X-Parse-Ms` `p50=1ms`, `p95=1ms`, `p99=1ms` (Client RTT `p50=3ms`, `p95=6ms`, `p99=61ms`).
+- **Demo Mode (`₹0` rule parser):** Server `X-Parse-Ms` `p50=1ms`, `p95=1ms`, `p99=1ms` (Client RTT `p50=3ms`, `p95=5ms`, `p99=60ms`).
 - **Voice Budget Guard:** Model calls race a `1400ms` (`VOICE_BUDGET_MS`) budget timer and cleanly degrade to Demo fallback (`degraded: true`) instead of blocking the counter.
 
 ### Audio Eval (`eval/audio`)
@@ -197,3 +208,13 @@ vyaparvani/
 ├── Dockerfile                      # Multi-stage node:22-alpine standalone image
 └── docker-compose.yml              # Zero-key single-command startup
 ```
+
+---
+
+## Known Limitations
+
+- **Real phone audio WER pending field recording:** `eval/audio/` currently includes 6 synthetic WAV placeholders (`--transcripts` passes `6/6` in CI); replace/append real counter recordings to measure live Whisper WER.
+- **Live `/api/store` write guard without user accounts:** `PUT /api/store` checks a per-shop `writeToken` (`x-shop-token` / body `writeToken`, returning `403` on mismatch), while `GET /api/store` and `/live?shop=...` stay intentionally public for audience viewing.
+- **Serverless persistence without Redis/Turso:** On Vercel without `UPSTASH_REDIS_REST_*` or `TURSO_*` env vars, `/api/store` stores snapshots in ephemeral container `/tmp` (`local-json`); local `docker compose up` persists in the container filesystem.
+- **Browser Web Speech availability:** Chrome on desktop supports `hi-IN` best; for regional languages (`kn-IN`, `ta-IN`, `te-IN`, `mr-IN`) or Safari/Firefox, VyaparVani surfaces an inline Hinglish fallback hint and routes seamlessly via typed input, Wispr Flow Dictation Mode, or Groq/Gemini/OpenAI Whisper ASR.
+

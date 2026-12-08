@@ -39,12 +39,13 @@ async function runApiAndPwaChecks() {
   assert(swRes.ok, `sw.js status=${swRes.status}`);
   console.log("PASS  PWA manifest.webmanifest and sw.js served cleanly");
 
+  const shopId = `TEST-M8-${Date.now().toString(36)}`;
   const shopToken = `wt-m8-${Date.now()}`;
   const putRes = await fetch(`${base}/api/store`, {
     method: "PUT",
     headers: { "Content-Type": "application/json", "x-shop-token": shopToken },
     body: JSON.stringify({
-      shopId: "TEST-M8",
+      shopId,
       shopName: "Test Kirana Hub",
       writeToken: shopToken,
       entries: [],
@@ -58,7 +59,7 @@ async function runApiAndPwaChecks() {
     method: "PUT",
     headers: { "Content-Type": "application/json", "x-shop-token": "wrong-token" },
     body: JSON.stringify({
-      shopId: "TEST-M8",
+      shopId,
       shopName: "Hijacked",
       entries: [],
       stock: [],
@@ -66,7 +67,7 @@ async function runApiAndPwaChecks() {
   });
   assert(badPut.status === 403, `Expected 403 on wrong writeToken, got ${badPut.status}`);
 
-  const getRes = await fetch(`${base}/api/store?shop=TEST-M8`);
+  const getRes = await fetch(`${base}/api/store?shop=${shopId}`);
   assert(getRes.ok, `GET /api/store failed (${getRes.status})`);
   const snapBody = await getRes.json();
   assert(snapBody.snapshot?.shopName === "Test Kirana Hub", "store snapshot roundtrip mismatch");

@@ -60,6 +60,7 @@ jobs:
 
           EVAL_OUT="$(npm run eval -- http://127.0.0.1:3000 | tee /dev/stderr)"
           echo "$EVAL_OUT" | grep -q "96/96 exact-match" || { echo "Golden eval failed (< 96/96)"; exit 1; }
+          node scripts/preflight.mjs http://127.0.0.1:3000
           node scripts/test-p0.mjs http://127.0.0.1:3000
 
           npm install --no-save playwright

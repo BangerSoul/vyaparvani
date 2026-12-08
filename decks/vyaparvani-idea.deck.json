@@ -19,9 +19,9 @@
       "title": "VyaparVani",
       "subtitle": "Bolo, samajh gaya, likh diya. A finished voice-first counter, billing, khata, stock & live-sync product for India's 13 million kirana stores — zero-key ready.",
       "chips": [
-        { "label": "Pan-India (6 Languages)", "tone": "accent" },
-        { "label": "Multi-AI + No-key Demo", "tone": "accent2" },
-        { "label": "78/78 Golden Eval", "tone": "neutral" }
+        { "label": "Pan-India (7 Languages)", "tone": "accent" },
+        { "label": "VAD + Multi-Turn + Q&A", "tone": "accent2" },
+        { "label": "96/96 Golden Eval", "tone": "neutral" }
       ],
       "notes": "Open live at the counter: speak an order or regional phrase, show instant auto-billing, Kaccha Bill, Voice Q&A, and judge phone live sync via QR."
     },
@@ -88,35 +88,35 @@
     },
     {
       "layout": "chart",
-      "title": "Measured across 78 pan-India & Q&A cases",
-      "body": "78 golden utterances across 6 languages & Voice Q&A (45 orders, 12 ledger, 7 mixed/multi, 5 Voice Q&A, 9 safety/clarify) — 100% exact match in zero-key Demo mode (CI-verified with p50=3ms, p95=6ms). Multi-provider --llm harness supports Groq, Gemini & OpenAI. [1]",
+      "title": "Measured across 96 cases, 6 audio clips & 1ms latency",
+      "body": "96 golden utterances across 7 languages (Hinglish, Hindi, Kannada, Tamil, Telugu, Marathi, English), Voice Q&A & continuations — 100% exact match in Demo mode. Measured N=30 parse latency: 1ms server p50 / 3ms client RTT, bounded by a 1400ms voice budget; audio harness passes 6/6 synthetic clips (--transcripts). [1]",
       "chart": {
         "type": "bar",
-        "labels": ["Orders (n=45)", "Ledger (n=12)", "Mixed & Q&A (n=12)", "Safety / clarify (n=9)"],
+        "labels": ["Orders & Cont (n=60)", "Ledger (n=15)", "Mixed & Q&A (n=12)", "Safety / clarify (n=9)"],
         "series": [{ "name": "Demo Regex Eval", "values": [100, 100, 100, 100] }],
         "unit": "% exact-match",
         "highlight": 2,
         "comparison": {
-          "demo": "78/78 (100%), p50=3ms / p95=6ms — npm run eval (CI-verified)",
-          "live": "Multi-provider --llm harness wired (Groq / Gemini / OpenAI)"
+          "demo": "96/96 (100%), N=30 server p50=1ms / RTT p50=3ms, audio --transcripts 6/6",
+          "live": "Multi-provider --llm harness (Groq / Gemini / OpenAI) + 1400ms voice budget"
         }
       },
       "sources": [
-        { "title": "VyaparVani 78-case eval suite, demo mode, Dec 2026 (npm run eval)", "url": "https://github.com/BangerSoul/vyaparvani" }
+        { "title": "VyaparVani 96-case eval, N=30 bench-latency & 6-clip audio harness, Dec 2026", "url": "https://github.com/BangerSoul/vyaparvani" }
       ],
-      "notes": "78/78 exact-match (100%) in demo mode covering Kannada/Tamil/Telugu/Marathi, auto-credit billToKhata orders, and Voice Q&A queries. Multi-provider --llm harness routes Groq, Gemini, or OpenAI keys via x-api-key."
+      "notes": "96/96 exact-match (100%) across 7 languages + continuations, N=30 latency p50=1ms server / 3ms RTT, audio eval 6/6 synthetic manifest (--transcripts)."
     },
     {
       "layout": "features",
       "title": "What the finished product ships",
       "items": [
-        { "icon": "phone", "title": "Multi-Provider AI & Wispr Flow", "body": "Auto-detects Groq (gsk_), Gemini (AIza), OpenAI (sk-), Wispr Flow & Whisper ASR." },
-        { "icon": "cpu", "title": "Pan-India + Voice Q&A", "body": "Hinglish, Hindi, Kannada, Tamil, Telugu, Marathi + spoken Khata & stock answers." },
+        { "icon": "phone", "title": "VAD Mic, Chimes & 7 Languages", "body": "1.2s RMS silence auto-stop, WAV chimes, barge-in cancel & localized TTS." },
+        { "icon": "cpu", "title": "1.4s Budget & Continuations", "body": "Voices race 1400ms budget to demo fallback; multi-turn 'aur 2 kilo chini' merges in place." },
         { "icon": "message", "title": "SKU Rate Card & Kaccha Bill", "body": "Editable unit rates, 1-tap Bill-to-Khata, printable/WhatsApp Parchi & Day Close." },
-        { "icon": "shield", "title": "QR Live Judge View & PWA", "body": "Pure-TS ISO QR modal, 2s-polling /live?shop= view & offline Service Worker." },
-        { "icon": "gauge", "title": "78-Case Eval & 8 Suites", "body": "Full P0/M3/P3/Finale/Providers/M6/M7/M8 Playwright + API & Docker CI gates." }
+        { "icon": "shield", "title": "QR Live Judge View & Token Guard", "body": "Pure-TS ISO QR + writeToken-protected PUT /api/store + /live?shop= + PWA." },
+        { "icon": "gauge", "title": "96-Case Eval, Audio & Preflight", "body": "96/96 eval, N=30 latency bench, 6-clip audio eval, preflight & Docker CI." }
       ],
-      "notes": "Every bullet links directly to shipped modules verified in CI: ai-provider.ts, demo-parser.ts, inventory.ts, BillModal.tsx, qr.ts, server-store.ts, /live/page.tsx, and public/sw.js."
+      "notes": "Every bullet links directly to shipped modules verified in CI: MicControl (VAD + chimes), languages.ts, ai-provider.ts, parse/route.ts (1400ms budget), demo-parser.ts, BillModal.tsx, server-store.ts, /live/page.tsx, and preflight.mjs."
     },
     {
       "layout": "table",
@@ -124,14 +124,14 @@
       "table": {
         "columns": ["Layer", "Provider & Est. Cost", "429 / Outage Fallback", "Swap Path"],
         "rows": [
-          ["Voice capture", "Web Speech (₹0) + Wispr Dictation", "Wispr Flow Dictation Mode & typed Hinglish offline; Groq Whisper / Gemini Audio / OpenAI Whisper when key set", "SpeechInputAdapter (WebSpeech / Multi-ASR)"],
-          ["NL parsing", "Groq / Gemini Flash / OpenAI (~₹0-₹0.01)", "15s AbortController + 2x 429 backoff; key omission falls back to ₹0 rule parser", "ai-provider.ts + zod schema"],
-          ["Shop sync", "Local JSON (₹0) / Upstash / Turso", "Zero-config /tmp + browser localStorage + Day Close & JSON backups offline", "server-store.ts REST drivers"],
-          ["Judge live & QR", "Built-in pure-TS QR + /live (₹0)", "Self-contained ISO 18004 SVG generator (zero CDN); PWA service worker caches counter UI", "src/lib/qr.ts + /api/store"]
+          ["Voice capture", "Web Speech (₹0) + VAD + Chimes", "Hinglish fallback hint + Wispr Flow Dictation Mode + Whisper ASR toggle", "SpeechInputAdapter (WebSpeech / Multi-ASR)"],
+          ["NL parsing", "999 prompt + ~80 out tokens (~₹0.017 GPT-4o-mini / ₹0.056 Groq)", "1400ms VOICE_BUDGET_MS timer + 2x 429 backoff degrades to ₹0 rule parser", "ai-provider.ts + zod schema"],
+          ["Shop sync", "Local JSON (₹0) / Upstash / Turso", "Per-shop PUT writeToken (403 on mismatch); open GET /live + browser localStorage", "server-store.ts REST drivers"],
+          ["Judge live & QR", "Built-in pure-TS QR + /live (₹0)", "Self-contained ISO 18004 SVG generator (zero CDN); PWA service worker + ?demo=1", "src/lib/qr.ts + /api/store"]
         ]
       },
-      "callout": "Zero vendor lock-in or required keys: judges run docker compose up with zero secrets (Demo ₹0 parser + local JSON sync + offline PWA); shopkeepers or teams can paste gsk_, AIza, or sk- anytime for live ASR & LLM.",
-      "notes": "No external runtime dependencies for QR or Demo mode; Upstash Redis and Turso HTTP drivers are optional env-gated upgrades for cloud multi-device deployment."
+      "callout": "Measured prompt size: buildSystemPrompt is 3,994 chars (~999 tokens) + ~20 user + ~80 JSON output tokens (~₹0.017/entry GPT-4o-mini at $0.15/$0.60/1M, ~₹0.056 Groq Llama 3.3, ₹0 Demo Mode / Gemini free tier). Zero keys required to run docker compose up.",
+      "notes": "All token estimates computed directly from actual buildSystemPrompt char length (3,994 chars / 4)."
     },
     {
       "layout": "metric",
@@ -139,8 +139,8 @@
       "title": "Zero typing beats zero features",
       "stats": [
         { "value": "0", "label": "keystrokes typed for a billed & synced order" },
-        { "value": "6", "label": "Indian languages + Hinglish supported out of the box" },
-        { "value": "100%", "label": "exact match across 78 golden eval cases (demo mode)" }
+        { "value": "7", "label": "Indian languages + English supported out of the box" },
+        { "value": "100%", "label": "exact match across 96 golden eval cases (demo mode)" }
       ],
       "body": "Competing POS apps demand form-filling mid-transaction. VyaparVani meets the shopkeeper at the counter: speak, glance at the auto-computed bill, confirm — Khata, stock, receipt, and live sync update together.",
       "sources": [
@@ -152,7 +152,7 @@
       "layout": "timeline",
       "title": "Go-to-market: through the distributor, not the app store",
       "items": [
-        { "tag": "Now", "title": "Finished Product Ready for Stage", "body": "78-case eval, 8 Playwright E2E suites, Kaccha Bill, Day Close, ISO QR /live sync, PWA & Docker." },
+        { "tag": "Now", "title": "Stage-Ready Product (Round 3 Finale)", "body": "96-case eval, 6-clip audio harness, 1ms p50 demo / 1.4s voice budget, VAD chimes, Kaccha Bill & preflight." },
         { "tag": "Phase 2", "title": "10 friendly kiranas + 1 FMCG distributor", "body": "Pilot with real SKU rate cards and regional speech; track No-edit accuracy." },
         { "tag": "Phase 3", "title": "Distributor-led distribution", "body": "Salesmen already visit weekly — they onboard the store in 60 seconds via QR." },
         { "tag": "Phase 4", "title": "Monetize the order flow", "body": "Free for shopkeeper billing & khata; charge distributors for digitized reorder demand." }
