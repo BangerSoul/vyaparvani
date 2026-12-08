@@ -241,7 +241,19 @@ export class WhisperApiAdapter implements SpeechInputAdapter {
   ): Promise<void> {
     let localStream: MediaStream | null = null;
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      let stream: MediaStream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true,
+            channelCount: 1,
+          },
+        });
+      } catch {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      }
       localStream = stream;
       if (sessionId !== this.recordingId) {
         this.stopStream(stream);

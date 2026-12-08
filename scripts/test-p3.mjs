@@ -296,4 +296,80 @@ await test("Demo resilience: 'kg chawal gupta ji ko bhejdo', inline card Update,
   }
 });
 
+await test("P0-2: Mic meter visible while listening, barge-in cancels speech, 1-tap voice auto-submits cleanly even with getUserMedia blocked", async () => {
+  const browser = await launchBrowser();
+  try {
+    const context = await browser.newContext({ viewport: { width: 1024, height: 900 } });
+    const page = await context.newPage();
+    let parseCount = 0;
+    page.on("request", (req) => {
+      if (req.url().endsWith("/api/parse") && req.method() === "POST") parseCount++;
+    });
+
+    await page.addInitScript(() => {
+      window.__cancelledSpeech = 0;
+      const origCancel = window.speechSynthesis?.cancel?.bind(window.speechSynthesis);
+      try {
+        Object.defineProperty(window, "speechSynthesis", {
+          configurable: true,
+          value: {
+            speaking: true,
+            getVoices: () => [],
+            cancel: () => {
+              window.__cancelledSpeech += 1;
+              if (origCancel) origCancel();
+            },
+            speak: () => {},
+            addEventListener: () => {},
+            removeEventListener: () => {},
+          },
+        });
+      } catch {
+        // ignore
+      }
+      if (navigator.mediaDevices) {
+        navigator.mediaDevices.getUserMedia = () => Promise.reject(new Error("NotAllowedError"));
+      }
+      class FakeWorkingSpeech {
+        lang = "hi-IN";
+        continuous = true;
+        interimResults = true;
+        onresult = null;
+        onend = null;
+        onerror = null;
+        start() {
+          setTimeout(() => {
+            this.onresult?.({
+              resultIndex: 0,
+              results: {
+                length: 1,
+                0: { isFinal: true, 0: { transcript: "2 kg dal Gupta store ko bhej do" } },
+              },
+            });
+          }, 120);
+          setTimeout(() => {
+            this.onend?.();
+          }, 260);
+        }
+        stop() {
+          this.onend?.();
+        }
+        abort() {}
+      }
+      window.SpeechRecognition = FakeWorkingSpeech;
+      window.webkitSpeechRecognition = FakeWorkingSpeech;
+    });
+
+    await page.goto(base, { waitUntil: "networkidle" });
+    await page.getByRole("button", { name: "Start recording" }).click();
+
+    await page.getByRole("meter", { name: "Mic audio level" }).waitFor({ timeout: 3000 });
+    await page.locator("article", { hasText: "Gupta Store" }).first().waitFor({ timeout: 10000 });
+    assert.equal(parseCount, 1, "Single spoken sentence must produce exactly 1 /api/parse call");
+    assert.ok((await page.evaluate(() => window.__cancelledSpeech)) >= 1, "Barge-in must cancel speechSynthesis");
+  } finally {
+    await browser.close();
+  }
+});
+
 console.log(`\nAll ${passed} REC-13 (test-p3) verification checks passed!`);

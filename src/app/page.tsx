@@ -1045,6 +1045,7 @@ export default function Home() {
               adapter={speechAdapter}
               speechLang={selectedLang.speechLang}
               autoStartKey={autoStartMicKey}
+              autoStopSilence={!wisprMode && !usingDemoVoice}
               onStart={() => {
                 setStatus("listening");
                 setErrorMsg("");
@@ -1055,7 +1056,7 @@ export default function Home() {
                 if (usingDemoVoice && !clarifyingEntry && finalText.trim()) {
                   setDemoPhraseIdx((idx) => (idx + 1) % DEMO_VOICE_PHRASES.length);
                 }
-                if (handsFreeRef.current && finalText.trim()) {
+                if ((handsFreeRef.current || !wisprMode) && finalText.trim()) {
                   void parseAndAdd(finalText);
                 }
               }}
