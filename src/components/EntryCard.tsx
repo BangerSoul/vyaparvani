@@ -17,6 +17,7 @@ type Props = {
   onQuickClarify?: (entry: Entry, reply: string) => void;
   onOpenBill?: (entry: Entry) => void;
   onAddBillToKhata?: (id: string, billTotal: number) => void;
+  onSpeak?: (entry: Entry) => void;
 };
 
 type EditDraft = {
@@ -63,6 +64,7 @@ export default function EntryCard({
   onQuickClarify,
   onOpenBill,
   onAddBillToKhata,
+  onSpeak,
 }: Props) {
   const bill =
     entry.type === "order" && entry.items.length > 0
@@ -536,6 +538,16 @@ export default function EntryCard({
             className="rounded-card border border-line bg-surface px-3 py-2 text-sm font-semibold text-ink hover:bg-[#F3EDE0]"
           >
             Kaccha Bill
+          </button>
+        )}
+        {!editing && onSpeak && (
+          <button
+            type="button"
+            onClick={() => onSpeak(entry)}
+            aria-label="Speak entry summary"
+            className="rounded-card border border-line bg-surface px-3 py-2 text-sm font-semibold text-ink hover:bg-[#F3EDE0]"
+          >
+            Suniye
           </button>
         )}
         {entry.status === "confirmed" && !editing && (

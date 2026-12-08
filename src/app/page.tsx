@@ -135,8 +135,11 @@ export default function Home() {
   const [wisprPending, setWisprPending] = useState(false);
   const [selectedLangId, setSelectedLangId] = useState<LanguageId>("hinglish");
   const [langMicHint, setLangMicHint] = useState("");
+  const [muted, setMuted] = useState(false);
   const textRef = useRef<HTMLInputElement>(null);
   const voicesRef = useRef<SpeechSynthesisVoice[]>([]);
+  const mutedRef = useRef(muted);
+  mutedRef.current = muted;
   const wisprTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const parsingLockRef = useRef(false);
   const handsFreeRef = useRef(handsFree);
@@ -278,6 +281,7 @@ export default function Home() {
       if (savedLang) {
         setSelectedLangId(getLanguageSpec(savedLang).id);
       }
+      setMuted(localStorage.getItem("vv.muted") === "true");
 
       const savedName = localStorage.getItem("vyaparvani.shopName.v1");
       if (savedName && savedName.trim()) setShopName(savedName.trim());
@@ -320,6 +324,15 @@ export default function Home() {
       // ignore
     }
   }, [selectedLangId, mounted]);
+
+  useEffect(() => {
+    if (!mounted) return;
+    try {
+      localStorage.setItem("vv.muted", muted ? "true" : "false");
+    } catch {
+      // ignore
+    }
+  }, [muted, mounted]);
 
   useEffect(() => {
     if (!mounted) return;
@@ -494,7 +507,7 @@ export default function Home() {
   const readTyped = () => (textRef.current?.value || "").trim();
 
   function speakHinglishSummary(text: string) {
-    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+    if (mutedRef.current || typeof window === "undefined" || !("speechSynthesis" in window)) return;
     try {
       window.speechSynthesis.cancel();
       const utter = new SpeechSynthesisUtterance(text);
@@ -504,7 +517,13 @@ export default function Home() {
           ? voicesRef.current
           : window.speechSynthesis.getVoices?.() ?? [];
       const voice = pickSpeechVoice(voices, selectedLang.speechLang);
-      if (voice) utter.voice = voice;
+      if (voice) {
+        try {
+          utter.voice = voice;
+        } catch {
+          // fallback cleanly to browser default voice when synthetic/mock voice objects fail WebIDL checks
+        }
+      }
       utter.rate = 1;
       window.speechSynthesis.speak(utter);
     } catch {
@@ -512,8 +531,14 @@ export default function Home() {
     }
   }
 
-  function summarizeEntryForSpeech(entry: ParsedEntry): string {
-    if (entry.confidence < 0.6 || (entry.missing?.length ?? 0) > 0) {
+  function summarizeEntryForSpeech(
+    entry: Pick<
+      ParsedEntry,
+      "party" | "items" | "amount" | "ledgerAction" | "confidence" | "missing" | "clarification"
+    >,
+    opts?: { confirmed?: boolean; stockSnapshot?: StockItem[] },
+  ): string {
+    if (!opts?.confirmed && (entry.confidence < 0.6 || (entry.missing?.length ?? 0) > 0)) {
       return entry.clarification || "Kripya entry check kijiye.";
     }
     const party = entry.party.trim() || "Customer";
@@ -524,6 +549,12 @@ export default function Home() {
           .map((it) => [it.quantity, it.unit, it.product].filter(Boolean).join(" "))
           .join(", "),
       );
+      const bill = computeOrderBill(entry.items, opts?.stockSnapshot ?? stock);
+      if (bill.total > 0 && (entry.amount === null || entry.amount <= 0)) {
+        parts.push(`kul bill ₹${bill.total}`);
+      } else if (bill.total > 0 && entry.amount !== null && entry.amount !== bill.total) {
+        parts.push(`bill ₹${bill.total}`);
+      }
     }
     if (entry.amount !== null && entry.amount > 0) {
       parts.push(
@@ -532,7 +563,9 @@ export default function Home() {
           : `${entry.amount} rupaye udhaar`,
       );
     }
-    return `${party}, ${parts.join(" aur ") || "entry"}. Confirm karein?`;
+    return opts?.confirmed
+      ? `${party}, ${parts.join(" aur ") || "entry"}. Save ho gaya.`
+      : `${party}, ${parts.join(" aur ") || "entry"}. Confirm karein?`;
   }
 
   function buildVoiceQueryAnswer(query: ParsedEntry): string {
@@ -847,6 +880,7 @@ export default function Home() {
     );
     if (clarifyingEntryId === id) setClarifyingEntryId(null);
     setToast(`Entry save ho gayi.${lowAlert}`);
+    speakHinglishSummary(summarizeEntryForSpeech(entry, { confirmed: true, stockSnapshot: stock }));
   }
 
   function clarify(entry: Entry) {
@@ -859,7 +893,9 @@ export default function Home() {
       el.focus({ preventScroll: true });
       el.scrollIntoView({ behavior: "smooth", block: "center" });
     }
-    setToast(entry.clarification || "Bataiye — kya aur kitna?");
+    const promptMsg = entry.clarification || "Bataiye — kya aur kitna?";
+    setToast(promptMsg);
+    speakHinglishSummary(promptMsg);
   }
 
   const listening = status === "listening";
@@ -921,6 +957,25 @@ export default function Home() {
               className="w-28 bg-transparent font-bold text-ink focus:outline-none sm:w-36"
             />
           </label>
+          <button
+            type="button"
+            aria-pressed={muted}
+            aria-label={muted ? "Unmute sound" : "Mute sound"}
+            onClick={() => {
+              const next = !muted;
+              setMuted(next);
+              if (next && typeof window !== "undefined" && "speechSynthesis" in window) {
+                try {
+                  window.speechSynthesis.cancel();
+                } catch {
+                  // ignore
+                }
+              }
+            }}
+            className="rounded-card border border-line bg-surface px-2.5 py-2 text-xs font-semibold text-ink hover:bg-[#F3EDE0]"
+          >
+            {muted ? "🔇 Muted" : "🔊 Sound"}
+          </button>
           <button
             type="button"
             onClick={() => setShowQrModal(true)}
@@ -1046,6 +1101,7 @@ export default function Home() {
               speechLang={selectedLang.speechLang}
               autoStartKey={autoStartMicKey}
               autoStopSilence={!wisprMode && !usingDemoVoice}
+              muted={muted}
               onStart={() => {
                 setStatus("listening");
                 setErrorMsg("");
@@ -1913,6 +1969,14 @@ export default function Home() {
                       onClarify={clarify}
                       onOpenBill={(e) => setBillEntryId(e.id)}
                       onAddBillToKhata={addBillToKhata}
+                      onSpeak={(e) =>
+                        speakHinglishSummary(
+                          summarizeEntryForSpeech(e, {
+                            confirmed: e.status === "confirmed",
+                            stockSnapshot: stock,
+                          }),
+                        )
+                      }
                       onQuickClarify={(target, reply) =>
                         void parseAndAdd(reply, { targetClarifyEntry: target })
                       }
@@ -1942,6 +2006,14 @@ export default function Home() {
                       onClarify={clarify}
                       onOpenBill={(e) => setBillEntryId(e.id)}
                       onAddBillToKhata={addBillToKhata}
+                      onSpeak={(e) =>
+                        speakHinglishSummary(
+                          summarizeEntryForSpeech(e, {
+                            confirmed: e.status === "confirmed",
+                            stockSnapshot: stock,
+                          }),
+                        )
+                      }
                       onQuickClarify={(target, reply) =>
                         void parseAndAdd(reply, { targetClarifyEntry: target })
                       }

@@ -308,24 +308,13 @@ await test("P0-2: Mic meter visible while listening, barge-in cancels speech, 1-
 
     await page.addInitScript(() => {
       window.__cancelledSpeech = 0;
-      const origCancel = window.speechSynthesis?.cancel?.bind(window.speechSynthesis);
-      try {
-        Object.defineProperty(window, "speechSynthesis", {
-          configurable: true,
-          value: {
-            speaking: true,
-            getVoices: () => [],
-            cancel: () => {
-              window.__cancelledSpeech += 1;
-              if (origCancel) origCancel();
-            },
-            speak: () => {},
-            addEventListener: () => {},
-            removeEventListener: () => {},
-          },
-        });
-      } catch {
-        // ignore
+      const proto = window.speechSynthesis && Object.getPrototypeOf(window.speechSynthesis);
+      if (proto) {
+        const origCancel = proto.cancel;
+        proto.cancel = function () {
+          window.__cancelledSpeech += 1;
+          return origCancel?.apply(this, arguments);
+        };
       }
       if (navigator.mediaDevices) {
         navigator.mediaDevices.getUserMedia = () => Promise.reject(new Error("NotAllowedError"));
@@ -367,6 +356,64 @@ await test("P0-2: Mic meter visible while listening, barge-in cancels speech, 1-
     await page.locator("article", { hasText: "Gupta Store" }).first().waitFor({ timeout: 10000 });
     assert.equal(parseCount, 1, "Single spoken sentence must produce exactly 1 /api/parse call");
     assert.ok((await page.evaluate(() => window.__cancelledSpeech)) >= 1, "Barge-in must cancel speechSynthesis");
+  } finally {
+    await browser.close();
+  }
+});
+
+await test("P0-3: Mute toggle persists vv.muted, confirm speaks summary once, Suniye replays, mute silences", async () => {
+  const browser = await launchBrowser();
+  try {
+    const context = await browser.newContext({ viewport: { width: 1024, height: 900 } });
+    const page = await context.newPage();
+    await page.addInitScript(() => {
+      window.__spoken = [];
+      const proto = window.speechSynthesis && Object.getPrototypeOf(window.speechSynthesis);
+      if (proto) {
+        proto.getVoices = () => [{ name: "Hindi Default", lang: "hi-IN" }];
+        proto.cancel = () => {};
+        proto.speak = (u) => {
+          window.__spoken.push({ text: u?.text || "", lang: u?.lang || "" });
+        };
+      }
+    });
+
+    await page.goto(base, { waitUntil: "networkidle" });
+    const muteBtn = page.getByRole("button", { name: "Mute sound" });
+    await muteBtn.waitFor({ timeout: 5000 });
+    assert.equal(await muteBtn.getAttribute("aria-pressed"), "false");
+
+    await page.locator("#typed").fill("5 kg chawal Gupta store ko bhej do");
+    await page.getByRole("button", { name: "Bhejiye" }).click();
+    const card = page.locator("article", { hasText: "Gupta Store" }).first();
+    await card.getByRole("button", { name: "Confirm & save" }).click();
+
+    const spokenAfterConfirm = await page.evaluate(() => window.__spoken.slice());
+    assert.equal(spokenAfterConfirm.length, 1, "Confirm must speak summary exactly once");
+    assert.ok(spokenAfterConfirm[0].text.includes("Gupta Store"));
+    assert.ok(spokenAfterConfirm[0].text.includes("290"));
+
+    // Suniye replay button speaks once
+    await card.getByRole("button", { name: "Speak entry summary" }).click();
+    assert.equal(await page.evaluate(() => window.__spoken.length), 2);
+
+    // Mute toggle persists across reload and silences confirms
+    await muteBtn.click();
+    const unmuteBtn = page.getByRole("button", { name: "Unmute sound" });
+    await unmuteBtn.waitFor({ timeout: 5000 });
+    assert.equal(await page.evaluate(() => localStorage.getItem("vv.muted")), "true");
+
+    await page.reload({ waitUntil: "networkidle" });
+    await page.getByRole("button", { name: "Unmute sound" }).waitFor({ timeout: 5000 });
+    await page.evaluate(() => {
+      window.__spoken = [];
+    });
+
+    await page.locator("#typed").fill("Sharma kirana se 300 wasooli");
+    await page.getByRole("button", { name: "Bhejiye" }).click();
+    const card2 = page.locator("article", { hasText: "Sharma Kirana" }).first();
+    await card2.getByRole("button", { name: "Confirm & save" }).click();
+    assert.equal(await page.evaluate(() => window.__spoken.length), 0, "Muted confirm must stay silent");
   } finally {
     await browser.close();
   }
