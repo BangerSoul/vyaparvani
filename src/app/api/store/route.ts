@@ -1,5 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
-import { loadShopSnapshot, saveShopSnapshot, sanitizeShopId } from "@/lib/server-store";
+import {
+  loadShopSnapshot,
+  saveShopSnapshot,
+  sanitizeShopId,
+  toPublicSnapshot,
+} from "@/lib/server-store";
 import type { Entry } from "@/lib/store";
 import type { StockItem } from "@/lib/inventory";
 
@@ -9,11 +14,13 @@ export const dynamic = "force-dynamic";
 export async function GET(req: NextRequest) {
   const shopId = sanitizeShopId(req.nextUrl.searchParams.get("shop"));
   const { backend, snapshot } = await loadShopSnapshot(shopId);
+  // Reads stay unauthenticated so judges/audiences can watch /live via QR code;
+  // writeToken is stripped so viewers cannot forge PUT updates.
   return NextResponse.json(
     {
       ok: true,
       backend,
-      snapshot,
+      snapshot: toPublicSnapshot(snapshot),
     },
     {
       status: 200,
@@ -38,6 +45,7 @@ export async function PUT(req: NextRequest) {
     shopId?: string;
     shopName?: string;
     language?: string;
+    writeToken?: string;
     entries?: Entry[];
     stock?: StockItem[];
   };
@@ -49,10 +57,28 @@ export async function PUT(req: NextRequest) {
     return NextResponse.json({ error: "stock must be an array" }, { status: 400 });
   }
 
+  const shopId = sanitizeShopId(body.shopId);
+  const incomingToken = (
+    req.headers.get("x-shop-token") ||
+    body.writeToken ||
+    ""
+  ).trim();
+
+  // Check per-shop write token on PUT only: once a shop initializes with a writeToken,
+  // subsequent PUTs must match that token (GET remains public for /live watchers).
+  const { snapshot: existing } = await loadShopSnapshot(shopId);
+  if (existing.writeToken && incomingToken !== existing.writeToken) {
+    return NextResponse.json(
+      { error: "Invalid or missing shop write token" },
+      { status: 403 },
+    );
+  }
+
   const result = await saveShopSnapshot({
-    shopId: body.shopId,
+    shopId,
     shopName: body.shopName,
     language: body.language,
+    writeToken: existing.writeToken || incomingToken || undefined,
     entries: body.entries?.slice(0, 500),
     stock: body.stock?.slice(0, 200),
   });
@@ -61,7 +87,7 @@ export async function PUT(req: NextRequest) {
     {
       ok: true,
       backend: result.backend,
-      snapshot: result.snapshot,
+      snapshot: toPublicSnapshot(result.snapshot),
     },
     {
       status: 200,

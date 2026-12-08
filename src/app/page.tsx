@@ -6,6 +6,7 @@ import EntryCard from "@/components/EntryCard";
 import BillModal from "@/components/BillModal";
 import QrSyncModal from "@/components/QrSyncModal";
 import {
+  buildSeededDemoData,
   buildWasooliEntry,
   computePartyBalances,
   loadEntries,
@@ -104,6 +105,8 @@ export default function Home() {
   const [selectedPartyKey, setSelectedPartyKey] = useState<string | null>(null);
   const [shopId, setShopId] = useState("DEMO");
   const [shopName, setShopName] = useState("Apni Dukaan");
+  const [writeToken, setWriteToken] = useState("");
+  const [isSeedDemo, setIsSeedDemo] = useState(false);
   const [syncStatus, setSyncStatus] = useState<"idle" | "syncing" | "synced" | "offline">("idle");
   const [storeBackend, setStoreBackend] = useState("local-json");
   const [showQrModal, setShowQrModal] = useState(false);
@@ -276,9 +279,21 @@ export default function Home() {
   }
 
   useEffect(() => {
-    setEntries(loadEntries());
+    const search =
+      typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null;
+    const explicitDemo = search?.get("demo") === "1";
+
+    if (explicitDemo) {
+      const seeded = buildSeededDemoData();
+      setIsSeedDemo(true);
+      setEntries(seeded.entries);
+      setStock(seeded.stock);
+      setShopName(seeded.shopName);
+    } else {
+      setEntries(loadEntries());
+      setStock(loadStock());
+    }
     setHydrated(true);
-    setStock(loadStock());
     setStockHydrated(true);
     try {
       const savedLang = localStorage.getItem(LANG_STORAGE_KEY);
@@ -287,10 +302,12 @@ export default function Home() {
       }
       setMuted(localStorage.getItem("vv.muted") === "true");
 
-      const savedName = localStorage.getItem("vyaparvani.shopName.v1");
-      if (savedName && savedName.trim()) setShopName(savedName.trim());
+      if (!explicitDemo) {
+        const savedName = localStorage.getItem("vyaparvani.shopName.v1");
+        if (savedName && savedName.trim()) setShopName(savedName.trim());
+      }
 
-      const urlShop = new URLSearchParams(window.location.search).get("shop");
+      const urlShop = search?.get("shop");
       const savedId = localStorage.getItem("vyaparvani.shopId.v1");
       const resolvedId = (urlShop || savedId || `VV-${Math.random().toString(36).slice(2, 6).toUpperCase()}`)
         .trim()
@@ -299,6 +316,13 @@ export default function Home() {
       const finalId = resolvedId || "DEMO";
       setShopId(finalId);
       localStorage.setItem("vyaparvani.shopId.v1", finalId);
+
+      const savedToken = localStorage.getItem("vyaparvani.writeToken.v1");
+      const finalToken =
+        (savedToken && savedToken.trim()) ||
+        `wt-${Math.random().toString(36).slice(2, 10)}${Math.random().toString(36).slice(2, 6)}`;
+      setWriteToken(finalToken);
+      localStorage.setItem("vyaparvani.writeToken.v1", finalToken);
     } catch {
       // ignore storage errors
     }
@@ -353,11 +377,15 @@ export default function Home() {
     const timer = setTimeout(() => {
       void fetch("/api/store", {
         method: "PUT",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(writeToken ? { "x-shop-token": writeToken } : {}),
+        },
         body: JSON.stringify({
           shopId,
           shopName,
           language: selectedLangId,
+          ...(writeToken ? { writeToken } : {}),
           entries,
           stock,
         }),
@@ -373,7 +401,7 @@ export default function Home() {
         });
     }, 300);
     return () => clearTimeout(timer);
-  }, [entries, stock, shopId, shopName, selectedLangId, hydrated, stockHydrated, mounted]);
+  }, [entries, stock, shopId, shopName, selectedLangId, writeToken, hydrated, stockHydrated, mounted]);
 
   useEffect(() => {
     if (hydrated) saveEntries(entries);
@@ -1043,6 +1071,23 @@ export default function Home() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {isSeedDemo && (
+            <button
+              type="button"
+              onClick={() => {
+                const seeded = buildSeededDemoData();
+                setEntries(seeded.entries);
+                setStock(seeded.stock);
+                setShopName(seeded.shopName);
+                setClarifyingEntryId(null);
+                setLastDraftMeta(null);
+                setToast("Demo store reset ho gaya.");
+              }}
+              className="rounded-card border border-saffron/40 bg-[#FBF1E3] px-2.5 py-2 text-xs font-semibold text-saffronDeep hover:bg-[#F5E1C7]"
+            >
+              Reset demo
+            </button>
+          )}
           <label className="flex items-center gap-1.5 rounded-card border border-line bg-surface px-2.5 py-1.5 text-xs">
             <span className="font-semibold text-inkSoft">Shop:</span>
             <input
@@ -2158,7 +2203,7 @@ export default function Home() {
         <QrSyncModal
           shopId={shopId}
           shopName={shopName}
-          liveUrl={`${typeof window !== "undefined" ? window.location.origin : "https://vyaparvani-iota.vercel.app"}/live?shop=${encodeURIComponent(shopId)}`}
+          liveUrl={`${typeof window !== "undefined" ? window.location.origin : "https://vyaparvani-iota.vercel.app"}/live?shop=${encodeURIComponent(shopId)}${writeToken ? `&token=${encodeURIComponent(writeToken)}` : ""}`}
           backendLabel={storeBackend}
           onChangeShopId={(nextId) => {
             setShopId(nextId);

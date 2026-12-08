@@ -1,4 +1,5 @@
 import type { ParsedEntry, EntryItem, LedgerAction } from "./schema";
+import type { StockItem } from "./inventory";
 
 export type Entry = {
   id: string;
@@ -60,6 +61,60 @@ export function buildWasooliEntry(party: string, amount: number): Entry {
     clarification: "",
     source: `${party.trim()} se ₹${amount} wasooli record`,
     mode: "demo",
+  };
+}
+
+export function buildSeededDemoData(): {
+  shopName: string;
+  entries: Entry[];
+  stock: StockItem[];
+} {
+  const now = Date.now();
+  return {
+    shopName: "Gupta & Bhalla Kirana",
+    stock: [
+      { sku: "chawal", label: "chawal (rice)", quantity: 20, unit: "kg", lowThreshold: 8, unitPrice: 58 },
+      { sku: "atta", label: "atta (flour)", quantity: 18, unit: "kg", lowThreshold: 6, unitPrice: 44 },
+      { sku: "chini", label: "chini (sugar)", quantity: 15, unit: "kg", lowThreshold: 5, unitPrice: 46 },
+      { sku: "tel", label: "tel (oil)", quantity: 8, unit: "litre", lowThreshold: 3, unitPrice: 165 },
+    ],
+    entries: [
+      {
+        id: "demo-gupta-1",
+        createdAt: new Date(now - 120_000).toISOString(),
+        status: "confirmed",
+        type: "order",
+        ledgerAction: "credit_given",
+        items: [{ product: "chawal (rice)", quantity: 5, unit: "kg" }],
+        party: "Gupta Store",
+        dueDate: "",
+        amount: 290,
+        confidence: 1,
+        missing: [],
+        clarification: "",
+        source: "5 kg chawal Gupta store ko udhaar pe bhej do",
+        mode: "demo",
+        stockDeducted: true,
+        billToKhata: true,
+      },
+      {
+        id: "demo-bhalla-2",
+        createdAt: new Date(now - 60_000).toISOString(),
+        status: "confirmed",
+        type: "order",
+        ledgerAction: null,
+        items: [{ product: "tel (oil)", quantity: 2, unit: "litre" }],
+        party: "Bhalla Mart",
+        dueDate: "",
+        amount: null,
+        confidence: 1,
+        missing: [],
+        clarification: "",
+        source: "2 litre tel Bhalla mart ko bhej do",
+        mode: "demo",
+        stockDeducted: true,
+      },
+    ],
   };
 }
 

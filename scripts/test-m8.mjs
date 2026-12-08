@@ -39,22 +39,39 @@ async function runApiAndPwaChecks() {
   assert(swRes.ok, `sw.js status=${swRes.status}`);
   console.log("PASS  PWA manifest.webmanifest and sw.js served cleanly");
 
+  const shopToken = `wt-m8-${Date.now()}`;
   const putRes = await fetch(`${base}/api/store`, {
     method: "PUT",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", "x-shop-token": shopToken },
     body: JSON.stringify({
       shopId: "TEST-M8",
       shopName: "Test Kirana Hub",
+      writeToken: shopToken,
       entries: [],
       stock: [],
     }),
   });
   assert(putRes.ok, `PUT /api/store failed (${putRes.status})`);
+
+  // Missing/wrong writeToken must be rejected with 403 while GET stays public & omits writeToken
+  const badPut = await fetch(`${base}/api/store`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json", "x-shop-token": "wrong-token" },
+    body: JSON.stringify({
+      shopId: "TEST-M8",
+      shopName: "Hijacked",
+      entries: [],
+      stock: [],
+    }),
+  });
+  assert(badPut.status === 403, `Expected 403 on wrong writeToken, got ${badPut.status}`);
+
   const getRes = await fetch(`${base}/api/store?shop=TEST-M8`);
   assert(getRes.ok, `GET /api/store failed (${getRes.status})`);
   const snapBody = await getRes.json();
   assert(snapBody.snapshot?.shopName === "Test Kirana Hub", "store snapshot roundtrip mismatch");
-  console.log("PASS  /api/store PUT + GET shop-scoped roundtrip");
+  assert(snapBody.snapshot?.writeToken === undefined, "GET /api/store must strip writeToken");
+  console.log("PASS  /api/store PUT write-token guard (403 on mismatch) + open GET");
 }
 
 async function runLiveSyncUiCheck() {
@@ -112,6 +129,20 @@ async function runLiveSyncUiCheck() {
     await judgePage.getByText("Sharma Kirana").first().waitFor({ state: "visible", timeout: 6000 });
     await judgePage.getByText("₹300").first().waitFor({ state: "visible", timeout: 6000 });
     console.log("PASS  Judge Live View auto-synced 2nd entry over 2s polling without reload");
+
+    // Seeded demo mode /?demo=1 + Reset demo button
+    const demoPage = await context.newPage();
+    await demoPage.goto(`${base}/?demo=1`, { waitUntil: "networkidle" });
+    await demoPage.getByText("Gupta Store", { exact: true }).first().waitFor({ state: "visible" });
+    await demoPage.getByText("Bhalla Mart", { exact: true }).first().waitFor({ state: "visible" });
+    const resetBtn = demoPage.getByRole("button", { name: "Reset demo" });
+    await resetBtn.waitFor({ state: "visible" });
+    await demoPage.locator("article").first().getByRole("button", { name: "Delete" }).click();
+    await resetBtn.click();
+    await demoPage.getByText("Gupta Store", { exact: true }).first().waitFor({ state: "visible" });
+    await demoPage.getByText("Bhalla Mart", { exact: true }).first().waitFor({ state: "visible" });
+    await demoPage.close();
+    console.log("PASS  Seeded /?demo=1 (Gupta Store, Bhalla Mart, Khata) & Reset demo restores state");
 
     console.log("\nAll M8 Live Store Sync, QR View & PWA checks passed!");
   } finally {

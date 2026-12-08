@@ -13,6 +13,8 @@ export type ShopSnapshot = {
   entries: Entry[];
   stock: StockItem[];
   updatedAt: string;
+  /** Per-shop write token stored on server & validated on PUT only; stripped from GET responses. */
+  writeToken?: string;
 };
 
 const STORE_DIR = path.join(
@@ -70,6 +72,10 @@ function normalizeSnapshot(raw: unknown, fallbackShopId: string): ShopSnapshot {
     typeof rec.language === "string" && rec.language.trim()
       ? rec.language.trim().slice(0, 24)
       : "hinglish";
+  const writeToken =
+    typeof rec.writeToken === "string" && rec.writeToken.trim()
+      ? rec.writeToken.trim().slice(0, 80)
+      : undefined;
   const entries = Array.isArray(rec.entries) ? (rec.entries as Entry[]) : [];
   const stock =
     Array.isArray(rec.stock) && rec.stock.length > 0
@@ -79,7 +85,21 @@ function normalizeSnapshot(raw: unknown, fallbackShopId: string): ShopSnapshot {
     typeof rec.updatedAt === "string" && rec.updatedAt.trim()
       ? rec.updatedAt
       : new Date().toISOString();
-  return { shopId, shopName, language, entries, stock, updatedAt };
+  return {
+    shopId,
+    shopName,
+    language,
+    entries,
+    stock,
+    updatedAt,
+    ...(writeToken ? { writeToken } : {}),
+  };
+}
+
+export function toPublicSnapshot(snap: ShopSnapshot): Omit<ShopSnapshot, "writeToken"> {
+  const { writeToken: _omit, ...pub } = snap;
+  void _omit;
+  return pub;
 }
 
 async function fetchWithTimeout(
@@ -240,6 +260,7 @@ export async function saveShopSnapshot(input: {
   shopId?: string;
   shopName?: string;
   language?: string;
+  writeToken?: string;
   entries?: Entry[];
   stock?: StockItem[];
 }): Promise<{ backend: StoreBackend; snapshot: ShopSnapshot }> {
