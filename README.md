@@ -45,7 +45,7 @@ India's 13 million neighborhood kirana stores still hold ~88% of grocery retail,
 
 ## Core Capabilities
 
-- **Multi-Provider AI + Zero-Key Demo Mode:** Auto-detects **Groq** (`gsk_...` → `llama-3.3-70b-versatile` + `whisper-large-v3-turbo`), **Google Gemini** (`AIza...` → `gemini-2.5-flash` text & inline audio), and **OpenAI** (`sk-...` → `gpt-4o-mini` + `whisper-1`). Runs completely without keys via the deterministic pan-India rule parser (`96/96` exact match).
+- **Multi-Provider AI + Zero-Key Demo Mode:** Auto-detects **Groq** (`gsk_...` → `openai/gpt-oss-20b` with fallback + `whisper-large-v3-turbo`), **Google Gemini** (`AIza...` → `gemini-2.5-flash` text & inline audio), and **OpenAI** (`sk-...` → `gpt-4o-mini` + `whisper-1`). Runs completely without keys via the deterministic pan-India rule parser (`96/96` exact match).
 - **Pan-India Languages & Voice Q&A:** Supports Hinglish, Hindi Devanagari, Kannada (`ಅಕ್ಕಿ`/`akki`), Tamil (`அரிசி`/`arisi`), Telugu (`బియ్యం`/`biyyam`), and Marathi (`साखर`/`sakhar`). Asking *"Gupta store ka kitna baki hai?"*, *"Chawal kitna bacha hai?"*, or *"Aaj ki total sale aur hisaab batao"* renders an instant answer card + voice readback.
 - **SKU Rate Card, Auto-Billing & Kaccha Bill:** Default prices per SKU with inline live rate editing (`₹/unit`), custom **`+ Add SKU`** creation, auto-computed order bills, **`Add ₹... to Khata`**, printable & WhatsApp **Kaccha Bill** modal, and **Day Close Register** with CSV export.
 - **Khata & Stock Pulse:** Signed party ledger (`Credit` vs `Wasooli`), 1-tap settlement, real-time stock deductions on confirmation, low-stock pills + WhatsApp distributor reorder, and `No-edit accuracy` live KPI tracking.

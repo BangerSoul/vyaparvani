@@ -50,10 +50,16 @@ export function providerDisplayName(provider: AiProvider | "demo"): string {
   }
 }
 
+const GROQ_FALLBACK_MODELS = [
+  "openai/gpt-oss-20b",
+  "openai/gpt-oss-120b",
+  "llama-3.3-70b-versatile",
+] as const;
+
 function defaultsFor(provider: AiProvider): { model: string; transcribeModel: string } {
   if (provider === "groq") {
     return {
-      model: process.env.GROQ_MODEL?.trim() || "llama-3.3-70b-versatile",
+      model: process.env.GROQ_MODEL?.trim() || GROQ_FALLBACK_MODELS[0],
       transcribeModel: process.env.GROQ_TRANSCRIBE_MODEL?.trim() || "whisper-large-v3-turbo",
     };
   }
@@ -119,6 +125,10 @@ Return ONLY a valid JSON object (no markdown fences, no commentary) matching:
 {
   "entries": [
     {
+      "intent": "entry" | "query",
+      "queryKind": "party_balance" | "stock_level" | "daily_summary" | "general" | null,
+      "language": "hinglish" | "hindi" | "kannada" | "tamil" | "telugu" | "marathi" | "english",
+      "billToKhata": boolean,
       "type": "order" | "ledger",
       "ledgerAction": "credit_given" | "payment_received" | null,
       "items": [{ "product": string, "quantity": number, "unit": string }],
@@ -175,46 +185,62 @@ export async function parseWithProvider(opts: {
   }
 
   if (resolved.provider === "groq") {
-    const upstream = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${resolved.apiKey}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        model: resolved.model,
-        temperature: 0.1,
-        response_format: { type: "json_object" },
-        messages: [
-          { role: "system", content: `${system}\n\n${JSON_RESPONSE_CONTRACT}` },
-          { role: "user", content: prompt },
-        ],
-      }),
-      signal: abortSignal,
-    });
+    const pinnedModel = Boolean(process.env.GROQ_MODEL?.trim());
+    const candidateModels = pinnedModel
+      ? [resolved.model]
+      : [resolved.model, ...GROQ_FALLBACK_MODELS.filter((m) => m !== resolved.model)];
 
-    const rawText = await upstream.text();
-    if (!upstream.ok) {
-      throw new ProviderHttpError(
-        upstream.status,
-        `Groq API error (${upstream.status})`,
-        rawText,
-      );
+    let lastErr: ProviderHttpError | null = null;
+    for (let idx = 0; idx < candidateModels.length; idx++) {
+      const modelId = candidateModels[idx];
+      const upstream = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${resolved.apiKey}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          model: modelId,
+          temperature: 0.1,
+          response_format: { type: "json_object" },
+          messages: [
+            { role: "system", content: `${system}\n\n${JSON_RESPONSE_CONTRACT}` },
+            { role: "user", content: prompt },
+          ],
+        }),
+        signal: abortSignal,
+      });
+
+      const rawText = await upstream.text();
+      if (!upstream.ok) {
+        const err = new ProviderHttpError(
+          upstream.status,
+          `Groq API error (${upstream.status})`,
+          rawText,
+        );
+        if (upstream.status === 404 && idx < candidateModels.length - 1) {
+          lastErr = err;
+          continue;
+        }
+        throw err;
+      }
+
+      const body = JSON.parse(rawText) as {
+        choices?: Array<{ message?: { content?: string } }>;
+        usage?: { prompt_tokens?: number; completion_tokens?: number };
+      };
+      const content = body?.choices?.[0]?.message?.content ?? "";
+      const parsed = parsedResponseSchema.parse(extractJsonObject(content));
+      return {
+        entries: parsed.entries,
+        usage: {
+          promptTokens: body.usage?.prompt_tokens,
+          completionTokens: body.usage?.completion_tokens,
+        },
+      };
     }
 
-    const body = JSON.parse(rawText) as {
-      choices?: Array<{ message?: { content?: string } }>;
-      usage?: { prompt_tokens?: number; completion_tokens?: number };
-    };
-    const content = body?.choices?.[0]?.message?.content ?? "";
-    const parsed = parsedResponseSchema.parse(extractJsonObject(content));
-    return {
-      entries: parsed.entries,
-      usage: {
-        promptTokens: body.usage?.prompt_tokens,
-        completionTokens: body.usage?.completion_tokens,
-      },
-    };
+    throw lastErr ?? new ProviderHttpError(404, "Groq API error (404)", "No available Groq model");
   }
 
   // Gemini REST JSON mode (zero extra dependencies, works in Docker standalone & Vercel)

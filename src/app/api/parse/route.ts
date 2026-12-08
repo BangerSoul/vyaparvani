@@ -252,20 +252,14 @@ export async function POST(req: NextRequest) {
           /rate.?limit|too many requests|\b429\b|resource_exhausted/i.test(combinedText)
         ) {
           if (/insufficient_quota/i.test(combinedText) || attempt >= MAX_429_RETRIES) {
-            return NextResponse.json(
-              { error: `${label} rate limit — thodi der baad try karein` },
-              { status: 429 },
-            );
+            return buildDegradedResponse();
           }
 
           const backoffMs = BASE_BACKOFF_MS * 2 ** attempt;
           const remainingAfterWait =
             Math.min(TOTAL_BUDGET_MS, voiceBudgetMs) - (Date.now() - started) - backoffMs;
           if (remainingAfterWait < MIN_RETRY_ATTEMPT_MS) {
-            return NextResponse.json(
-              { error: `${label} rate limit — thodi der baad try karein` },
-              { status: 429 },
-            );
+            return buildDegradedResponse();
           }
 
           try {
@@ -283,10 +277,7 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    return NextResponse.json(
-      { error: `${label} rate limit — thodi der baad try karein` },
-      { status: 429 },
-    );
+    return buildDegradedResponse();
   })();
 
   try {

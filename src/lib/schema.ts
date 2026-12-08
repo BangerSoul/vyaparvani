@@ -1,9 +1,12 @@
 import { z } from "zod";
 
+const nullableString = (fallback = "") =>
+  z.preprocess((v) => (v === null || v === undefined ? fallback : v), z.string().default(fallback));
+
 export const entryItemSchema = z.object({
   product: z.string().min(1),
   quantity: z.number().nonnegative(),
-  unit: z.string().default(""),
+  unit: nullableString(""),
 });
 
 export const ledgerActionSchema = z
@@ -21,19 +24,25 @@ export const queryKindSchema = z
 export type QueryKind = z.infer<typeof queryKindSchema>;
 
 export const parsedEntrySchema = z.object({
-  intent: z.enum(["entry", "query"]).default("entry"),
-  queryKind: queryKindSchema,
-  language: z.string().default("hinglish"),
-  billToKhata: z.boolean().default(false),
-  type: z.enum(["order", "ledger"]),
+  intent: z.preprocess((v) => (v === null || v === undefined ? "entry" : v), z.enum(["entry", "query"]).default("entry")),
+  queryKind: queryKindSchema.catch(null),
+  language: nullableString("hinglish"),
+  billToKhata: z.preprocess((v) => (v === null || v === undefined ? false : Boolean(v)), z.boolean().default(false)),
+  type: z.preprocess(
+    (v) => (v === "order" || v === "ledger" ? v : "order"),
+    z.enum(["order", "ledger"]).default("order"),
+  ),
   ledgerAction: ledgerActionSchema,
-  items: z.array(entryItemSchema).default([]),
-  party: z.string().default(""),
-  dueDate: z.string().default(""),
+  items: z.preprocess((v) => (Array.isArray(v) ? v : []), z.array(entryItemSchema).default([])),
+  party: nullableString(""),
+  dueDate: nullableString(""),
   amount: z.number().nullable().default(null),
-  confidence: z.number().min(0).max(1).default(0.5),
-  missing: z.array(z.string()).default([]),
-  clarification: z.string().default(""),
+  confidence: z.preprocess(
+    (v) => (typeof v === "number" && Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0.5),
+    z.number().min(0).max(1).default(0.5),
+  ),
+  missing: z.preprocess((v) => (Array.isArray(v) ? v.map(String) : []), z.array(z.string()).default([])),
+  clarification: nullableString(""),
 });
 
 export type ParsedEntry = z.infer<typeof parsedEntrySchema>;
@@ -91,9 +100,11 @@ Rules:
 - Use the glossary of local units and regional product equivalents provided (map regional product names like akki/arisi/biyyam/tandul -> "chawal (rice)", sakkare/sakkarai/panchadara/sakhar -> "chini (sugar)", etc.).
 - Never invent a quantity, product or party that is not in the utterance. If a quantity is missing for an item, include the item with quantity 0 and list "quantity" or "items" in "missing".
 - For ledger entries, require a party/customer name; if missing, list "party" in "missing".
-- ledgerAction: set to "credit_given" for udhaar/credit/baki given or owed (including mixed order+udhaar with explicit credit wording), "payment_received" for wasooli/jama/clear/collection/chukta received, and null for plain or price-denominated orders (e.g. "50 rupaye ka chawal Gupta store ko bhej do").
+- ledgerAction: set to "credit_given" for udhaar/credit/baki given or owed (including mixed order+udhaar, e.g. "3 packet surf Gupta store ko bhej do aur unka 200 udhaar tha" -> type "order", items [3 packet surf], ledgerAction "credit_given", amount 200), "payment_received" for wasooli/jama/clear/collection/chukta received, and null for plain or price-denominated orders (e.g. "50 rupaye ka chawal Gupta store ko bhej do").
 - billToKhata: set to true when an order explicitly asks to record/add the billed amount to the party's khata (e.g. "5 kg chawal Gupta store ko udhaar pe bhej do" or "khate mein likh do"), else false.
-- language: tag detected input language ("hinglish", "hindi", "kannada", "tamil", "telugu", or "marathi").
+- language: tag detected input language ("hinglish", "hindi", "kannada", "tamil", "telugu", "marathi", or "english"). Note Marathi Devanagari markers like "ला", "पाठवा", "तांदूळ", "साखर" -> "marathi".
+- Transliterate customer/store names into Title Case Latin script (e.g. "ಗುಪ್ತಾ ಸ್ಟೋರ್"/"गुप्ता स्टोर" -> "Gupta Store", "शर्मा स्टोर" -> "Sharma Store") so voice entries in multiple Indian languages merge under one party Khata.
+- Always set "type" to "order" or "ledger" (for intent "query", use "ledger" for party_balance or "order" otherwise, never null).
 - Set confidence below 0.6 when any word is ambiguous, a quantity is missing, or the party is unclear (unless intent is "query").
 - When confidence is below 0.6, write one short Hinglish clarifying question in "clarification" (e.g. "Kitne kg chawal bhejne hain?").
 - dueDate: ISO YYYY-MM-DD resolved from Today (${istTodayIso} IST) if a relative date like "aaj"/"ivattu"/"today" (+0d), "kal"/"naale"/"tomorrow" (+1d), or "parso" (+2d) is stated, else "".

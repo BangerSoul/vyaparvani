@@ -60,6 +60,8 @@ async function runBatch(label, apiKey) {
   const rttMsList = [];
   let tokenTotal = 0;
   let tokenSamples = 0;
+  let modelHits = 0;
+  let degradedHits = 0;
 
   for (const utterance of UTTERANCES) {
     const t0 = performance.now();
@@ -79,6 +81,8 @@ async function runBatch(label, apiKey) {
     const srvMs = Number.isFinite(hdr) ? hdr : (body.durationMs ?? rttMs);
     serverMsList.push(srvMs);
     rttMsList.push(rttMs);
+    if (body.mode === "model") modelHits += 1;
+    if (body.degraded) degradedHits += 1;
     if (body.usage?.promptTokens || body.usage?.completionTokens) {
       tokenTotal += (body.usage.promptTokens || 0) + (body.usage.completionTokens || 0);
       tokenSamples += 1;
@@ -95,6 +99,9 @@ async function runBatch(label, apiKey) {
   console.log(
     `Client RTT     | ${String(rttStats.min).padStart(3)}ms | ${String(rttStats.p50).padStart(3)}ms | ${String(rttStats.p95).padStart(3)}ms | ${String(rttStats.p99).padStart(3)}ms | ${String(rttStats.max).padStart(3)}ms`,
   );
+  if (apiKey) {
+    console.log(`Modes: ${modelHits} model, ${degradedHits} demo-fallback`);
+  }
   if (tokenSamples > 0) {
     console.log(`Avg tokens/utterance: ${Math.round(tokenTotal / tokenSamples)}`);
   }
