@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { DEFAULT_STOCK, type StockItem } from "./inventory";
+import { storedEntrySchema, storedStockItemSchema } from "./schema";
 import type { Entry } from "./store";
 
 export type StoreBackend = "upstash" | "turso" | "local-json";
@@ -61,6 +62,38 @@ export function createDefaultSnapshot(shopId: string): ShopSnapshot {
   };
 }
 
+const MAX_STORED_ENTRIES = 500;
+const MAX_STORED_STOCK = 200;
+
+// Every snapshot coming from a client PUT or from a storage backend goes through
+// these two sanitizers. Schema failures drop the row instead of persisting a
+// shape that /live cannot render (a string `items` field used to 500 the page).
+export function sanitizeStoredEntries(raw: unknown): Entry[] {
+  if (!Array.isArray(raw)) return [];
+  const out: Entry[] = [];
+  raw.slice(0, MAX_STORED_ENTRIES).forEach((row, index) => {
+    const parsed = storedEntrySchema.safeParse(row);
+    if (!parsed.success) return;
+    const { id, createdAt, ...rest } = parsed.data;
+    out.push({
+      ...rest,
+      id: id || `stored-${index}`,
+      createdAt: createdAt || new Date().toISOString(),
+    });
+  });
+  return out;
+}
+
+export function sanitizeStoredStock(raw: unknown): StockItem[] {
+  if (!Array.isArray(raw)) return [];
+  const out: StockItem[] = [];
+  for (const row of raw.slice(0, MAX_STORED_STOCK)) {
+    const parsed = storedStockItemSchema.safeParse(row);
+    if (parsed.success) out.push(parsed.data);
+  }
+  return out;
+}
+
 function normalizeSnapshot(raw: unknown, fallbackShopId: string): ShopSnapshot {
   const rec = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
   const shopId = sanitizeShopId(typeof rec.shopId === "string" ? rec.shopId : fallbackShopId);
@@ -76,11 +109,10 @@ function normalizeSnapshot(raw: unknown, fallbackShopId: string): ShopSnapshot {
     typeof rec.writeToken === "string" && rec.writeToken.trim()
       ? rec.writeToken.trim().slice(0, 80)
       : undefined;
-  const entries = Array.isArray(rec.entries) ? (rec.entries as Entry[]) : [];
+  const entries = sanitizeStoredEntries(rec.entries);
+  const validStock = sanitizeStoredStock(rec.stock);
   const stock =
-    Array.isArray(rec.stock) && rec.stock.length > 0
-      ? (rec.stock as StockItem[])
-      : DEFAULT_STOCK.map((s) => ({ ...s }));
+    validStock.length > 0 ? validStock : DEFAULT_STOCK.map((s) => ({ ...s }));
   const updatedAt =
     typeof rec.updatedAt === "string" && rec.updatedAt.trim()
       ? rec.updatedAt
@@ -271,6 +303,19 @@ export async function saveShopSnapshot(input: {
     },
     sanitizeShopId(input.shopId),
   );
+  const submittedEntries = Array.isArray(input.entries) ? input.entries.length : 0;
+  if (submittedEntries > snapshot.entries.length) {
+    // A typed client should never trigger this; log the count (never row data)
+    // so a shape regression is visible instead of silently disappearing.
+    console.warn(
+      JSON.stringify({
+        event: "store_entries_dropped",
+        shopId: snapshot.shopId,
+        submitted: submittedEntries,
+        stored: snapshot.entries.length,
+      }),
+    );
+  }
   const backend = getStoreBackendName();
 
   try {

@@ -5,6 +5,7 @@ import {
   sanitizeShopId,
   toPublicSnapshot,
 } from "@/lib/server-store";
+import { verifyShopClaim } from "@/lib/shop-identity";
 import type { Entry } from "@/lib/store";
 import type { StockItem } from "@/lib/inventory";
 
@@ -67,9 +68,19 @@ export async function PUT(req: NextRequest) {
   // Check per-shop write token on PUT only: once a shop initializes with a writeToken,
   // subsequent PUTs must match that token (GET remains public for /live watchers).
   const { snapshot: existing } = await loadShopSnapshot(shopId);
-  if (existing.writeToken && incomingToken !== existing.writeToken) {
+  if (existing.writeToken) {
+    if (incomingToken !== existing.writeToken) {
+      return NextResponse.json(
+        { error: "Invalid or missing shop write token" },
+        { status: 403 },
+      );
+    }
+  } else if (!verifyShopClaim(shopId, incomingToken)) {
+    // Creating a shop requires the id to be derived from the caller's own token
+    // (CODE-<hash tag>). A first PUT can therefore never install its token on a
+    // shop id somebody else picked, guessed or published in a /live link.
     return NextResponse.json(
-      { error: "Invalid or missing shop write token" },
+      { error: "New shop ids must be derived from your own write token" },
       { status: 403 },
     );
   }

@@ -214,7 +214,7 @@ vyaparvani/
 ## Known Limitations
 
 - **Real phone audio WER pending field recording:** `eval/audio/` currently includes 6 synthetic WAV placeholders (`--transcripts` passes `6/6` in CI); replace/append real counter recordings to measure live Whisper WER.
-- **Live `/api/store` write guard without user accounts:** `PUT /api/store` checks a per-shop `writeToken` (`x-shop-token` / body `writeToken`, returning `403` on mismatch), while `GET /api/store` and `/live?shop=...` stay intentionally public for audience viewing.
+- **Live `/api/store` write guard without user accounts:** the device's `writeToken` stays in localStorage and is only sent in the `x-shop-token` header — never in the `/live` URL or QR. A shop id is `CODE-<hash tag of the token>` (`src/lib/shop-identity.ts`), so `/live?shop=...` and its QR stay public for audience viewing while `PUT /api/store` needs the matching token (`403` otherwise), and a first PUT can only create the id derived from its own token, so a guessed or published shop id cannot be hijacked.
 - **Serverless persistence without Redis/Turso:** On Vercel without `UPSTASH_REDIS_REST_*` or `TURSO_*` env vars, `/api/store` stores snapshots in ephemeral container `/tmp` (`local-json`); local `docker compose up` persists in the container filesystem.
 - **Browser Web Speech availability:** Chrome on desktop supports `hi-IN` best; for regional languages (`kn-IN`, `ta-IN`, `te-IN`, `mr-IN`) or Safari/Firefox, VyaparVani surfaces an inline Hinglish fallback hint and routes seamlessly via typed input, Wispr Flow Dictation Mode, or Groq/Gemini/OpenAI Whisper ASR.
 

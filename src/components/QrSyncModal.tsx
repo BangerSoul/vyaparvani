@@ -1,27 +1,33 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { generateQrSvgPath } from "@/lib/qr";
+import { normalizeShopCodeInput } from "@/lib/shop-identity";
 
 type Props = {
-  shopId: string;
+  shopCode: string;
   shopName: string;
   liveUrl: string;
   backendLabel: string;
-  onChangeShopId: (nextShopId: string) => void;
+  onChangeShopCode: (nextShopCode: string) => void;
   onClose: () => void;
 };
 
 export default function QrSyncModal({
-  shopId,
+  shopCode,
   shopName,
   liveUrl,
   backendLabel,
-  onChangeShopId,
+  onChangeShopCode,
   onClose,
 }: Props) {
-  const [draftCode, setDraftCode] = useState(shopId);
+  const [draftCode, setDraftCode] = useState(shopCode);
+  const [codeError, setCodeError] = useState("");
   const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    setDraftCode(shopCode);
+  }, [shopCode]);
 
   const qr = useMemo(() => generateQrSvgPath(liveUrl), [liveUrl]);
 
@@ -72,29 +78,44 @@ export default function QrSyncModal({
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            const cleaned = draftCode.trim().replace(/[^A-Za-z0-9_-]/g, "").slice(0, 24);
-            if (cleaned.length >= 2) {
-              onChangeShopId(cleaned);
+            const rawCleaned = normalizeShopCodeInput(draftCode);
+            if (rawCleaned.length < 2) {
+              setCodeError("Kam se kam 2 letters ya numbers daaliye (jaise: PATEL).");
+              return;
             }
+            setCodeError("");
+            setDraftCode(rawCleaned);
+            onChangeShopCode(draftCode);
           }}
-          className="mt-4 flex items-center gap-2"
+          className="mt-4"
         >
-          <label htmlFor="shop-code-input" className="text-xs font-semibold text-inkSoft">
-            Shop Code:
-          </label>
-          <input
-            id="shop-code-input"
-            type="text"
-            value={draftCode}
-            onChange={(e) => setDraftCode(e.target.value)}
-            className="flex-1 rounded border border-line bg-surface px-2.5 py-1.5 font-mono text-xs text-ink"
-          />
-          <button
-            type="submit"
-            className="rounded border border-line bg-surface px-2.5 py-1.5 text-xs font-semibold text-ink hover:bg-[#F3EDE0]"
-          >
-            Update
-          </button>
+          <div className="flex items-center gap-2">
+            <label htmlFor="shop-code-input" className="text-xs font-semibold text-inkSoft">
+              Shop Code:
+            </label>
+            <input
+              id="shop-code-input"
+              type="text"
+              value={draftCode}
+              aria-invalid={Boolean(codeError)}
+              onChange={(e) => {
+                setDraftCode(e.target.value);
+                if (codeError) setCodeError("");
+              }}
+              className="flex-1 rounded border border-line bg-surface px-2.5 py-1.5 font-mono text-xs text-ink"
+            />
+            <button
+              type="submit"
+              className="rounded border border-line bg-surface px-2.5 py-1.5 text-xs font-semibold text-ink hover:bg-[#F3EDE0]"
+            >
+              Update
+            </button>
+          </div>
+          {codeError && (
+            <p role="alert" className="mt-1.5 text-xs font-semibold text-[#A03325]">
+              {codeError}
+            </p>
+          )}
         </form>
 
         <div className="mt-4 flex flex-wrap gap-2">

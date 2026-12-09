@@ -3,6 +3,8 @@
 // /api/store PUT+GET round-trip, /live SSR shop rendering, sw.js & manifest.webmanifest.
 // Usage: node scripts/preflight.mjs [baseUrl]
 
+import { deriveShopId } from "./shop-identity.mjs";
+
 const base = (process.argv[2] || "http://127.0.0.1:3000").replace(/\/$/, "");
 let passed = 0;
 let failed = 0;
@@ -78,10 +80,12 @@ await check("POST /api/parse Voice Q&A query returns intent='query'", async () =
   return `queryKind=${data.entries[0].queryKind}`;
 });
 
-const preflightShop = `PREFLIGHT-${Date.now().toString(36)}`;
+const preflightToken = `wt-pre-${Date.now().toString(36)}`;
+// New shop ids must be derived from the writer's token (CODE-<hash tag>).
+const preflightShop = deriveShopId("PREFLIGHT", preflightToken);
 
 await check(`PUT then GET /api/store round-trips shop=${preflightShop}`, async () => {
-  const token = `wt-pre-${Date.now()}`;
+  const token = preflightToken;
   const putRes = await fetch(`${base}/api/store`, {
     method: "PUT",
     headers: {

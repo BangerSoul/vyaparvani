@@ -77,7 +77,7 @@ await test("POST /api/parse routes invalid Groq/Gemini/OpenAI keys cleanly witho
         "Content-Type": "application/json",
         "x-api-key": key,
       },
-      body: JSON.stringify({ utterance: "5 kg chawal Gupta store ko bhej do" }),
+      body: JSON.stringify({ utterance: "5 kg chawal Gupta store ko bhej do", budgetMs: 8000 }),
     });
     assert.ok(res.status === 401 || res.status === 429 || res.status === 502, `${label} returned ${res.status}`);
     const data = await res.json();

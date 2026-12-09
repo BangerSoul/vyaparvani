@@ -54,6 +54,109 @@ export const parsedResponseSchema = z.object({
   entries: z.array(parsedEntrySchema).min(1).max(3),
 });
 
+// Shapes persisted by /api/store and rendered by /live.
+// Deliberately tolerant of legacy rows (nulls, missing optional flags) but
+// strict about container types: an entry whose `items` was a string used to
+// reach the live renderer and 500 the judge view.
+const MAX_STORED_ITEMS = 50;
+const MAX_STORED_MISSING = 10;
+
+type StoredItem = { product: string; quantity: number; unit: string };
+
+function coerceStoredItem(raw: unknown): StoredItem | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const item = raw as Record<string, unknown>;
+  const product = typeof item.product === "string" ? item.product.trim().slice(0, 120) : "";
+  if (!product) return null;
+  const quantity =
+    typeof item.quantity === "number" && Number.isFinite(item.quantity) && item.quantity >= 0
+      ? item.quantity
+      : 0;
+  return { product, quantity, unit: typeof item.unit === "string" ? item.unit.slice(0, 24) : "" };
+}
+
+const finiteOrUndefined = (v: unknown): number | undefined =>
+  typeof v === "number" && Number.isFinite(v) ? v : undefined;
+
+const optionalBoolean = () =>
+  z.preprocess((v) => (typeof v === "boolean" ? v : undefined), z.boolean().optional());
+
+const nonNegativeOrZero = (v: unknown): number => {
+  const n = finiteOrUndefined(v);
+  return n === undefined ? 0 : Math.max(0, n);
+};
+
+/** Items of a stored entry: non-array or malformed containers collapse to []. */
+export const storedItemsSchema = z.preprocess(
+  (v) =>
+    (Array.isArray(v) ? v : [])
+      .slice(0, MAX_STORED_ITEMS)
+      .map(coerceStoredItem)
+      .filter((it): it is StoredItem => it !== null),
+  z.array(entryItemSchema),
+);
+
+export const storedEntrySchema = z.object({
+  id: nullableString("").transform((v) => v.trim().slice(0, 80)),
+  createdAt: nullableString(""),
+  status: z.preprocess(
+    (v) => (v === "confirmed" || v === "draft" ? v : undefined),
+    z.enum(["draft", "confirmed"]).default("draft"),
+  ),
+  type: z.preprocess(
+    (v) => (v === "ledger" || v === "order" ? v : undefined),
+    z.enum(["order", "ledger"]).default("order"),
+  ),
+  ledgerAction: z.preprocess(
+    (v) => (v === "credit_given" || v === "payment_received" ? v : null),
+    ledgerActionSchema,
+  ),
+  items: storedItemsSchema,
+  party: nullableString("").transform((v) => v.trim().slice(0, 120)),
+  dueDate: nullableString("").transform((v) => v.trim().slice(0, 10)),
+  amount: z.preprocess(
+    (v) => {
+      const n = finiteOrUndefined(v);
+      return n === undefined ? null : Math.min(1_000_000_000, Math.max(0, n));
+    },
+    z.number().nullable().default(null),
+  ),
+  confidence: z.preprocess((v) => {
+    const n = finiteOrUndefined(v);
+    return n === undefined ? 0.5 : Math.min(1, Math.max(0, n));
+  }, z.number().min(0).max(1).default(0.5)),
+  missing: z.preprocess(
+    (v) =>
+      (Array.isArray(v) ? v : [])
+        .filter((m): m is string => typeof m === "string")
+        .slice(0, MAX_STORED_MISSING),
+    z.array(z.string()).default([]),
+  ),
+  clarification: nullableString("").transform((v) => v.slice(0, 240)),
+  source: nullableString("").transform((v) => v.slice(0, 500)),
+  mode: z.preprocess(
+    (v) => (v === "model" || v === "demo" ? v : undefined),
+    z.enum(["demo", "model"]).default("demo"),
+  ),
+  stockDeducted: optionalBoolean(),
+  edited: optionalBoolean(),
+  billToKhata: optionalBoolean(),
+  parseMs: z.preprocess(finiteOrUndefined, z.number().optional()),
+  degraded: optionalBoolean(),
+});
+
+export const storedStockItemSchema = z.object({
+  sku: z.preprocess((v) => (typeof v === "string" ? v.trim().slice(0, 60) : ""), z.string().min(1)),
+  label: nullableString("").transform((v) => v.trim().slice(0, 120)),
+  quantity: z.preprocess(nonNegativeOrZero, z.number().nonnegative().default(0)),
+  unit: nullableString("").transform((v) => v.slice(0, 24)),
+  lowThreshold: z.preprocess(
+    (v) => finiteOrUndefined(v) ?? 3,
+    z.number().nonnegative().default(3),
+  ),
+  unitPrice: z.preprocess(nonNegativeOrZero, z.number().nonnegative().default(0)),
+});
+
 // Trade glossary used in the model prompt and mirrored by the demo parser.
 export const GLOSSARY = `
 Units and trade terms (Hinglish / Hindi / Indian regional):

@@ -4,6 +4,7 @@
 
 import { createRequire } from "node:module";
 import fs from "node:fs";
+import { deriveShopId } from "./shop-identity.mjs";
 
 const require = createRequire(import.meta.url);
 const base = (process.argv[2] || "http://localhost:3000").replace(/\/$/, "");
@@ -39,8 +40,13 @@ async function runApiAndPwaChecks() {
   assert(swRes.ok, `sw.js status=${swRes.status}`);
   console.log("PASS  PWA manifest.webmanifest and sw.js served cleanly");
 
-  const shopId = `TEST-M8-${Date.now().toString(36)}`;
-  const shopToken = `wt-m8-${Date.now()}`;
+  const shopStamp = Date.now().toString(36);
+  const shopToken = `wt-m8-${shopStamp}`;
+  const shopId = deriveShopId(`TEST--M8-${shopStamp}-`, shopToken);
+  assert(
+    shopId.startsWith(`TEST-M8-${shopStamp}-`),
+    `Expected normalized shopId without double hyphens, got ${shopId}`,
+  );
   const putRes = await fetch(`${base}/api/store`, {
     method: "PUT",
     headers: { "Content-Type": "application/json", "x-shop-token": shopToken },
@@ -66,6 +72,28 @@ async function runApiAndPwaChecks() {
     }),
   });
   assert(badPut.status === 403, `Expected 403 on wrong writeToken, got ${badPut.status}`);
+
+  // First-PUT takeover: a guessed/new shop id must not be claimable with the
+  // attacker's own token; the id has to carry the tag of the token that claims it.
+  const hijackId = `TEST-M8-HIJACK-${shopStamp}`;
+  const hijackPut = await fetch(`${base}/api/store`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json", "x-shop-token": "attacker-token" },
+    body: JSON.stringify({
+      shopId: hijackId,
+      shopName: "Hijacked Kirana",
+      writeToken: "attacker-token",
+      entries: [],
+      stock: [],
+    }),
+  });
+  assert(hijackPut.status === 403, `Expected 403 on unbound shop claim, got ${hijackPut.status}`);
+  const hijackSnap = await fetch(`${base}/api/store?shop=${hijackId}`).then((r) => r.json());
+  assert(
+    hijackSnap.snapshot?.shopName !== "Hijacked Kirana",
+    "Unbound first PUT must not create a shop",
+  );
+  console.log("PASS  First PUT cannot claim a shop id with its own token (403)");
 
   const getRes = await fetch(`${base}/api/store?shop=${shopId}`);
   assert(getRes.ok, `GET /api/store failed (${getRes.status})`);
@@ -112,11 +140,40 @@ async function runLiveSyncUiCheck() {
 
     const liveHref = await modal.getByRole("link", { name: "Open Live View" }).getAttribute("href");
     assert(liveHref && liveHref.includes("/live?shop="), `Invalid liveHref: ${liveHref}`);
-    await modal.getByRole("button", { name: "Close Live QR" }).click();
-    console.log("PASS  QR Live Sync modal renders crisp ISO SVG QR code");
+    assert(!/[?&]token=/.test(liveHref), `Live URL must never carry the write token: ${liveHref}`);
 
-    // Open Judge Live View in second tab
-    const fullLiveUrl = liveHref.startsWith("http") ? liveHref : `${base}${liveHref}`;
+    // Shop Code inline validation + sanitized update
+    const codeInput = modal.locator("#shop-code-input");
+    await codeInput.fill("A");
+    await modal.getByRole("button", { name: "Update" }).click();
+    await modal.getByRole("alert").waitFor({ state: "visible" });
+    await codeInput.fill("PATEL--1");
+    await modal.getByRole("button", { name: "Update" }).click();
+    await modal.locator('a[href*="?shop=PATEL-1-"]').waitFor({ state: "visible" });
+    assert((await codeInput.inputValue()) === "PATEL-1", `Expected normalized PATEL-1, got ${await codeInput.inputValue()}`);
+    const updatedLiveHref = await modal.getByRole("link", { name: "Open Live View" }).getAttribute("href");
+    assert(updatedLiveHref && updatedLiveHref.includes("?shop=PATEL-1-"), `Expected updated shop=PATEL-1-*, got ${updatedLiveHref}`);
+
+    await modal.getByRole("button", { name: "Close Live QR" }).click();
+    console.log("PASS  QR Live Sync modal renders crisp ISO SVG QR code & validates Shop Code");
+
+    // Legacy vyaparvani.shopId.v1 ("VV-F4K9") must extract code "VV" without double-tagging
+    const legacyCtx = await browser.newContext({ viewport: { width: 1280, height: 860 } });
+    const legacyPage = await legacyCtx.newPage();
+    await legacyPage.addInitScript(() => {
+      if (!localStorage.getItem("vyaparvani.shopCode.v1")) {
+        localStorage.setItem("vyaparvani.shopId.v1", "VV-F4K9");
+      }
+    });
+    await legacyPage.goto(base, { waitUntil: "networkidle" });
+    const upgradedId = await legacyPage.evaluate(() => localStorage.getItem("vyaparvani.shopId.v1") || "");
+    assert(/^VV-[0-9A-Z]{10}$/.test(upgradedId), `Expected single-tagged VV-<10chars>, got ${upgradedId}`);
+    await legacyCtx.close();
+    console.log("PASS  Legacy vyaparvani.shopId.v1 upgrades cleanly without double-tagging");
+
+    // Open Judge Live View in second tab (wait briefly for PATEL-1 debounced PUT sync)
+    await page.waitForTimeout(1100);
+    const fullLiveUrl = updatedLiveHref.startsWith("http") ? updatedLiveHref : `${base}${updatedLiveHref}`;
     await judgePage.goto(fullLiveUrl, { waitUntil: "networkidle" });
     await judgePage.getByRole("heading", { name: "Patel Super Store" }).waitFor({ state: "visible" });
     await judgePage.getByText("Gupta Store", { exact: true }).first().waitFor({ state: "visible" });

@@ -55,6 +55,13 @@ import {
   WhisperApiAdapter,
   type SpeechInputAdapter,
 } from "@/lib/speech-adapter";
+import {
+  DEFAULT_SHOP_CODE,
+  deriveShopId,
+  generateWriteToken,
+  sanitizeShopCode,
+  splitShopId,
+} from "@/lib/shop-identity";
 
 type Status = "idle" | "listening" | "parsing" | "error";
 
@@ -91,6 +98,14 @@ function getEntryIstDate(createdAt: string): string {
   return getIstDate(0, d);
 }
 
+/** Accept a pasted full shop id (CODE-<tag>) as just the code part. */
+function stripOwnTag(input: string, currentShopId: string): string {
+  const cleaned = input.trim();
+  const { tag } = splitShopId(currentShopId);
+  const suffix = tag ? `-${tag}` : "";
+  return suffix && cleaned.endsWith(suffix) ? cleaned.slice(0, -suffix.length) : cleaned;
+}
+
 export default function Home() {
   const [entries, setEntries] = useState<Entry[]>([]);
   const [hydrated, setHydrated] = useState(false);
@@ -107,7 +122,8 @@ export default function Home() {
   const [showVoiceOptions, setShowVoiceOptions] = useState(false);
   const [showLangMenu, setShowLangMenu] = useState(false);
   const [selectedPartyKey, setSelectedPartyKey] = useState<string | null>(null);
-  const [shopId, setShopId] = useState("DEMO");
+  const [shopId, setShopId] = useState("");
+  const [shopCode, setShopCode] = useState(DEFAULT_SHOP_CODE);
   const [shopName, setShopName] = useState("Apni Dukaan");
   const [writeToken, setWriteToken] = useState("");
   const [isSeedDemo, setIsSeedDemo] = useState(false);
@@ -311,22 +327,23 @@ export default function Home() {
         if (savedName && savedName.trim()) setShopName(savedName.trim());
       }
 
-      const urlShop = search?.get("shop");
-      const savedId = localStorage.getItem("vyaparvani.shopId.v1");
-      const resolvedId = (urlShop || savedId || `VV-${Math.random().toString(36).slice(2, 6).toUpperCase()}`)
-        .trim()
-        .replace(/[^A-Za-z0-9_-]/g, "")
-        .slice(0, 24);
-      const finalId = resolvedId || "DEMO";
-      setShopId(finalId);
-      localStorage.setItem("vyaparvani.shopId.v1", finalId);
-
       const savedToken = localStorage.getItem("vyaparvani.writeToken.v1");
-      const finalToken =
-        (savedToken && savedToken.trim()) ||
-        `wt-${Math.random().toString(36).slice(2, 10)}${Math.random().toString(36).slice(2, 6)}`;
+      const finalToken = (savedToken && savedToken.trim()) || generateWriteToken();
       setWriteToken(finalToken);
       localStorage.setItem("vyaparvani.writeToken.v1", finalToken);
+
+      // The shop id is derived from the write token (CODE-<tag>), so /live and
+      // its QR can stay public without the token, and no other device can
+      // create or claim this id without the token that produced the tag.
+      const savedCode = localStorage.getItem("vyaparvani.shopCode.v1");
+      const legacyId = localStorage.getItem("vyaparvani.shopId.v1");
+      const rawCode = savedCode || (legacyId ? splitShopId(legacyId).code : DEFAULT_SHOP_CODE);
+      const initialCode = sanitizeShopCode(rawCode);
+      const initialShopId = deriveShopId(initialCode, finalToken);
+      setShopCode(initialCode);
+      setShopId(initialShopId);
+      localStorage.setItem("vyaparvani.shopCode.v1", initialCode);
+      localStorage.setItem("vyaparvani.shopId.v1", initialShopId);
     } catch {
       // ignore storage errors
     }
@@ -376,7 +393,7 @@ export default function Home() {
   }, [shopName, mounted]);
 
   useEffect(() => {
-    if (!hydrated || !stockHydrated || !mounted) return;
+    if (!hydrated || !stockHydrated || !mounted || !shopId) return;
     setSyncStatus("syncing");
     const timer = setTimeout(() => {
       void fetch("/api/store", {
@@ -1075,10 +1092,10 @@ export default function Home() {
                   ].join(" ")}
                 />
                 {syncStatus === "synced"
-                  ? `Synced (${shopId})`
+                  ? `Synced (${shopId || "…"})`
                   : syncStatus === "offline"
                     ? "Offline mode"
-                    : `Live (${shopId})`}
+                    : `Live (${shopId || "…"})`}
               </span>
               <span>·</span>
               <span>
@@ -2377,14 +2394,18 @@ export default function Home() {
 
       {showQrModal && (
         <QrSyncModal
-          shopId={shopId}
+          shopCode={shopCode}
           shopName={shopName}
-          liveUrl={`${typeof window !== "undefined" ? window.location.origin : "https://vyaparvani-iota.vercel.app"}/live?shop=${encodeURIComponent(shopId)}${writeToken ? `&token=${encodeURIComponent(writeToken)}` : ""}`}
+          liveUrl={`${typeof window !== "undefined" ? window.location.origin : "https://vyaparvani-iota.vercel.app"}/live?shop=${encodeURIComponent(shopId)}`}
           backendLabel={storeBackend}
-          onChangeShopId={(nextId) => {
-            setShopId(nextId);
+          onChangeShopCode={(nextCode) => {
+            const code = sanitizeShopCode(stripOwnTag(nextCode, shopId));
+            const nextShopId = deriveShopId(code, writeToken);
+            setShopCode(code);
+            setShopId(nextShopId);
             try {
-              localStorage.setItem("vyaparvani.shopId.v1", nextId);
+              localStorage.setItem("vyaparvani.shopCode.v1", code);
+              localStorage.setItem("vyaparvani.shopId.v1", nextShopId);
             } catch {
               // ignore
             }
