@@ -24,6 +24,7 @@ import {
   DEFAULT_STOCK,
   addCustomSku,
   applyOrderStockDeduction,
+  applyOrderStockRollback,
   applyRestock,
   buildReorderWhatsAppUrl,
   computeOrderBill,
@@ -32,6 +33,7 @@ import {
   normalizeSkuKey,
   parseRestockIntent,
   saveStock,
+  snapshotOrderItems,
   stripRestockBoilerplate,
   updateSkuPrice,
   type StockItem,
@@ -176,9 +178,15 @@ export default function Home() {
   const hasSyncedStoreRef = useRef(false);
   const lastSyncedStoreKeyRef = useRef<string | null>(null);
   const transcriptBoxRef = useRef<TranscriptDisplayHandle>(null);
+  const entriesRef = useRef(entries);
+  entriesRef.current = entries;
+  const stockRef = useRef(stock);
+  stockRef.current = stock;
   const parseAndAddRef = useRef<
     (text: string, options?: { resetClarify?: boolean; targetClarifyEntry?: Entry }) => Promise<void>
   >(async () => {});
+  const updateEntryRef = useRef<(id: string, patch: Partial<Entry>) => void>(() => {});
+  const deleteEntryRef = useRef<(id: string) => void>(() => {});
   const confirmEntryRef = useRef<(id: string) => void>(() => {});
   const clarifyRef = useRef<(entry: Entry) => void>(() => {});
   const speakEntryRef = useRef<(entry: Entry) => void>(() => {});
@@ -1000,37 +1008,114 @@ export default function Home() {
     }
   }
 
-  const updateEntry = useCallback((id: string, patch: Partial<Entry>) => {
-    setEntries((prev) => prev.map((e) => (e.id === id ? { ...e, ...patch } : e)));
-  }, []);
+  function updateEntryFn(id: string, patch: Partial<Entry>) {
+    const target = entriesRef.current.find((e) => e.id === id);
+    if (!target) return;
+
+    const nextEntryBase: Entry = { ...target, ...patch };
+    let nextEntry: Entry = nextEntryBase;
+    let workingStock = stockRef.current;
+    let stockChanged = false;
+
+    const statusOrTypeInvalidatesStock =
+      nextEntryBase.status !== "confirmed" || nextEntryBase.type !== "order";
+    const itemsModified = patch.items !== undefined;
+
+    if (target.stockDeducted && (statusOrTypeInvalidatesStock || itemsModified)) {
+      const rolled = applyOrderStockRollback(
+        workingStock,
+        target.items,
+        target.stockDeductions,
+      );
+      workingStock = rolled.nextStock;
+      if (rolled.restored.length > 0) stockChanged = true;
+      nextEntry = {
+        ...nextEntryBase,
+        stockDeducted: false,
+        stockDeductions: undefined,
+      };
+    }
+
+    if (
+      nextEntry.status === "confirmed" &&
+      nextEntry.type === "order" &&
+      nextEntry.items.length > 0
+    ) {
+      if (!nextEntry.stockDeducted) {
+        const deductedRes = applyOrderStockDeduction(workingStock, nextEntry.items);
+        workingStock = deductedRes.nextStock;
+        if (deductedRes.actualDeductions.length > 0) stockChanged = true;
+        nextEntry = {
+          ...nextEntry,
+          items: snapshotOrderItems(nextEntry.items, workingStock),
+          stockDeducted: true,
+          stockDeductions: deductedRes.actualDeductions,
+        };
+      }
+    } else if (nextEntry.items.length > 0) {
+      nextEntry = {
+        ...nextEntry,
+        items: nextEntry.items.map(({ unitPrice: _u, ...rest }) => rest),
+      };
+    }
+
+    if (stockChanged) {
+      stockRef.current = workingStock;
+      setStock(workingStock);
+    }
+    const nextEntries = entriesRef.current.map((e) => (e.id === id ? nextEntry : e));
+    entriesRef.current = nextEntries;
+    setEntries(nextEntries);
+  }
 
   const addBillToKhata = useCallback((id: string, billTotal: number) => {
     if (!Number.isFinite(billTotal) || billTotal <= 0) return;
-    setEntries((prev) =>
-      prev.map((e) =>
-        e.id === id
-          ? {
-              ...e,
-              amount: billTotal,
-              ledgerAction: "credit_given",
-              billToKhata: true,
-            }
-          : e,
-      ),
+    const nextEntries = entriesRef.current.map((e) =>
+      e.id === id
+        ? {
+            ...e,
+            amount: billTotal,
+            ledgerAction: "credit_given" as const,
+            billToKhata: true,
+          }
+        : e,
     );
+    entriesRef.current = nextEntries;
+    setEntries(nextEntries);
     setToast(`Bill ₹${billTotal} party ke Khata mein add ho gaya.`);
   }, []);
 
-  const deleteEntry = useCallback((id: string) => {
-    setEntries((prev) => prev.filter((e) => e.id !== id));
+  function deleteEntryFn(id: string) {
+    const target = entriesRef.current.find((e) => e.id === id);
+    if (!target) return;
+
+    let restoredCount = 0;
+    if (target.stockDeducted && target.type === "order" && target.items.length > 0) {
+      const rolled = applyOrderStockRollback(
+        stockRef.current,
+        target.items,
+        target.stockDeductions,
+      );
+      if (rolled.restored.length > 0) {
+        restoredCount = rolled.restored.length;
+        stockRef.current = rolled.nextStock;
+        setStock(rolled.nextStock);
+      }
+    }
+
+    const nextEntries = entriesRef.current.filter((e) => e.id !== id);
+    entriesRef.current = nextEntries;
+    setEntries(nextEntries);
     setClarifyingEntryId((cur) => (cur === id ? null : cur));
     setLastDraftMeta((cur) => (cur?.id === id ? null : cur));
-    setToast("Entry delete ho gayi.");
-  }, []);
+    setToast(
+      restoredCount > 0 ? "Entry delete ho gayi — stock wapas add hua." : "Entry delete ho gayi.",
+    );
+  }
 
   function confirmEntry(id: string) {
-    const entry = entries.find((e) => e.id === id);
-    if (!entry) return;
+    const entry = entriesRef.current.find((e) => e.id === id);
+    if (!entry || entry.status === "confirmed") return;
     if (!entry.party.trim()) {
       setToast("Party / dukaan ka naam zaroori hai — Edit ya Clarify kijiye.");
       return;
@@ -1047,13 +1132,20 @@ export default function Home() {
       setToast("Koi item ya raqam daaliye pehle.");
       return;
     }
+    const currentStock = stockRef.current;
     let lowAlert = "";
+    let actualDeductions = entry.stockDeductions;
     const shouldDeductStock =
       entry.type === "order" && entry.items.length > 0 && !entry.stockDeducted;
     if (shouldDeductStock) {
-      const { nextStock, deducted } = applyOrderStockDeduction(stock, entry.items);
+      const { nextStock, deducted, actualDeductions: nextActual } = applyOrderStockDeduction(
+        currentStock,
+        entry.items,
+      );
       if (deducted.length > 0) {
+        stockRef.current = nextStock;
         setStock(nextStock);
+        actualDeductions = nextActual;
         const lowDeducted = nextStock.filter(
           (s) =>
             s.quantity <= s.lowThreshold &&
@@ -1064,23 +1156,36 @@ export default function Home() {
         }
       }
     }
-    setEntries((prev) =>
-      prev.map((e) =>
-        e.id === id
-          ? {
-              ...e,
-              status: "confirmed",
-              confidence: Math.max(e.confidence, 1),
-              missing: [],
-              stockDeducted: e.stockDeducted || shouldDeductStock,
-            }
-          : e,
-      ),
+    const frozenItems =
+      entry.type === "order" && entry.items.length > 0
+        ? snapshotOrderItems(entry.items, currentStock)
+        : entry.items;
+    const nextEntries = entriesRef.current.map((e) =>
+      e.id === id
+        ? {
+            ...e,
+            items: frozenItems,
+            status: "confirmed" as const,
+            confidence: Math.max(e.confidence, 1),
+            missing: [],
+            stockDeducted: e.stockDeducted || shouldDeductStock,
+            ...(actualDeductions && actualDeductions.length > 0
+              ? { stockDeductions: actualDeductions }
+              : {}),
+          }
+        : e,
     );
+    entriesRef.current = nextEntries;
+    setEntries(nextEntries);
     if (clarifyingEntryId === id) setClarifyingEntryId(null);
     if (lastDraftMeta?.id === id) setLastDraftMeta(null);
     setToast(`Entry save ho gayi.${lowAlert}`);
-    speakHinglishSummary(summarizeEntryForSpeech(entry, { confirmed: true, stockSnapshot: stock }));
+    speakHinglishSummary(
+      summarizeEntryForSpeech(
+        { ...entry, items: frozenItems },
+        { confirmed: true, stockSnapshot: currentStock },
+      ),
+    );
   }
 
   function clarify(entry: Entry) {
@@ -1099,6 +1204,8 @@ export default function Home() {
   }
 
   parseAndAddRef.current = parseAndAdd;
+  updateEntryRef.current = updateEntryFn;
+  deleteEntryRef.current = deleteEntryFn;
   confirmEntryRef.current = confirmEntry;
   clarifyRef.current = clarify;
   speakEntryRef.current = (entry: Entry) =>
@@ -1109,6 +1216,11 @@ export default function Home() {
       }),
     );
 
+  const updateEntry = useCallback(
+    (id: string, patch: Partial<Entry>) => updateEntryRef.current(id, patch),
+    [],
+  );
+  const deleteEntry = useCallback((id: string) => deleteEntryRef.current(id), []);
   const handleConfirmEntry = useCallback((id: string) => confirmEntryRef.current(id), []);
   const handleClarifyEntry = useCallback((entry: Entry) => clarifyRef.current(entry), []);
   const handleOpenBill = useCallback((entry: Entry) => setBillEntryId(entry.id), []);

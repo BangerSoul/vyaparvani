@@ -141,11 +141,25 @@ function EntryCard({
   function saveEdit() {
     const cleanedItems: EntryItem[] = draft.items
       .filter((it) => it.product.trim() !== "" || it.quantity > 0 || it.unit.trim() !== "")
-      .map((it) => ({
-        product: it.product.trim(),
-        quantity: Number.isFinite(it.quantity) && it.quantity >= 0 ? it.quantity : 0,
-        unit: it.unit.trim(),
-      }));
+      .map((it) => {
+        const cleanProduct = it.product.trim();
+        const prevMatch = entry.items.find(
+          (orig) => orig.product.trim().toLowerCase() === cleanProduct.toLowerCase(),
+        );
+        const keepPrice =
+          entry.status === "confirmed" &&
+          draft.type === "order" &&
+          prevMatch?.unitPrice &&
+          prevMatch.unitPrice > 0
+            ? prevMatch.unitPrice
+            : undefined;
+        return {
+          product: cleanProduct,
+          quantity: Number.isFinite(it.quantity) && it.quantity >= 0 ? it.quantity : 0,
+          unit: it.unit.trim(),
+          ...(keepPrice !== undefined ? { unitPrice: keepPrice } : {}),
+        };
+      });
     const normalizedAmount =
       draft.amount !== null && Number.isFinite(draft.amount) ? draft.amount : null;
     const normalizedAction: LedgerAction =
@@ -168,6 +182,10 @@ function EntryCard({
       cleanedItems.some((it) => !Number.isFinite(it.quantity) || it.quantity <= 0) ||
       (cleanedItems.length === 0 && normalizedAmount === null) ||
       (cleaned.type === "ledger" && !cleaned.party);
+    const finalItems: EntryItem[] =
+      !isInvalid && entry.status === "confirmed" && cleaned.type === "order"
+        ? cleanedItems
+        : cleanedItems.map(({ unitPrice: _u, ...rest }) => rest);
     const confidence =
       missing.length === 0 ? Math.max(entry.confidence, 0.85) : Math.min(entry.confidence, 0.5);
     const clarification =
@@ -181,6 +199,7 @@ function EntryCard({
 
     onUpdate(entry.id, {
       ...cleaned,
+      items: finalItems,
       missing,
       confidence,
       clarification,

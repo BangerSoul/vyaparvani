@@ -75,7 +75,13 @@ async function run() {
     assert((await modal.count()) === 0, "Modal should close cleanly");
     console.log("PASS  Kaccha Bill modal & WhatsApp itemized bill link");
 
-    // 4. Edit chawal rate (58 -> 70) + Add custom SKU ("poha") inside Stock & Galla tab
+    // 4. Create a draft BEFORE rate edit to verify live draft recalculation vs frozen confirmed bills
+    await input.fill("Patel mart ko 1 kilo chawal");
+    await submitBtn.click();
+    const draftPatelCard = page.locator("article", { hasText: "Patel Mart" }).first();
+    await draftPatelCard.getByText("₹58", { exact: false }).first().waitFor({ state: "visible" });
+
+    // Edit chawal rate (58 -> 70) + Add custom SKU ("poha") inside Stock & Galla tab
     await page.getByRole("tab", { name: /Stock & Galla/i }).click();
     const chawalRate = page.getByLabel("Rate chawal");
     await chawalRate.fill("70");
@@ -91,18 +97,21 @@ async function run() {
     await page.getByText("Aaj ka Galla Close", { exact: false }).waitFor({ state: "visible" });
     await page.getByRole("button", { name: "Download Day Close CSV" }).waitFor({ state: "visible" });
 
-    // Verify dynamic ₹350 recalculation on Gupta card back in Aaj ka Hisaab
+    // Draft updates live (₹58 -> ₹70) while ALREADY-CONFIRMED Gupta order keeps its frozen ₹290 bill!
     await page.getByRole("tab", { name: /Aaj ka Hisaab/i }).click();
-    await guptaCard.getByText("₹350", { exact: false }).first().waitFor({ state: "visible" });
-    console.log("PASS  Editable SKU rate card (₹350 live update) + Custom SKU add + Day Close");
+    await draftPatelCard.getByText("₹70", { exact: false }).first().waitFor({ state: "visible" });
+    await guptaCard.getByText("₹290", { exact: false }).first().waitFor({ state: "visible" });
+    assert((await guptaCard.getByText("₹350", { exact: false }).count()) === 0, "Confirmed order must freeze its unit price snapshot");
+    await draftPatelCard.getByRole("button", { name: "Delete" }).click();
+    console.log("PASS  Editable SKU rate card updates drafts (₹70) while confirmed bills stay frozen (₹290)");
 
-    // 5. Aaj ka Hisaab summary strip checks
+    // 5. Aaj ka Hisaab summary strip checks (matches frozen billed total + Khata)
     const hisaab = page.getByLabel("Aaj ka Hisaab");
     await hisaab.waitFor({ state: "visible" });
     const hisaabText = await hisaab.innerText();
-    assert(hisaabText.includes("₹630"), `Expected Aaj Sales ₹630 (350+280), got: ${hisaabText}`);
+    assert(hisaabText.includes("₹570"), `Expected Aaj Sales ₹570 (290+280), got: ${hisaabText}`);
     assert(hisaabText.includes("₹570"), `Expected Kul Baki ₹570 (290+280), got: ${hisaabText}`);
-    console.log("PASS  Aaj ka Hisaab strip reflects ₹630 billed and ₹570 Kul Baki");
+    console.log("PASS  Aaj ka Hisaab strip reflects ₹570 billed and ₹570 Kul Baki without drift");
 
     // 6. Verify Khata balances match
     await page.getByRole("tab", { name: /Customers \(Khata\)/i }).click();
@@ -139,6 +148,16 @@ async function run() {
     await page.getByText("17 kg", { exact: false }).first().waitFor({ state: "visible" });
     await page.getByText("13 kg", { exact: false }).first().waitFor({ state: "visible" });
     console.log("PASS  P0-6 Continuation merges into 1 card, 2 items, Bill ₹302, confirms & deducts stock once");
+
+    // 8. Deleting confirmed order restores deducted stock (17 -> 20 kg chawal, 13 -> 15 kg chini)
+    await page.getByRole("tab", { name: /Aaj ka Hisaab/i }).click();
+    const topConfirmed = page.locator("article").first();
+    await topConfirmed.getByRole("button", { name: "More actions" }).click();
+    await topConfirmed.getByRole("button", { name: "Delete" }).click();
+    await page.getByRole("tab", { name: /Stock & Galla/i }).click();
+    await page.getByText("20 kg", { exact: false }).first().waitFor({ state: "visible" });
+    await page.getByText("15 kg", { exact: false }).first().waitFor({ state: "visible" });
+    console.log("PASS  Deleting confirmed order restores deducted stock cleanly");
 
     console.log("\nAll M7 SKU Rate Card, Auto-Billing & Kaccha Bill checks passed!");
   } finally {

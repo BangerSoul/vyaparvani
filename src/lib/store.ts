@@ -1,5 +1,5 @@
 import type { ParsedEntry, EntryItem, LedgerAction } from "./schema";
-import type { StockItem } from "./inventory";
+import type { StockDeduction, StockItem } from "./inventory";
 
 export type Entry = {
   id: string;
@@ -17,6 +17,7 @@ export type Entry = {
   source: string; // original utterance
   mode: "demo" | "model";
   stockDeducted?: boolean;
+  stockDeductions?: StockDeduction[];
   edited?: boolean;
   billToKhata?: boolean;
   parseMs?: number;
@@ -85,7 +86,7 @@ export function buildSeededDemoData(): {
         status: "confirmed",
         type: "order",
         ledgerAction: "credit_given",
-        items: [{ product: "chawal (rice)", quantity: 5, unit: "kg" }],
+        items: [{ product: "chawal (rice)", quantity: 5, unit: "kg", unitPrice: 58 }],
         party: "Gupta Store",
         dueDate: "",
         amount: 290,
@@ -95,6 +96,7 @@ export function buildSeededDemoData(): {
         source: "5 kg chawal Gupta store ko udhaar pe bhej do",
         mode: "demo",
         stockDeducted: true,
+        stockDeductions: [{ sku: "chawal", quantity: 5 }],
         billToKhata: true,
       },
       {
@@ -103,7 +105,7 @@ export function buildSeededDemoData(): {
         status: "confirmed",
         type: "order",
         ledgerAction: null,
-        items: [{ product: "tel (oil)", quantity: 2, unit: "litre" }],
+        items: [{ product: "tel (oil)", quantity: 2, unit: "litre", unitPrice: 165 }],
         party: "Bhalla Mart",
         dueDate: "",
         amount: null,
@@ -113,6 +115,7 @@ export function buildSeededDemoData(): {
         source: "2 litre tel Bhalla mart ko bhej do",
         mode: "demo",
         stockDeducted: true,
+        stockDeductions: [{ sku: "tel", quantity: 2 }],
       },
     ],
   };
@@ -207,9 +210,25 @@ function normalizeEntry(raw: unknown): Entry | null {
               ? it.quantity
               : 0,
           unit: typeof it.unit === "string" ? it.unit : "",
+          ...(typeof it.unitPrice === "number" && Number.isFinite(it.unitPrice) && it.unitPrice >= 0
+            ? { unitPrice: it.unitPrice }
+            : {}),
         }))
         .filter((it) => it.product.trim().length > 0)
     : [];
+
+  const stockDeductions: StockDeduction[] | undefined = Array.isArray(e.stockDeductions)
+    ? e.stockDeductions
+        .filter((d): d is Record<string, unknown> => Boolean(d && typeof d === "object"))
+        .map((d) => ({
+          sku: typeof d.sku === "string" ? d.sku.trim() : "",
+          quantity:
+            typeof d.quantity === "number" && Number.isFinite(d.quantity) && d.quantity >= 0
+              ? d.quantity
+              : 0,
+        }))
+        .filter((d) => d.sku.length > 0 && d.quantity > 0)
+    : undefined;
 
   return {
     id: typeof e.id === "string" && e.id.trim() ? e.id : newId(),
@@ -235,6 +254,7 @@ function normalizeEntry(raw: unknown): Entry | null {
     source: typeof e.source === "string" ? e.source : "",
     mode: e.mode === "model" ? "model" : "demo",
     ...(typeof e.stockDeducted === "boolean" ? { stockDeducted: e.stockDeducted } : {}),
+    ...(stockDeductions && stockDeductions.length > 0 ? { stockDeductions } : {}),
     ...(typeof e.edited === "boolean" ? { edited: e.edited } : {}),
     ...(typeof e.billToKhata === "boolean" ? { billToKhata: e.billToKhata } : {}),
     ...(typeof e.parseMs === "number" && Number.isFinite(e.parseMs) ? { parseMs: e.parseMs } : {}),

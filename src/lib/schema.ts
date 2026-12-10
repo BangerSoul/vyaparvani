@@ -46,7 +46,7 @@ export const parsedEntrySchema = z.object({
 });
 
 export type ParsedEntry = z.infer<typeof parsedEntrySchema>;
-export type EntryItem = z.infer<typeof entryItemSchema>;
+export type EntryItem = z.infer<typeof entryItemSchema> & { unitPrice?: number };
 
 // One utterance usually yields one entry, but can carry two instructions
 // ("...ke liye 5 peti oil add karo, aur Suresh ka 500 udhaar likho").
@@ -61,7 +61,7 @@ export const parsedResponseSchema = z.object({
 const MAX_STORED_ITEMS = 50;
 const MAX_STORED_MISSING = 10;
 
-type StoredItem = { product: string; quantity: number; unit: string };
+type StoredItem = { product: string; quantity: number; unit: string; unitPrice?: number };
 
 function coerceStoredItem(raw: unknown): StoredItem | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
@@ -72,7 +72,37 @@ function coerceStoredItem(raw: unknown): StoredItem | null {
     typeof item.quantity === "number" && Number.isFinite(item.quantity) && item.quantity >= 0
       ? item.quantity
       : 0;
-  return { product, quantity, unit: typeof item.unit === "string" ? item.unit.slice(0, 24) : "" };
+  const unitPrice =
+    typeof item.unitPrice === "number" && Number.isFinite(item.unitPrice) && item.unitPrice >= 0
+      ? item.unitPrice
+      : undefined;
+  return {
+    product,
+    quantity,
+    unit: typeof item.unit === "string" ? item.unit.slice(0, 24) : "",
+    ...(unitPrice !== undefined ? { unitPrice } : {}),
+  };
+}
+
+const storedItemSchema = entryItemSchema.extend({
+  unitPrice: z.number().nonnegative().optional(),
+});
+
+const storedDeductionSchema = z.object({
+  sku: z.string().min(1).max(60),
+  quantity: z.number().nonnegative(),
+});
+
+function coerceStoredDeduction(raw: unknown): { sku: string; quantity: number } | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const d = raw as Record<string, unknown>;
+  const sku = typeof d.sku === "string" ? d.sku.trim().slice(0, 60) : "";
+  if (!sku) return null;
+  const quantity =
+    typeof d.quantity === "number" && Number.isFinite(d.quantity) && d.quantity >= 0
+      ? d.quantity
+      : 0;
+  return { sku, quantity };
 }
 
 const finiteOrUndefined = (v: unknown): number | undefined =>
@@ -93,7 +123,7 @@ export const storedItemsSchema = z.preprocess(
       .slice(0, MAX_STORED_ITEMS)
       .map(coerceStoredItem)
       .filter((it): it is StoredItem => it !== null),
-  z.array(entryItemSchema),
+  z.array(storedItemSchema),
 );
 
 export const storedEntrySchema = z.object({
@@ -139,6 +169,16 @@ export const storedEntrySchema = z.object({
     z.enum(["demo", "model"]).default("demo"),
   ),
   stockDeducted: optionalBoolean(),
+  stockDeductions: z.preprocess(
+    (v) =>
+      Array.isArray(v)
+        ? v
+            .slice(0, MAX_STORED_ITEMS)
+            .map(coerceStoredDeduction)
+            .filter((d): d is { sku: string; quantity: number } => d !== null)
+        : undefined,
+    z.array(storedDeductionSchema).optional(),
+  ),
   edited: optionalBoolean(),
   billToKhata: optionalBoolean(),
   parseMs: z.preprocess(finiteOrUndefined, z.number().optional()),

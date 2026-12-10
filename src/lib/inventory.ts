@@ -154,12 +154,18 @@ export function getLowStockItems(stock: StockItem[]): StockItem[] {
   return stock.filter((s) => s.quantity <= s.lowThreshold);
 }
 
+export type StockDeduction = {
+  sku: string;
+  quantity: number;
+};
+
 export function applyOrderStockDeduction(
   stock: StockItem[],
   items: EntryItem[],
 ): {
   nextStock: StockItem[];
   deducted: Array<{ sku: string; label: string; quantity: number; remaining: number; unit: string }>;
+  actualDeductions: StockDeduction[];
   lowStock: StockItem[];
 } {
   const nextStock = stock.map((s) => ({ ...s }));
@@ -170,6 +176,7 @@ export function applyOrderStockDeduction(
     remaining: number;
     unit: string;
   }> = [];
+  const actualBySku = new Map<string, number>();
 
   for (const it of items) {
     if (!Number.isFinite(it.quantity) || it.quantity <= 0) continue;
@@ -177,7 +184,13 @@ export function applyOrderStockDeduction(
     if (!skuKey) continue;
     const match = nextStock.find((s) => s.sku === skuKey);
     if (!match) continue;
-    match.quantity = Math.max(0, Number((match.quantity - it.quantity).toFixed(3)));
+    const prevQty = match.quantity;
+    const nextQty = Math.max(0, Number((prevQty - it.quantity).toFixed(3)));
+    const actual = Math.max(0, Number((prevQty - nextQty).toFixed(3)));
+    match.quantity = nextQty;
+    if (actual > 0) {
+      actualBySku.set(match.sku, Number(((actualBySku.get(match.sku) ?? 0) + actual).toFixed(3)));
+    }
     deducted.push({
       sku: match.sku,
       label: match.label,
@@ -187,11 +200,67 @@ export function applyOrderStockDeduction(
     });
   }
 
+  const actualDeductions = Array.from(actualBySku.entries()).map(([sku, quantity]) => ({
+    sku,
+    quantity,
+  }));
+
   return {
     nextStock,
     deducted,
+    actualDeductions,
     lowStock: getLowStockItems(nextStock),
   };
+}
+
+export function applyOrderStockRollback(
+  stock: StockItem[],
+  items: EntryItem[],
+  recordedDeductions?: StockDeduction[],
+): {
+  nextStock: StockItem[];
+  restored: StockDeduction[];
+} {
+  const nextStock = stock.map((s) => ({ ...s }));
+  const restoredBySku = new Map<string, number>();
+
+  if (recordedDeductions && recordedDeductions.length > 0) {
+    for (const d of recordedDeductions) {
+      if (!Number.isFinite(d.quantity) || d.quantity <= 0) continue;
+      const match = nextStock.find((s) => s.sku === d.sku);
+      if (!match) continue;
+      match.quantity = Number((match.quantity + d.quantity).toFixed(3));
+      restoredBySku.set(match.sku, Number(((restoredBySku.get(match.sku) ?? 0) + d.quantity).toFixed(3)));
+    }
+  } else {
+    for (const it of items) {
+      if (!Number.isFinite(it.quantity) || it.quantity <= 0) continue;
+      const skuKey = normalizeSkuKey(it.product);
+      if (!skuKey) continue;
+      const match = nextStock.find((s) => s.sku === skuKey);
+      if (!match) continue;
+      match.quantity = Number((match.quantity + it.quantity).toFixed(3));
+      restoredBySku.set(match.sku, Number(((restoredBySku.get(match.sku) ?? 0) + it.quantity).toFixed(3)));
+    }
+  }
+
+  return {
+    nextStock,
+    restored: Array.from(restoredBySku.entries()).map(([sku, quantity]) => ({ sku, quantity })),
+  };
+}
+
+export function snapshotOrderItems(items: EntryItem[], stock: StockItem[]): EntryItem[] {
+  return items.map((it) => {
+    const existing =
+      typeof it.unitPrice === "number" && Number.isFinite(it.unitPrice) && it.unitPrice > 0
+        ? it.unitPrice
+        : undefined;
+    const resolved = existing ?? resolveUnitPrice(it.product, stock);
+    return resolved > 0
+      ? { product: it.product, quantity: it.quantity, unit: it.unit, unitPrice: resolved }
+      : { product: it.product, quantity: it.quantity, unit: it.unit };
+  });
 }
 
 export function parseRestockIntent(utterance: string): boolean {
@@ -328,7 +397,11 @@ export function computeOrderBill(items: EntryItem[], stock: StockItem[]): OrderB
   let pricedCount = 0;
   let unpricedCount = 0;
   const lines: BillLine[] = items.map((it) => {
-    const unitPrice = resolveUnitPrice(it.product, stock);
+    const snapPrice =
+      typeof it.unitPrice === "number" && Number.isFinite(it.unitPrice) && it.unitPrice > 0
+        ? it.unitPrice
+        : undefined;
+    const unitPrice = snapPrice ?? resolveUnitPrice(it.product, stock);
     const qty = Number.isFinite(it.quantity) && it.quantity > 0 ? it.quantity : 0;
     const lineTotal = unitPrice > 0 && qty > 0 ? Math.round(qty * unitPrice) : 0;
     if (lineTotal > 0) {
