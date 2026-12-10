@@ -128,6 +128,8 @@ async function run() {
       (n) => document.querySelectorAll("article").length === n + 1,
       beforeCount,
     );
+    await page.getByLabel(/Last parse latency \d+ms/).waitFor({ state: "visible" });
+    await page.locator("article").first().getByText(/⚡ \d+ms/).waitFor({ state: "visible" });
 
     await input.fill("aur 2 kilo chini add kar do");
     await submitBtn.click();
@@ -141,9 +143,30 @@ async function run() {
     await mergedCard.getByText("2 kilo chini (sugar)", { exact: false }).waitFor({ state: "visible" });
     // Note chawal rate was edited to ₹70 in step 4: 3*70 + 2*46 = 210 + 92 = ₹302
     await mergedCard.getByText("₹302", { exact: false }).first().waitFor({ state: "visible" });
+    await mergedCard.getByText(/⚡ \d+ms/).waitFor({ state: "visible" });
     await mergedCard.getByText("↳ “aur 2 kilo chini add kar do”", { exact: false }).waitFor({ state: "visible" });
     await mergedCard.getByRole("button", { name: "Confirm & save" }).click();
     await mergedCard.getByText("✓ Saved", { exact: false }).waitFor({ state: "visible" });
+
+    // 7b. Udhaar / Wasooli subfilter shows credit orders and hides pure cash orders
+    const countAll = await page.locator("article").count();
+    await page.getByRole("button", { name: "Udhaar / Wasooli", exact: true }).click();
+    await page.locator("article", { hasText: "Sharma Kirana" }).waitFor({ state: "visible" });
+    const countLedger = await page.locator("article").count();
+    assert(
+      countLedger === countAll - 1 && countLedger >= 2,
+      `Expected Udhaar / Wasooli filter to keep credit orders and hide cash order (${countLedger} vs ${countAll})`,
+    );
+    assert(
+      (await page.locator("article", { hasText: "2 kilo chini" }).count()) === 0,
+      "Cash-only order should be hidden under Udhaar / Wasooli subfilter",
+    );
+    await page.getByRole("button", { name: "Orders", exact: true }).click();
+    await page.locator("article", { hasText: "2 kilo chini" }).waitFor({ state: "visible" });
+    await page.getByRole("button", { name: "Sab", exact: true }).click();
+    assert((await page.locator("article").count()) === countAll, "Sab filter must restore all entries");
+    console.log("PASS  Udhaar / Wasooli subfilter includes credit orders & latency pill visible without Setup");
+
     await page.getByRole("tab", { name: /Stock & Galla/i }).click();
     await page.getByText("17 kg", { exact: false }).first().waitFor({ state: "visible" });
     await page.getByText("13 kg", { exact: false }).first().waitFor({ state: "visible" });

@@ -595,7 +595,10 @@ export default function Home() {
     () =>
       entries
         .filter((e) => {
-          if (filter === "all" && subFilter !== "all" && e.type !== subFilter) return false;
+          if (filter === "all" && subFilter !== "all") {
+            if (subFilter === "order" && e.type !== "order") return false;
+            if (subFilter === "ledger" && e.type !== "ledger" && !e.ledgerAction) return false;
+          }
           if (selectedPartyKey && (e.party || "").trim().toLowerCase() !== selectedPartyKey) {
             return false;
           }
@@ -1294,6 +1297,17 @@ export default function Home() {
                   ? providerDisplayName(activeProvider)
                   : "Demo ₹0 mode"}
               </span>
+              {lastParseMs !== null && (
+                <>
+                  <span>·</span>
+                  <span
+                    aria-label={`Last parse latency ${lastParseMs}ms`}
+                    className="rounded-full bg-[#EFEAE0] px-2 py-0.5 font-mono text-[11px] font-semibold text-inkSoft"
+                  >
+                    ⚡ {lastParseMs}ms{lastDegraded ? " · fallback" : ""}
+                  </span>
+                </>
+              )}
             </div>
           </div>
         </div>
@@ -1386,14 +1400,6 @@ export default function Home() {
                   {noEditMetrics.pct !== null
                     ? `${noEditMetrics.pct}% (${noEditMetrics.unedited}/${noEditMetrics.total})`
                     : "—"}
-                </span>
-              )}
-              {lastParseMs !== null && (
-                <span
-                  aria-label={`Last parse latency ${lastParseMs}ms`}
-                  className="rounded-full bg-[#EFEAE0] px-2.5 py-1 font-mono text-xs font-semibold text-inkSoft"
-                >
-                  ⚡ {lastParseMs}ms{lastDegraded ? " · fallback" : ""}
                 </span>
               )}
             </div>

@@ -243,6 +243,14 @@ function EntryCard({
             <span>{timeLabel}</span>
             <span>·</span>
             <span>{isConfirmed ? "Passbook updated" : "Draft check kijiye"}</span>
+            {typeof entry.parseMs === "number" && (
+              <>
+                <span>·</span>
+                <span className="rounded-full bg-[#EFEAE0] px-1.5 py-0.5 font-mono text-[11px] font-semibold text-inkSoft">
+                  ⚡ {entry.parseMs}ms{entry.degraded ? " · fallback" : ""}
+                </span>
+              </>
+            )}
             {isHighlighted && (
               <span className="rounded-full bg-[#E5F0E4] px-2 py-0.5 text-[11px] font-bold text-[#2E6B2E]">
                 Updated
