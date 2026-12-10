@@ -239,4 +239,45 @@ await test("clarify merge: 500 udhaar likh do -> Ramesh", async () => {
   assert.ok(e2.confidence >= 0.6);
 });
 
+await test("per-unit price phrases & Hindi dukaan/kirana-shop party parsing", async () => {
+  const r1 = await postParse({
+    utterance: "25 किलो राजमा चावल श्रीकांत भाई के दुकान भेज दो किलो ₹25 में",
+  });
+  assert.equal(r1.status, 200);
+  const e1 = r1.data.entries[0];
+  assert.equal(e1.type, "order");
+  assert.equal(e1.ledgerAction, null);
+  assert.equal(e1.amount, null);
+  assert.equal(e1.party, "Shrikant Bhai Dukaan");
+  assert.deepEqual(e1.items, [{ product: "rajma chawal", quantity: 25, unit: "kg" }]);
+  assert.ok(e1.confidence >= 0.6);
+
+  const r2 = await postParse({
+    utterance: "25 किलो राजमा चावल श्रीकांत भाई की किराना शॉप को किलो ₹25 में भेजो",
+  });
+  assert.equal(r2.status, 200);
+  const e2 = r2.data.entries[0];
+  assert.equal(e2.party, "Shrikant Bhai Kirana Shop");
+  assert.equal(e2.amount, null);
+  assert.equal(e2.ledgerAction, null);
+
+  const r3 = await postParse({ utterance: "5 kg chawal ₹25/kg Gupta store ko bhej do" });
+  assert.equal(r3.status, 200);
+  assert.equal(r3.data.entries[0].amount, null);
+  assert.equal(r3.data.entries[0].ledgerAction, null);
+  assert.equal(r3.data.entries[0].party, "Gupta Store");
+});
+
+await test("noisy ASR numbers/fragments drop bogus products and require clarification", async () => {
+  const { status, data } = await postParse({
+    utterance: "26 kg 4 kg, Shrikan bhai ke dhukhan bhe kilo 50 kg bhe bhezda.",
+  });
+  assert.equal(status, 200);
+  const e = data.entries[0];
+  assert.deepEqual(e.items, []);
+  assert.ok(e.missing.includes("product"));
+  assert.ok(e.confidence < 0.6);
+  assert.ok(e.clarification.length > 0);
+});
+
 console.log(`\nAll ${passed} P0 verification checks passed!`);

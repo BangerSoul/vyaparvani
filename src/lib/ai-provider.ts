@@ -1,6 +1,10 @@
 import { createOpenAI } from "@ai-sdk/openai";
 import { generateObject } from "ai";
-import { parsedResponseSchema, type ParsedEntry } from "@/lib/schema";
+import {
+  coerceParsedResponse,
+  parsedResponseSchema,
+  type ParsedEntry,
+} from "@/lib/schema";
 
 export type AiProvider = "groq" | "gemini" | "openai";
 
@@ -52,6 +56,7 @@ export function providerDisplayName(provider: AiProvider | "demo"): string {
 
 const GROQ_FALLBACK_MODELS = [
   "openai/gpt-oss-20b",
+  "qwen/qwen3.8-27b",
   "openai/gpt-oss-120b",
   "llama-3.3-70b-versatile",
 ] as const;
@@ -179,7 +184,7 @@ export async function parseWithProvider(opts: {
       abortSignal,
     });
     return {
-      entries: res.object.entries,
+      entries: coerceParsedResponse({ entries: res.object.entries }).entries,
       usage: res.usage,
     };
   }
@@ -203,6 +208,7 @@ export async function parseWithProvider(opts: {
           model: modelId,
           temperature: 0.1,
           response_format: { type: "json_object" },
+          ...(modelId.startsWith("openai/gpt-oss-") ? { reasoning_effort: "low" } : {}),
           messages: [
             { role: "system", content: `${system}\n\n${JSON_RESPONSE_CONTRACT}` },
             { role: "user", content: prompt },
@@ -218,7 +224,7 @@ export async function parseWithProvider(opts: {
           `Groq API error (${upstream.status})`,
           rawText,
         );
-        if (upstream.status === 404 && idx < candidateModels.length - 1) {
+        if ((upstream.status === 404 || upstream.status === 429) && idx < candidateModels.length - 1) {
           lastErr = err;
           continue;
         }
@@ -230,7 +236,7 @@ export async function parseWithProvider(opts: {
         usage?: { prompt_tokens?: number; completion_tokens?: number };
       };
       const content = body?.choices?.[0]?.message?.content ?? "";
-      const parsed = parsedResponseSchema.parse(extractJsonObject(content));
+      const parsed = coerceParsedResponse(extractJsonObject(content));
       return {
         entries: parsed.entries,
         usage: {
@@ -291,7 +297,7 @@ export async function parseWithProvider(opts: {
     body?.candidates?.[0]?.content?.parts
       ?.map((p) => p.text ?? "")
       .join("") ?? "";
-  const parsed = parsedResponseSchema.parse(extractJsonObject(content));
+  const parsed = coerceParsedResponse(extractJsonObject(content));
   return {
     entries: parsed.entries,
     usage: {
@@ -306,9 +312,10 @@ export async function transcribeWithProvider(opts: {
   audio: Blob;
   filename: string;
   prompt: string;
+  language?: string;
   abortSignal: AbortSignal;
 }): Promise<{ text: string }> {
-  const { resolved, audio, filename, prompt, abortSignal } = opts;
+  const { resolved, audio, filename, prompt, language, abortSignal } = opts;
 
   if (resolved.provider === "gemini") {
     const buf = Buffer.from(await audio.arrayBuffer());
@@ -376,6 +383,9 @@ export async function transcribeWithProvider(opts: {
   outbound.append("file", audio, filename);
   outbound.append("model", resolved.transcribeModel);
   outbound.append("prompt", prompt);
+  if (language) {
+    outbound.append("language", language);
+  }
 
   const upstream = await fetch(endpoint, {
     method: "POST",

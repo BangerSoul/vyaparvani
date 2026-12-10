@@ -140,6 +140,7 @@ export class WebSpeechAdapter implements SpeechInputAdapter {
 
 export type WhisperAdapterOptions = {
   getApiKey?: () => string;
+  getLanguage?: () => string;
   endpoint?: string;
   mimeType?: string;
 };
@@ -164,6 +165,7 @@ function pickRecorderMimeType(preferred?: string): string | undefined {
 
 export class WhisperApiAdapter implements SpeechInputAdapter {
   private getApiKey?: () => string;
+  private getLanguage?: () => string;
   private endpoint: string;
   private preferredMimeType?: string;
   private recorder: MediaRecorder | null = null;
@@ -174,6 +176,7 @@ export class WhisperApiAdapter implements SpeechInputAdapter {
 
   constructor(options: WhisperAdapterOptions = {}) {
     this.getApiKey = options.getApiKey;
+    this.getLanguage = options.getLanguage;
     this.endpoint = options.endpoint ?? "/api/transcribe";
     this.preferredMimeType = options.mimeType;
   }
@@ -312,6 +315,10 @@ export class WhisperApiAdapter implements SpeechInputAdapter {
         try {
           const form = new FormData();
           form.append("audio", blob, `recording.${ext}`);
+          const lang = this.getLanguage?.().trim() || "";
+          if (lang) {
+            form.append("language", lang);
+          }
           const apiKey = this.getApiKey?.().trim() || "";
           const headers: Record<string, string> = {};
           if (apiKey) {

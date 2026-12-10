@@ -424,4 +424,59 @@ await test("P0-3: Mute toggle persists vv.muted, confirm speaks summary once, Su
   }
 });
 
+await test("Live-audit fixes: mobile lang popover fit, cash-order labels & WhatsApp bill, low-conf confirm gate", async () => {
+  const browser = await launchBrowser();
+  try {
+    // 1. Mobile 390x844 & 375x812: language popover stays completely inside viewport
+    for (const vw of [390, 375]) {
+      const mCtx = await browser.newContext({ viewport: { width: vw, height: 844 } });
+      const mPage = await mCtx.newPage();
+      await mPage.goto(base, { waitUntil: "networkidle" });
+      await mPage.getByRole("button", { name: "Select counter language" }).click();
+      const menu = mPage.getByRole("radiogroup", { name: "Counter language" });
+      await menu.waitFor({ state: "visible" });
+      const box = await menu.boundingBox();
+      assert.ok(box && box.x >= 0 && box.x + box.width <= vw, `Lang menu clipped at ${vw}px: ${JSON.stringify(box)}`);
+      await mCtx.close();
+    }
+
+    // 2. Desktop: cash-order label (never "Ledger udhaar"), low-conf confirm disabled, WhatsApp cash total
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const page = await context.newPage();
+    await page.goto(base, { waitUntil: "networkidle" });
+
+    // Price-denominated non-credit order must NOT show "Ledger udhaar"
+    await page.locator("#typed").fill("50 rupaye ka tel Gupta store ko bhej do");
+    await page.getByRole("button", { name: "Bhejiye" }).click();
+    const cashPriceCard = page.locator("article", { hasText: "Gupta Store" }).first();
+    await cashPriceCard.waitFor({ state: "visible" });
+    await cashPriceCard.getByText("Cash order amount: ₹50", { exact: false }).waitFor({ state: "visible" });
+    assert.equal(await cashPriceCard.getByText("Ledger udhaar", { exact: false }).count(), 0);
+    await cashPriceCard.getByRole("button", { name: "Delete" }).click();
+
+    // Noisy/low-confidence draft requires clarification (Confirm & save disabled until clarified)
+    await page.locator("#typed").fill("26 kg 4 kg bhe bhezda");
+    await page.getByRole("button", { name: "Bhejiye" }).click();
+    const noisyCard = page.locator("article").first();
+    await noisyCard.waitFor({ state: "visible" });
+    assert.equal(
+      await noisyCard.getByRole("button", { name: "Confirm & save" }).isDisabled(),
+      true,
+      "Low-confidence noisy draft must disable Confirm & save",
+    );
+    await noisyCard.getByRole("button", { name: "Delete" }).click();
+
+    // Confirmed cash order quick WhatsApp link includes computed Total Bill: ₹290
+    await page.locator("#typed").fill("5 kg chawal Gupta Store ko bhej do");
+    await page.getByRole("button", { name: "Bhejiye" }).click();
+    const orderCard = page.locator("article", { hasText: "Gupta Store" }).first();
+    await orderCard.getByRole("button", { name: "Confirm & save" }).click();
+    const waHref = await orderCard.getByRole("link", { name: "WhatsApp pe bhejein" }).getAttribute("href");
+    const decoded = decodeURIComponent(waHref || "");
+    assert.ok(decoded.includes("Gupta Store") && decoded.includes("Total Bill: ₹290"), `Expected Total Bill ₹290 in ${decoded}`);
+  } finally {
+    await browser.close();
+  }
+});
+
 console.log(`\nAll ${passed} REC-13 (test-p3) verification checks passed!`);

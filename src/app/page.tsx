@@ -158,6 +158,8 @@ export default function Home() {
   const [autoStartMicKey, setAutoStartMicKey] = useState(0);
   const [wisprPending, setWisprPending] = useState(false);
   const [selectedLangId, setSelectedLangId] = useState<LanguageId>("hinglish");
+  const selectedLangIdRef = useRef(selectedLangId);
+  selectedLangIdRef.current = selectedLangId;
   const [langMicHint, setLangMicHint] = useState("");
   const [muted, setMuted] = useState(false);
   const [lastParseMs, setLastParseMs] = useState<number | null>(null);
@@ -259,7 +261,10 @@ export default function Home() {
 
   const speechAdapter = useMemo<SpeechInputAdapter>(() => {
     if (mounted && keyReady && (!webSpeechSupported || useWhisperFallback)) {
-      return new WhisperApiAdapter({ getApiKey: () => apiKeyRef.current });
+      return new WhisperApiAdapter({
+        getApiKey: () => apiKeyRef.current,
+        getLanguage: () => selectedLangIdRef.current,
+      });
     }
     if (mounted && !keyReady && (demoVoiceMode || !webSpeechSupported)) {
       return new DemoVoiceAdapter(() => demoVoicePhraseRef.current);
@@ -1127,7 +1132,7 @@ export default function Home() {
       setToast("Har item ki matra 0 se zyada honi chahiye — Edit karke sahi matra daaliye.");
       return;
     }
-    if (entry.missing.length > 0) {
+    if (entry.confidence < 0.6 || entry.missing.length > 0) {
       setToast("Entry adhuri hai — pehle Edit ya Clarify kijiye.");
       return;
     }
@@ -1530,15 +1535,15 @@ export default function Home() {
 
           {/* Spacious Live Transcript Speech Bubble */}
           <div className="w-full min-w-0 flex-1 rounded-2xl border border-[#F2D8B8] bg-[#FFF9F1] p-3.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-saffronDeep">
+            <div ref={langPopoverRef} className="relative flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[10px] font-bold uppercase tracking-normal text-saffronDeep sm:text-[11px] sm:tracking-wider">
                 {listening
                   ? "Sun raha hoon · Bolke ruk jaiye"
                   : status === "parsing"
                     ? "Samajh raha hoon…"
                     : "Bolo · Ek tap mein bill aur khata"}
               </span>
-              <div ref={langPopoverRef} className="relative">
+              <div className="shrink-0">
                 <button
                   type="button"
                   aria-label="Select counter language"
@@ -1555,7 +1560,7 @@ export default function Home() {
                   <div
                     role="radiogroup"
                     aria-label="Counter language"
-                    className="absolute right-0 z-30 mt-1.5 w-48 space-y-1 rounded-xl border border-line bg-white p-1.5 shadow-lg"
+                    className="absolute right-0 top-full z-30 mt-1.5 w-48 max-w-[calc(100vw-3rem)] space-y-1 rounded-xl border border-line bg-white p-1.5 shadow-lg"
                   >
                     {SUPPORTED_LANGUAGES.map((lang) => {
                       const active = lang.id === selectedLangId;

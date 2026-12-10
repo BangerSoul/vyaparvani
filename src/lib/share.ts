@@ -1,7 +1,10 @@
 import type { Entry, PartyKhataSummary } from "./store";
 import type { OrderBill } from "./inventory";
 
-export function buildEntryWhatsAppMessage(entry: Entry): string {
+export function buildEntryWhatsAppMessage(
+  entry: Entry,
+  billTotal?: number | null,
+): string {
   const party = entry.party.trim() || "ji";
   const parts: string[] = [`Namaste ${party},`];
 
@@ -24,14 +27,28 @@ export function buildEntryWhatsAppMessage(entry: Entry): string {
     } else {
       parts.push(`Raqam: ₹${entry.amount}.`);
     }
+  } else if (
+    entry.type === "order" &&
+    typeof billTotal === "number" &&
+    Number.isFinite(billTotal) &&
+    billTotal > 0
+  ) {
+    parts.push(
+      entry.ledgerAction === "credit_given"
+        ? `Udhaar Bill: ₹${billTotal}.`
+        : `Total Bill: ₹${billTotal}.`,
+    );
   }
 
   parts.push("— VyaparVani");
   return parts.join(" ");
 }
 
-export function buildEntryWhatsAppUrl(entry: Entry): string {
-  return `https://wa.me/?text=${encodeURIComponent(buildEntryWhatsAppMessage(entry))}`;
+export function buildEntryWhatsAppUrl(
+  entry: Entry,
+  billTotal?: number | null,
+): string {
+  return `https://wa.me/?text=${encodeURIComponent(buildEntryWhatsAppMessage(entry, billTotal))}`;
 }
 
 export function buildKhataWhatsAppMessage(summary: PartyKhataSummary): string {
@@ -136,7 +153,11 @@ export function buildKacchaBillMessage(
   }
   if (entry.amount !== null && entry.amount > 0) {
     const label =
-      entry.ledgerAction === "payment_received" ? "Jama / Wasooli" : "Khata Udhaar";
+      entry.ledgerAction === "payment_received"
+        ? "Jama / Wasooli"
+        : entry.ledgerAction === "credit_given"
+          ? "Khata Udhaar"
+          : "Cash Amount";
     lines.push(`${label}: ₹${entry.amount}`);
   }
   if (entry.dueDate) {

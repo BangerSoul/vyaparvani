@@ -54,6 +54,66 @@ export const parsedResponseSchema = z.object({
   entries: z.array(parsedEntrySchema).min(1).max(3),
 });
 
+const BOGUS_MODEL_PRODUCTS = new Set([
+  "unknown", "unclear", "n/a", "na", "none", "item", "product", "bhe", "bhez", "bhezda",
+]);
+const ALLOWED_TWO_CHAR_PRODUCTS = new Set(["dal", "tel", "oil", "tea", "jam", "gur"]);
+
+function isValidModelProduct(raw: unknown): boolean {
+  if (typeof raw !== "string") return false;
+  const p = raw.trim().toLowerCase();
+  if (!p || !/[a-z\u0900-\u0cff]/i.test(p)) return false;
+  if (/^\d+(\.\d+)?$/.test(p) || BOGUS_MODEL_PRODUCTS.has(p)) return false;
+  if (p.length <= 2 && !ALLOWED_TWO_CHAR_PRODUCTS.has(p)) return false;
+  return true;
+}
+
+/**
+ * Strips empty, numeric, or placeholder item names emitted by LLMs on noisy
+ * transcripts BEFORE Zod `min(1)` runs, forcing clarification instead of a 502 error.
+ */
+export function coerceParsedResponse(raw: unknown): { entries: ParsedEntry[] } {
+  const obj = raw && typeof raw === "object" ? (raw as { entries?: unknown }) : {};
+  const rawEntries = Array.isArray(obj.entries) ? obj.entries : [];
+
+  const precleanedEntries = rawEntries.map((entry) => {
+    if (!entry || typeof entry !== "object") return entry;
+    const rec = entry as Record<string, unknown>;
+    if (rec.intent === "query" || !Array.isArray(rec.items)) return rec;
+
+    let dropped = false;
+    const cleanedItems = rec.items.filter((item) => {
+      const ok = Boolean(item && typeof item === "object" && isValidModelProduct((item as { product?: unknown }).product));
+      if (!ok) dropped = true;
+      return ok;
+    });
+
+    if (!dropped) return rec;
+
+    const missing = Array.isArray(rec.missing) ? rec.missing.map(String) : [];
+    if (!missing.includes("product")) missing.push("product");
+    if (rec.type !== "ledger" && cleanedItems.length === 0 && (rec.amount === null || rec.amount === undefined)) {
+      if (!missing.includes("items")) missing.push("items");
+    }
+    const rawConf = typeof rec.confidence === "number" && Number.isFinite(rec.confidence) ? rec.confidence : 0.45;
+    const existingClarify = typeof rec.clarification === "string" ? rec.clarification.trim() : "";
+
+    return {
+      ...rec,
+      items: cleanedItems,
+      missing,
+      confidence: Math.min(rawConf, 0.45),
+      clarification:
+        existingClarify ||
+        (cleanedItems.length === 0
+          ? "Saaman ka naam saaf samajh nahi aaya — kya bhejna hai?"
+          : "Ek item saaf samajh nahi aaya — kripya check kijiye."),
+    };
+  });
+
+  return parsedResponseSchema.parse({ entries: precleanedEntries });
+}
+
 // Shapes persisted by /api/store and rendered by /live.
 // Deliberately tolerant of legacy rows (nulls, missing optional flags) but
 // strict about container types: an entry whose `items` was a string used to
@@ -241,7 +301,8 @@ Each result is either:
 Usually an utterance is one entry; if it clearly contains two separate instructions (for example an order for one party and udhaar for another person), return both entries in spoken order. Never split a single instruction into multiple entries.
 Rules:
 - Use the glossary of local units and regional product equivalents provided (map regional product names like akki/arisi/biyyam/tandul -> "chawal (rice)", sakkare/sakkarai/panchadara/sakhar -> "chini (sugar)", etc.).
-- Never invent a quantity, product or party that is not in the utterance. If a quantity is missing for an item, include the item with quantity 0 and list "quantity" or "items" in "missing".
+- Never invent a quantity, product or party that is not in the utterance. If a quantity is missing for an item, include the item with quantity 0 and list "quantity" or "items" in "missing". Never output bare numbers, prepositions, or placeholder strings like "unknown"/"4"/"bhe" as product names; omit noisy fragments and ask clarification with confidence < 0.6.
+- Per-unit rate phrases on an order (e.g. "kilo ₹25 mein", "₹25/kg", "25 rupaye per kilo") are NOT udhaar/credit and should NOT set "amount" or "ledgerAction" unless an explicit total or udhaar is stated.
 - For ledger entries, require a party/customer name; if missing, list "party" in "missing".
 - ledgerAction: set to "credit_given" for udhaar/credit/baki given or owed (including mixed order+udhaar, e.g. "3 packet surf Gupta store ko bhej do aur unka 200 udhaar tha" -> type "order", items [3 packet surf], ledgerAction "credit_given", amount 200), "payment_received" for wasooli/jama/clear/collection/chukta received, and null for plain or price-denominated orders (e.g. "50 rupaye ka chawal Gupta store ko bhej do").
 - billToKhata: set to true when an order explicitly asks to record/add the billed amount to the party's khata (e.g. "5 kg chawal Gupta store ko udhaar pe bhej do" or "khate mein likh do"), else false.

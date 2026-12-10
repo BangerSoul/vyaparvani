@@ -1,6 +1,6 @@
 > **Judges — start here:** VyaparVani turns natural Hinglish & Indic shopkeeper voice into itemized kirana bills, Khata ledgers, stock updates, Kaccha Bills, and a QR-linked live view (`/?demo=1` loads a ready booth store).
 > **Run with zero API keys:** `docker compose up --build` (or open `https://vyaparvani-iota.vercel.app`).
-> **Measured metrics:** **96/96 exact-match** golden eval (7 languages + Q&A + continuations) · **1ms p50 server / 3ms RTT** Demo parse latency (`1400ms` voice budget fallback) · **6/6 (100%)** audio manifest eval (`--transcripts`).
+> **Measured metrics:** **96/96 exact-match** golden eval (7 languages + Q&A + continuations) · **1ms p50 server / 3ms RTT** Demo parse latency (`2400ms` voice budget fallback) · **6/6 (100%)** audio manifest eval (`--transcripts`).
 
 <div align="center">
 
@@ -45,7 +45,7 @@ India's 13 million neighborhood kirana stores still hold ~88% of grocery retail,
 
 ## Core Capabilities
 
-- **Multi-Provider AI + Zero-Key Demo Mode:** Auto-detects **Groq** (`gsk_...` → `openai/gpt-oss-20b` with fallback + `whisper-large-v3-turbo`), **Google Gemini** (`AIza...` → `gemini-2.5-flash` text & inline audio), and **OpenAI** (`sk-...` → `gpt-4o-mini` + `whisper-1`). Runs completely without keys via the deterministic pan-India rule parser (`96/96` exact match).
+- **Multi-Provider AI + Zero-Key Demo Mode:** Auto-detects **Groq** (`gsk_...` → `openai/gpt-oss-20b` (`reasoning_effort: "low"`) with `qwen/qwen3.8-27b` fallback + `whisper-large-v3-turbo`), **Google Gemini** (`AIza...` → `gemini-2.5-flash` text & inline audio), and **OpenAI** (`sk-...` → `gpt-4o-mini` + `whisper-1`). Runs completely without keys via the deterministic pan-India rule parser (`96/96` exact match).
 - **Pan-India Languages & Voice Q&A:** Supports Hinglish, Hindi Devanagari, Kannada (`ಅಕ್ಕಿ`/`akki`), Tamil (`அரிசி`/`arisi`), Telugu (`బియ్యం`/`biyyam`), and Marathi (`साखर`/`sakhar`). Asking *"Gupta store ka kitna baki hai?"*, *"Chawal kitna bacha hai?"*, or *"Aaj ki total sale aur hisaab batao"* renders an instant answer card + voice readback.
 - **SKU Rate Card, Auto-Billing & Kaccha Bill:** Default prices per SKU with inline live rate editing (`₹/unit`), custom **`+ Add SKU`** creation, auto-computed order bills, **`Add ₹... to Khata`**, printable & WhatsApp **Kaccha Bill** modal, and **Day Close Register** with CSV export.
 - **Khata & Stock Pulse:** Signed party ledger (`Credit` vs `Wasooli`), 1-tap settlement, real-time stock deductions on confirmation, low-stock pills + WhatsApp distributor reorder, and `No-edit accuracy` live KPI tracking.
@@ -142,7 +142,7 @@ node scripts/bench-latency.mjs http://127.0.0.1:3000    # N=30 parse latency ben
 
 **Measured Latency (`node scripts/bench-latency.mjs`, N=30 varied utterances):**
 - **Demo Mode (`₹0` rule parser):** Server `X-Parse-Ms` `p50=1ms`, `p95=1ms`, `p99=1ms` (Client RTT `p50=3ms`, `p95=5ms`, `p99=60ms`).
-- **Voice Budget Guard:** Model calls race a `1400ms` (`VOICE_BUDGET_MS`) budget timer and cleanly degrade to Demo fallback (`degraded: true`) instead of blocking the counter.
+- **Voice Budget Guard:** Model calls race a `2400ms` (`VOICE_BUDGET_MS`, tuned for Vercel → Groq `gpt-oss-20b` `reasoning_effort: "low"` timings) budget timer and cleanly degrade to Demo fallback (`degraded: true`) instead of blocking the counter.
 
 ### Audio Eval (`eval/audio`)
 

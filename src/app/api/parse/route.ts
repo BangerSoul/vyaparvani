@@ -22,10 +22,10 @@ import {
 
 export const runtime = "nodejs";
 
-const VOICE_BUDGET_MS = 1400;
+const VOICE_BUDGET_MS = 2400;
 const MODEL_TIMEOUT_MS = 15000;
 const TOTAL_BUDGET_MS = 25000;
-const MIN_RETRY_ATTEMPT_MS = 3000;
+const MIN_RETRY_ATTEMPT_MS = 1200;
 const MAX_429_RETRIES = 2;
 const BASE_BACKOFF_MS = 600;
 const LEGACY_KEY_HEADER = "x-openai-key";

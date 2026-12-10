@@ -85,14 +85,15 @@ await test("POST /api/parse routes invalid Groq/Gemini/OpenAI keys cleanly witho
   }
 });
 
-await test("POST /api/transcribe routes invalid Groq/Gemini/OpenAI keys cleanly without 500", async () => {
-  for (const [label, key] of [
-    ["Groq", "gsk_invalid_test_key_123"],
-    ["Gemini", "AIzaInvalidTestKey123456"],
-    ["OpenAI", "sk-invalid_test_key_123"],
+await test("POST /api/transcribe accepts language hint and routes invalid Groq/Gemini/OpenAI keys cleanly without 500", async () => {
+  for (const [label, key, lang] of [
+    ["Groq", "gsk_invalid_test_key_123", "hinglish"],
+    ["Gemini", "AIzaInvalidTestKey123456", "hindi"],
+    ["OpenAI", "sk-invalid_test_key_123", "kannada"],
   ]) {
     const form = new FormData();
     form.append("audio", new Blob(["dummy-audio-bytes"], { type: "audio/webm" }), "rec.webm");
+    form.append("language", lang);
     const res = await fetch(`${base}/api/transcribe`, {
       method: "POST",
       headers: { "x-api-key": key },

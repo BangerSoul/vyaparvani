@@ -513,7 +513,11 @@ function EntryCard({
               </div>
               {entry.amount !== null && bill && bill.total > 0 && entry.amount !== bill.total && (
                 <p className="mt-1 text-xs font-semibold text-saffronDeep">
-                  Item bill: ₹{bill.total} · Ledger udhaar: ₹{entry.amount}
+                  {entry.ledgerAction === "credit_given"
+                    ? `Item bill: ₹${bill.total} · Ledger udhaar: ₹${entry.amount}`
+                    : entry.ledgerAction === "payment_received"
+                      ? `Item bill: ₹${bill.total} · Wasooli / Jama: ₹${entry.amount}`
+                      : `Cash order amount: ₹${entry.amount} (Catalog est: ₹${bill.total})`}
                 </p>
               )}
             </div>
@@ -616,7 +620,7 @@ function EntryCard({
                 )}
               </div>
               <a
-                href={buildEntryWhatsAppUrl(entry)}
+                href={buildEntryWhatsAppUrl(entry, bill?.total ?? null)}
                 target="_blank"
                 rel="noopener noreferrer"
                 aria-label="WhatsApp pe bhejein"
@@ -656,8 +660,10 @@ function EntryCard({
               <button
                 type="button"
                 aria-label="Confirm & save"
+                disabled={lowConfidence}
+                title={lowConfidence ? "Pehle Clarify ya Edit kijiye" : undefined}
                 onClick={() => onConfirm(entry.id)}
-                className="rounded-xl bg-ink px-4 py-2 text-xs font-bold text-white hover:opacity-90"
+                className="rounded-xl bg-ink px-4 py-2 text-xs font-bold text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
               >
                 ✓ Confirm &amp; Save
               </button>

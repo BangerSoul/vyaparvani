@@ -55,6 +55,7 @@ const STOP = new Set([
   "se", "liye", "mujhe", "bhaiya", "please", "kar", "karo", "hai", "hain",
   "tha", "thi", "the", "ho", "gaya", "likh", "likho", "clear", "mila", "to",
   "for", "send", "add", "lo", "pe", "par", "mein", "me", "give", "from", "of",
+  "per", "prati", "rate", "bhav", "men",
   "usme", "usmein", "isme", "ismein", "isko", "bhi", "daal", "daalo", "rakh", "plus", "also",
   // Regional verbs & postpositions (Kannada / Tamil / Telugu / Marathi)
   "ge", "ku", "la", "kalisi", "kodi", "anuppunga", "kodu", "pampandi", "ivvandi", "pathva", "dya",
@@ -68,6 +69,12 @@ const VERB_BEFORE_DO = new Set([
 
 const PARTY_SUFFIX = new Set([
   "store", "kirana", "shop", "traders", "trader", "mart", "bhandar", "agency",
+  "dukaan", "dukan", "bazar", "dairy", "bakery",
+]);
+
+const NOISY_ASR_TOKENS = new Set([
+  "bhe", "bhez", "bhezda", "uh", "um", "ah", "hmm", "haan", "arre", "abe", "oy",
+  "na", "ni", "toh", "ab", "is", "was", "ok", "unknown", "unclear", "dhukhan",
 ]);
 
 const PRODUCT_FIXES: Record<string, string> = {
@@ -154,15 +161,18 @@ const DEVANAGARI_WORDS: Record<string, string> = {
   दूध: "dudh", बिस्कुट: "biscuit", बिस्किट: "biscuit", सर्फ: "surf",
   मैगी: "maggi", अगरबत्ती: "agarbatti", डव: "dove", अमूल: "amul", ब्रिटानिया: "britannia",
   बटर: "butter", ब्रेड: "bread", टाटा: "tata", बासमती: "basmati",
+  राजमा: "rajma", बेसन: "besan", मैदा: "maida", सूजी: "suji", पोहा: "poha",
+  साबूदाना: "sabudana", सोयाबीन: "soyabean", हल्दी: "haldi", मिर्च: "mirch", जीरा: "jeera",
   गुप्ता: "gupta", शर्मा: "sharma", मेहता: "mehta", वर्मा: "verma",
   सिंह: "singh", पटेल: "patel", रमेश: "ramesh", सुरेश: "suresh",
-  श्याम: "shyam", रेड्डी: "reddy", नायर: "nair", न्यू: "new",
-  स्टोर: "store", किराना: "kirana", शॉप: "shop", ट्रेडर्स: "traders",
-  ट्रेडर: "trader", मार्ट: "mart", भैया: "bhaiya", जी: "ji",
+  श्याम: "shyam", रेड्डी: "reddy", नायर: "nair", न्यू: "new", श्रीकांत: "shrikant",
+  स्टोर: "store", किराना: "kirana", शॉप: "shop", ट्रेडर्स: "traders", दुकान: "dukaan",
+  ट्रेडर: "trader", मार्ट: "mart", भैया: "bhaiya", भाई: "bhai", जी: "ji",
   उधार: "udhaar", उधर: "udhaar", खाता: "khata", जमा: "jama",
   वसूली: "wasooli", बाकी: "baki", बाक़ी: "baki", रुपये: "rupaye",
   रुपए: "rupaye", रुपया: "rupaye", पैसे: "paisa", पैसा: "paisa",
-  लेना: "lena", देना: "dena", क्लियर: "clear",
+  लेना: "lena", देना: "dena", क्लियर: "clear", प्रति: "per", भाव: "bhav", रेट: "rate",
+  में: "mein", पर: "par", पे: "pe",
   आधा: "aadha", पाव: "paav", डेढ़: "dedh", ढाई: "dhai",
   सवा: "sava", साढ़े: "saadhe", पौने: "paune",
   एक: "ek", दो: "do", तीन: "teen", चार: "chaar", पाँच: "paanch",
@@ -308,6 +318,10 @@ function preprocessTokens(input: string): string[] {
   let s = normalizeDevanagari(input).toLowerCase();
   // Pre-split attached currency symbols/suffixes, units, and glued Hindi/regional verbs before tokenization.
   s = s.replace(/\b(bhej|likh|kar|de|rakh)(do|dena|lo|diya|dijiye)\b/g, "$1 $2");
+  s = s.replace(
+    /(?:₹\s*)?(\d+(?:\.\d+)?)\s*(?:rs\.?|rupaye|rupees|rupee|\/-)?\s*\/\s*(kgs?|kilos?|packets?|pkt|dibbi|dibba|drib|kalawa|peti|darjan|litres?|ltr|l)\b/gi,
+    (_, n, u) => ` ${n} rupaye per ${u === "l" || u === "ltr" ? "litre" : u} `,
+  );
   s = s.replace(/₹\s*(\d+(?:\.\d+)?)/g, " $1 rupaye ");
   s = s.replace(/(\d+(?:\.\d+)?)\s*\/-/g, " $1 rupaye ");
   s = s.replace(/(\d+(?:\.\d+)?)\s*(rs\.?|rupaye|rupees|rupee|inr)(?=\s|,|[.!?]|$)/g, " $1 $2 ");
@@ -384,33 +398,60 @@ function consumeQuantityAt(
 const STORE_MODIFIERS = new Set(["new", "sri", "shri", "sai", "om", "jai", "maa", "royal", "super", "fresh"]);
 
 function extractPartySpan(tokens: string[]): { party: string; span: [number, number] | null } {
-  // Pass 1: "<name...> store/kirana/shop/traders/mart"
+  // Pass 1: "<name...> store/kirana/shop/traders/mart/dukaan" (plus "<Name> bhai/bhaiya/ji ke/ki <suffix>")
   for (let i = 0; i < tokens.length; i++) {
     if (PARTY_SUFFIX.has(tokens[i])) {
+      let end = i;
+      while (end + 1 < tokens.length && PARTY_SUFFIX.has(tokens[end + 1])) {
+        end++;
+      }
       let start = i;
-      if (
+      while (
         start > 0 &&
+        end - start < 2 &&
         /^[a-z]+$/.test(tokens[start - 1]) &&
         !NON_STORE_PREFIX.has(tokens[start - 1])
       ) {
         start--;
-        // Allow leading store modifier (e.g. "New Gupta Store", "New Patel Mart")
-        if (start > 0 && STORE_MODIFIERS.has(tokens[start - 1])) {
-          start--;
+      }
+      if (start > 0 && STORE_MODIFIERS.has(tokens[start - 1])) {
+        start--;
+      }
+      if (
+        start >= 2 &&
+        ["ke", "ki", "ka"].includes(tokens[start - 1]) &&
+        ["bhai", "bhaiya", "ji"].includes(tokens[start - 2])
+      ) {
+        let personStart = start - 2;
+        while (
+          personStart > 0 &&
+          start - 2 - personStart < 2 &&
+          /^[a-z]+$/.test(tokens[personStart - 1]) &&
+          !NON_STORE_PREFIX.has(tokens[personStart - 1])
+        ) {
+          personStart--;
+        }
+        if (personStart < start - 2) {
+          const personTokens = tokens.slice(personStart, start - 1);
+          const shopTokens = tokens.slice(start, end + 1);
+          return {
+            party: titleCase([...personTokens, ...shopTokens].join(" ")),
+            span: [personStart, end],
+          };
         }
       }
-      if (start < i) {
+      if (start < i || (start === i && end > i)) {
         return {
-          party: titleCase(tokens.slice(start, i + 1).join(" ")),
-          span: [start, i],
+          party: titleCase(tokens.slice(start, end + 1).join(" ")),
+          span: [start, end],
         };
       }
     }
   }
 
-  // Pass 2: "<Name> bhaiya/ji" followed by postposition (ko/ka/ki/se)
+  // Pass 2: "<Name> bhai/bhaiya/ji" followed by postposition (ko/ka/ki/se/ke)
   for (let i = 1; i < tokens.length; i++) {
-    if ((tokens[i] === "bhaiya" || tokens[i] === "ji") &&
+    if ((tokens[i] === "bhaiya" || tokens[i] === "bhai" || tokens[i] === "ji") &&
       i + 1 < tokens.length &&
       ["ko", "ka", "ki", "se", "ke"].includes(tokens[i + 1])
     ) {
@@ -464,6 +505,25 @@ function extractPartySpan(tokens: string[]): { party: string; span: [number, num
   }
 
   return { party: "", span: null };
+}
+
+function isInvalidProductToken(tok: string): boolean {
+  if (!tok) return true;
+  if (normalizeNumberToken(tok) !== null || /^\d/.test(tok)) return true;
+  if (
+    UNITS.has(tok) ||
+    CURRENCY_WORDS.has(tok) ||
+    LEDGER_INTENT_WORDS.has(tok) ||
+    TIME_WORDS.has(tok) ||
+    STOP.has(tok) ||
+    SEPARATORS.has(tok) ||
+    NOISY_ASR_TOKENS.has(tok)
+  ) {
+    return true;
+  }
+  if (!/[a-z]/i.test(tok)) return true;
+  if (tok.length <= 2 && !KNOWN_PRODUCTS.has(tok)) return true;
+  return false;
 }
 
 function inferLedgerAction(
@@ -640,16 +700,46 @@ export function parseDemo(input: string): ParsedEntry {
         j++;
       }
 
-      // "<qty> <currency> [ka/ki/ke] <product>" -> price-denominated order item + amount
+      // "<qty> <currency> ..." -> skip per-unit rate phrases ("kilo ₹25 mein", "25 rupaye per kg")
       if (!nextIsUnit && j < tokens.length && CURRENCY_WORDS.has(tokens[j])) {
-        amountTokens.push(qty);
+        const prevUnitTok = i > 0 && UNITS.has(tokens[i - 1]);
+        const trailTok = j + 1 < tokens.length ? tokens[j + 1] : "";
         let k = j + 1;
-        while (k < tokens.length && ["ka", "ki", "ke"].includes(tokens[k])) k++;
-        if (k < tokens.length && KNOWN_PRODUCTS.has(tokens[k])) {
-          const prod = PRODUCT_FIXES[tokens[k]] ?? tokens[k];
+        while (
+          k < tokens.length &&
+          ["ka", "ki", "ke", "per", "prati", "ek", "har", "mein", "me", "men", "pe", "par"].includes(tokens[k])
+        ) {
+          k++;
+        }
+        const followedByRateUnit =
+          k < tokens.length && (UNITS.has(tokens[k]) || tokens[k] === "rate" || tokens[k] === "bhav");
+        const precededByUnitRate =
+          prevUnitTok &&
+          items.length > 0 &&
+          !LEDGER_INTENT_WORDS.has(trailTok) &&
+          (trailTok === "" ||
+            ["mein", "me", "men", "pe", "par", "ka", "ki", "ke", "rate", "bhav", "per"].includes(trailTok) ||
+            isPartyLeading(j + 1) ||
+            ACTION_VERBS.has(trailTok));
+
+        if (followedByRateUnit || precededByUnitRate) {
+          pendingUnit = "";
+          if (followedByRateUnit) {
+            i = k + 1;
+          } else {
+            i = ["mein", "me", "men", "pe", "par"].includes(trailTok) ? j + 2 : j + 1;
+          }
+          continue;
+        }
+
+        amountTokens.push(qty);
+        let prodIdx = j + 1;
+        while (prodIdx < tokens.length && ["ka", "ki", "ke"].includes(tokens[prodIdx])) prodIdx++;
+        if (prodIdx < tokens.length && KNOWN_PRODUCTS.has(tokens[prodIdx])) {
+          const prod = PRODUCT_FIXES[tokens[prodIdx]] ?? tokens[prodIdx];
           items.push({ product: prod, quantity: 1, unit: "" });
           lastProduct = null;
-          i = k + 1;
+          i = prodIdx + 1;
           continue;
         }
         i = j + 1;
@@ -703,6 +793,12 @@ export function parseDemo(input: string): ParsedEntry {
 
       if (j < tokens.length && !SEPARATORS.has(tokens[j])) {
         const raw = tokens[j];
+        if (isInvalidProductToken(raw)) {
+          sawOrphanQty = true;
+          if (!missing.includes("product")) missing.push("product");
+          i = afterQtyUnit > i ? afterQtyUnit : i + 1;
+          continue;
+        }
         if (
           (!KNOWN_PRODUCTS.has(raw) || BRAND_PREFIXES.has(raw)) &&
           j + 1 < tokens.length &&

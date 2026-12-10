@@ -13,8 +13,44 @@ const LEGACY_KEY_HEADER = "x-openai-key";
 const PROVIDER_HEADER = "x-ai-provider";
 const MAX_AUDIO_BYTES = 10 * 1024 * 1024;
 const TRANSCRIBE_TIMEOUT_MS = 20000;
-const KIRANA_WHISPER_PROMPT =
-  "Indian kirana retail order, khata, and stock in Hinglish, Hindi, Kannada, Tamil, Telugu, Marathi: chawal, akki, arisi, biyyam, tandul, atta, dal, bele, chini, sakkare, tel, enne, drib, kalawa, peti, darjan, udhaar, wasooli, Gupta store, Sharma kirana.";
+const WHISPER_PROMPTS: Record<string, { prompt: string; whisperLang?: string }> = {
+  hinglish: {
+    prompt:
+      "5 kg chawal Gupta Store ko bhej do, atta, dal, chini, tel, namak, surf, packet, peti, darjan, udhaar, wasooli, bhejo.",
+  },
+  hindi: {
+    prompt:
+      "५ किलो चावल गुप्ता स्टोर को भेज दो, आटा, दाल, चीनी, तेल, नमक, सर्फ, उधार, वसूली।",
+    whisperLang: "hi",
+  },
+  kannada: {
+    prompt:
+      "akki, sakkare, bele, enne, uppu, haalu, tuppa, kg, packet, Gupta Store, Sharma Kirana, kalisi, kodi.",
+    whisperLang: "kn",
+  },
+  tamil: {
+    prompt:
+      "arisi, sakkarai, paruppu, ennai, uppu, paal, kg, packet, Sharma Store, Verma Store, anuppunga.",
+    whisperLang: "ta",
+  },
+  telugu: {
+    prompt:
+      "biyyam, panchadara, pappu, noone, uppu, paalu, kg, Gupta Store, Reddy Kirana, pampandi.",
+    whisperLang: "te",
+  },
+  marathi: {
+    prompt:
+      "tandul, sakhar, dal, tel, kg, Sharma Store, Patel Mart, pathva, dya.",
+    whisperLang: "mr",
+  },
+  english: {
+    prompt:
+      "2 kg rice and 1 litre oil to Patel Mart, sugar, flour, soap, credit, payment received.",
+    whisperLang: "en",
+  },
+};
+
+const DEFAULT_WHISPER_PROMPT = WHISPER_PROMPTS.hinglish.prompt;
 
 function inferFilename(audio: Blob): string {
   const named = typeof (audio as File).name === "string" ? (audio as File).name.trim() : "";
@@ -58,6 +94,11 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  const rawLang = String(formData.get("language") ?? "").trim().toLowerCase();
+  const langConfig = WHISPER_PROMPTS[rawLang];
+  const prompt = langConfig?.prompt ?? DEFAULT_WHISPER_PROMPT;
+  const whisperLang = langConfig?.whisperLang;
+
   const started = performance.now();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TRANSCRIBE_TIMEOUT_MS);
@@ -68,7 +109,8 @@ export async function POST(req: NextRequest) {
       resolved,
       audio,
       filename: inferFilename(audio),
-      prompt: KIRANA_WHISPER_PROMPT,
+      prompt,
+      language: whisperLang,
       abortSignal: controller.signal,
     });
     const durationMs = Math.max(1, Math.round(performance.now() - started));
