@@ -3,6 +3,7 @@ import {
   loadShopSnapshot,
   saveShopSnapshot,
   sanitizeShopId,
+  StoreBackendWriteError,
   toPublicSnapshot,
 } from "@/lib/server-store";
 import { verifyShopClaim } from "@/lib/shop-identity";
@@ -85,19 +86,34 @@ export async function PUT(req: NextRequest) {
     );
   }
 
-  const result = await saveShopSnapshot({
-    shopId,
-    shopName: body.shopName,
-    language: body.language,
-    writeToken: existing.writeToken || incomingToken || undefined,
-    entries: body.entries?.slice(0, 500),
-    stock: body.stock?.slice(0, 200),
-  });
+  let result;
+  try {
+    result = await saveShopSnapshot({
+      shopId,
+      shopName: body.shopName,
+      language: body.language,
+      writeToken: existing.writeToken || incomingToken || undefined,
+      entries: body.entries?.slice(0, 500),
+      stock: body.stock?.slice(0, 200),
+    });
+  } catch (error) {
+    if (!(error instanceof StoreBackendWriteError)) throw error;
+    return NextResponse.json(
+      {
+        ok: false,
+        backend: error.backend,
+        durableSync: false,
+        error: "Cloud store write failed; a local backup was kept where available.",
+      },
+      { status: 503, headers: { "Cache-Control": "no-store" } },
+    );
+  }
 
   return NextResponse.json(
     {
       ok: true,
       backend: result.backend,
+      durableSync: result.backend !== "local-json",
       snapshot: toPublicSnapshot(result.snapshot),
     },
     {

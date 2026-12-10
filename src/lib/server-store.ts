@@ -2,10 +2,18 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { DEFAULT_STOCK, type StockItem } from "./inventory";
+import { getRedis } from "./redis";
 import { storedEntrySchema, storedStockItemSchema } from "./schema";
 import type { Entry } from "./store";
 
 export type StoreBackend = "upstash" | "turso" | "local-json";
+
+export class StoreBackendWriteError extends Error {
+  constructor(readonly backend: StoreBackend, options?: ErrorOptions) {
+    super(`Failed to write shop snapshot to ${backend}`, options);
+    this.name = "StoreBackendWriteError";
+  }
+}
 
 export type ShopSnapshot = {
   shopId: string;
@@ -149,30 +157,17 @@ async function fetchWithTimeout(
 }
 
 async function readUpstash(shopId: string): Promise<ShopSnapshot | null> {
-  const base = process.env.UPSTASH_REDIS_REST_URL!.replace(/\/$/, "");
-  const token = process.env.UPSTASH_REDIS_REST_TOKEN!;
-  const key = encodeURIComponent(`vyaparvani:shop:${shopId}`);
-  const res = await fetchWithTimeout(`${base}/get/${key}`, {
-    headers: { Authorization: `Bearer ${token}` },
-    cache: "no-store",
-  });
-  if (!res.ok) return null;
-  const body = (await res.json()) as { result?: string | null };
-  if (!body.result) return null;
-  return normalizeSnapshot(JSON.parse(body.result), shopId);
+  const redis = getRedis();
+  if (!redis) return null;
+  const snapshot = await redis.get<unknown>(`vyaparvani:shop:${shopId}`);
+  return snapshot ? normalizeSnapshot(snapshot, shopId) : null;
 }
 
 async function writeUpstash(snapshot: ShopSnapshot): Promise<void> {
-  const base = process.env.UPSTASH_REDIS_REST_URL!.replace(/\/$/, "");
-  const token = process.env.UPSTASH_REDIS_REST_TOKEN!;
-  const key = `vyaparvani:shop:${snapshot.shopId}`;
-  await fetchWithTimeout(base, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${token}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify(["SET", key, JSON.stringify(snapshot), "EX", 60 * 60 * 24 * 14]),
+  const redis = getRedis();
+  if (!redis) return;
+  await redis.set(`vyaparvani:shop:${snapshot.shopId}`, snapshot, {
+    ex: 60 * 60 * 24 * 14,
   });
 }
 
@@ -324,8 +319,10 @@ export async function saveShopSnapshot(input: {
     } else if (backend === "turso") {
       await writeTurso(snapshot);
     }
-  } catch {
-    // preserve local backup regardless of remote error
+  } catch (error) {
+    // Keep a local backup, but never report a failed cloud write as a success.
+    await writeLocalJson(snapshot);
+    throw new StoreBackendWriteError(backend, { cause: error });
   }
   await writeLocalJson(snapshot);
   return { backend, snapshot };
