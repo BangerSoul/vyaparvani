@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { memo, useMemo, useState } from "react";
 import type { Entry } from "@/lib/store";
 import type { EntryItem, LedgerAction } from "@/lib/schema";
 import { computeOrderBill, DEFAULT_STOCK, type StockItem } from "@/lib/inventory";
@@ -54,7 +54,17 @@ function computeMissingFromFields(draft: EditDraft): string[] {
   return missing;
 }
 
-export default function EntryCard({
+const ENTRY_TIME_FORMATTER = new Intl.DateTimeFormat("en-IN", {
+  hour: "2-digit",
+  minute: "2-digit",
+});
+
+function formatEntryTime(createdAt: string): string {
+  const d = new Date(createdAt);
+  return Number.isNaN(d.getTime()) ? "" : ENTRY_TIME_FORMATTER.format(d);
+}
+
+function EntryCard({
   entry,
   stock = DEFAULT_STOCK,
   isClarifying = false,
@@ -68,10 +78,13 @@ export default function EntryCard({
   onAddBillToKhata,
   onSpeak,
 }: Props) {
-  const bill =
-    entry.type === "order" && entry.items.length > 0
-      ? computeOrderBill(entry.items, stock)
-      : null;
+  const bill = useMemo(
+    () =>
+      entry.type === "order" && entry.items.length > 0
+        ? computeOrderBill(entry.items, stock)
+        : null,
+    [entry.type, entry.items, stock],
+  );
   const [editing, setEditing] = useState(false);
   const [showMore, setShowMore] = useState(false);
   const [quickReply, setQuickReply] = useState("");
@@ -177,12 +190,13 @@ export default function EntryCard({
     setEditing(false);
   }
 
-  const timeLabel = new Date(entry.createdAt).toLocaleTimeString("en-IN", {
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  const timeLabel = useMemo(() => formatEntryTime(entry.createdAt), [entry.createdAt]);
 
-  const billLineTotal = (it: EntryItem) => {
+  const billLineTotal = (it: EntryItem, idx: number) => {
+    const line = bill?.lines[idx];
+    if (line && line.product === it.product) {
+      return line.lineTotal > 0 ? line.lineTotal : 0;
+    }
     const found = bill?.lines.find((l) => l.product === it.product);
     return found && found.lineTotal > 0 ? found.lineTotal : 0;
   };
@@ -450,7 +464,7 @@ export default function EntryCard({
             <div className="rounded-xl bg-surface px-3 py-2 text-sm font-semibold text-ink">
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
                 {entry.items.map((it, idx) => {
-                  const lineTotal = billLineTotal(it);
+                  const lineTotal = billLineTotal(it, idx);
                   return (
                     <span key={idx} className="inline-flex items-center gap-1">
                       <span>
@@ -627,3 +641,27 @@ export default function EntryCard({
     </article>
   );
 }
+
+function areEntryCardPropsEqual(prev: Props, next: Props): boolean {
+  if (
+    prev.entry !== next.entry ||
+    prev.isClarifying !== next.isClarifying ||
+    prev.isHighlighted !== next.isHighlighted ||
+    prev.onUpdate !== next.onUpdate ||
+    prev.onDelete !== next.onDelete ||
+    prev.onConfirm !== next.onConfirm ||
+    prev.onClarify !== next.onClarify ||
+    prev.onQuickClarify !== next.onQuickClarify ||
+    prev.onOpenBill !== next.onOpenBill ||
+    prev.onAddBillToKhata !== next.onAddBillToKhata ||
+    prev.onSpeak !== next.onSpeak
+  ) {
+    return false;
+  }
+  if (prev.entry.type === "order" && prev.entry.items.length > 0) {
+    return prev.stock === next.stock;
+  }
+  return true;
+}
+
+export default memo(EntryCard, areEntryCardPropsEqual);

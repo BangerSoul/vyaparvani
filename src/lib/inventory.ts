@@ -272,20 +272,54 @@ export function applyRestock(
   return { nextStock, updated };
 }
 
+type StockLookup = {
+  bySkuLower: Map<string, number>;
+  byLabelLower: Map<string, number>;
+  byNormalizedKey: Map<string, number>;
+};
+
+const STOCK_LOOKUP_CACHE = new WeakMap<StockItem[], StockLookup>();
+
+function getStockLookup(stock: StockItem[]): StockLookup {
+  const cached = STOCK_LOOKUP_CACHE.get(stock);
+  if (cached) return cached;
+
+  const bySkuLower = new Map<string, number>();
+  const byLabelLower = new Map<string, number>();
+  const byNormalizedKey = new Map<string, number>();
+
+  for (const s of stock) {
+    if (!Number.isFinite(s.unitPrice) || s.unitPrice <= 0) continue;
+    const skuLower = s.sku.toLowerCase();
+    const labelLower = s.label.trim().toLowerCase();
+    if (!bySkuLower.has(skuLower)) bySkuLower.set(skuLower, s.unitPrice);
+    if (labelLower && !byLabelLower.has(labelLower)) byLabelLower.set(labelLower, s.unitPrice);
+    if (!byNormalizedKey.has(s.sku)) byNormalizedKey.set(s.sku, s.unitPrice);
+  }
+
+  const built = { bySkuLower, byLabelLower, byNormalizedKey };
+  STOCK_LOOKUP_CACHE.set(stock, built);
+  return built;
+}
+
 export function resolveUnitPrice(product: string, stock: StockItem[]): number {
+  const rawLower = product.trim().toLowerCase();
+  const lookup = getStockLookup(stock);
+  const exactLabel = lookup.byLabelLower.get(rawLower);
+  if (exactLabel !== undefined) return exactLabel;
+
   const cleaned = product
     .toLowerCase()
     .replace(/\([^)]*\)/g, " ")
     .replace(/\s+/g, " ")
     .trim();
+  const directCleaned = lookup.bySkuLower.get(cleaned);
+  if (directCleaned !== undefined) return directCleaned;
+
   const skuKey = normalizeSkuKey(product);
-  const directMatch =
-    stock.find((s) => s.sku.toLowerCase() === cleaned) ??
-    stock.find((s) => s.label.toLowerCase() === product.trim().toLowerCase()) ??
-    stock.find((s) => s.sku === skuKey);
-  if (directMatch && Number.isFinite(directMatch.unitPrice) && directMatch.unitPrice > 0) {
-    return directMatch.unitPrice;
-  }
+  const bySkuKey = lookup.byNormalizedKey.get(skuKey);
+  if (bySkuKey !== undefined) return bySkuKey;
+
   return DEFAULT_PRICE_BY_SKU[cleaned] ?? DEFAULT_PRICE_BY_SKU[skuKey] ?? 0;
 }
 

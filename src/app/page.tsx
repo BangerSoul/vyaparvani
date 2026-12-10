@@ -5,6 +5,7 @@ import MicControl from "@/components/MicControl";
 import EntryCard from "@/components/EntryCard";
 import BillModal from "@/components/BillModal";
 import QrSyncModal from "@/components/QrSyncModal";
+import TranscriptDisplay, { type TranscriptDisplayHandle } from "@/components/TranscriptDisplay";
 import {
   buildSeededDemoData,
   buildWasooliEntry,
@@ -112,7 +113,6 @@ export default function Home() {
   const [stock, setStock] = useState<StockItem[]>([]);
   const [stockHydrated, setStockHydrated] = useState(false);
   const [showStockDrawer, setShowStockDrawer] = useState(false);
-  const [transcript, setTranscript] = useState("");
   const [status, setStatus] = useState<Status>("idle");
   const [errorMsg, setErrorMsg] = useState("");
   const [toast, setToast] = useState("");
@@ -175,6 +175,13 @@ export default function Home() {
   const parsingLockRef = useRef(false);
   const hasSyncedStoreRef = useRef(false);
   const lastSyncedStoreKeyRef = useRef<string | null>(null);
+  const transcriptBoxRef = useRef<TranscriptDisplayHandle>(null);
+  const parseAndAddRef = useRef<
+    (text: string, options?: { resetClarify?: boolean; targetClarifyEntry?: Entry }) => Promise<void>
+  >(async () => {});
+  const confirmEntryRef = useRef<(id: string) => void>(() => {});
+  const clarifyRef = useRef<(entry: Entry) => void>(() => {});
+  const speakEntryRef = useRef<(entry: Entry) => void>(() => {});
   const handsFreeRef = useRef(handsFree);
   handsFreeRef.current = handsFree;
   const apiKeyRef = useRef(apiKey);
@@ -491,10 +498,13 @@ export default function Home() {
       (e) => e.status === "confirmed" && getEntryIstDate(e.createdAt) === todayIso,
     );
     const ordersToday = todayConfirmed.filter((e) => e.type === "order");
-    const salesBilledToday = ordersToday.reduce(
-      (sum, e) => sum + computeOrderBill(e.items, stock).total,
-      0,
-    );
+    const billTotalsById: Record<string, number> = {};
+    let salesBilledToday = 0;
+    for (const e of ordersToday) {
+      const total = computeOrderBill(e.items, stock).total;
+      billTotalsById[e.id] = total;
+      salesBilledToday += total;
+    }
     const creditToday = todayConfirmed
       .filter((e) => e.ledgerAction === "credit_given" && e.amount)
       .reduce((sum, e) => sum + (e.amount ?? 0), 0);
@@ -509,6 +519,7 @@ export default function Home() {
       confirmedCount: todayConfirmed.length,
       ordersCount: ordersToday.length,
       salesBilledToday,
+      billTotalsById,
       creditToday,
       wasooliToday,
       totalOutstanding,
@@ -851,7 +862,7 @@ export default function Home() {
           answer: answerText,
           kind: queryEntry.queryKind ?? "general",
         });
-        setTranscript("");
+        transcriptBoxRef.current?.clear();
         if (textRef.current) {
           textRef.current.value = "";
           if (wisprMode) textRef.current.focus();
@@ -864,7 +875,7 @@ export default function Home() {
       if (isRestock) {
         const restockItems = parsed.entries.flatMap((e) => e.items);
         const { nextStock, updated } = applyRestock(stock, restockItems);
-        setTranscript("");
+        transcriptBoxRef.current?.clear();
         if (textRef.current) {
           textRef.current.value = "";
           if (wisprMode) textRef.current.focus();
@@ -928,7 +939,7 @@ export default function Home() {
             setHighlightedEntryId((cur) => (cur === activeTarget!.id ? null : cur));
           }, 3000);
         }
-        setTranscript("");
+        transcriptBoxRef.current?.clear();
         if (textRef.current) {
           textRef.current.value = "";
           if (wisprMode) textRef.current.focus();
@@ -970,7 +981,7 @@ export default function Home() {
       });
       setEntries((prev) => [...drafts, ...prev]);
       setLastDraftMeta(drafts.length > 0 ? { id: drafts[0].id, at: Date.now() } : null);
-      setTranscript("");
+      transcriptBoxRef.current?.clear();
       if (textRef.current) {
         textRef.current.value = "";
         if (wisprMode) textRef.current.focus();
@@ -989,11 +1000,11 @@ export default function Home() {
     }
   }
 
-  function updateEntry(id: string, patch: Partial<Entry>) {
+  const updateEntry = useCallback((id: string, patch: Partial<Entry>) => {
     setEntries((prev) => prev.map((e) => (e.id === id ? { ...e, ...patch } : e)));
-  }
+  }, []);
 
-  function addBillToKhata(id: string, billTotal: number) {
+  const addBillToKhata = useCallback((id: string, billTotal: number) => {
     if (!Number.isFinite(billTotal) || billTotal <= 0) return;
     setEntries((prev) =>
       prev.map((e) =>
@@ -1008,14 +1019,14 @@ export default function Home() {
       ),
     );
     setToast(`Bill ₹${billTotal} party ke Khata mein add ho gaya.`);
-  }
+  }, []);
 
-  function deleteEntry(id: string) {
+  const deleteEntry = useCallback((id: string) => {
     setEntries((prev) => prev.filter((e) => e.id !== id));
-    if (clarifyingEntryId === id) setClarifyingEntryId(null);
-    if (lastDraftMeta?.id === id) setLastDraftMeta(null);
+    setClarifyingEntryId((cur) => (cur === id ? null : cur));
+    setLastDraftMeta((cur) => (cur?.id === id ? null : cur));
     setToast("Entry delete ho gayi.");
-  }
+  }, []);
 
   function confirmEntry(id: string) {
     const entry = entries.find((e) => e.id === id);
@@ -1074,7 +1085,7 @@ export default function Home() {
 
   function clarify(entry: Entry) {
     setClarifyingEntryId(entry.id);
-    setTranscript("");
+    transcriptBoxRef.current?.clear();
     setStatus("idle");
     const el = textRef.current;
     if (el) {
@@ -1086,6 +1097,30 @@ export default function Home() {
     setToast(promptMsg);
     speakHinglishSummary(promptMsg);
   }
+
+  parseAndAddRef.current = parseAndAdd;
+  confirmEntryRef.current = confirmEntry;
+  clarifyRef.current = clarify;
+  speakEntryRef.current = (entry: Entry) =>
+    speakHinglishSummary(
+      summarizeEntryForSpeech(entry, {
+        confirmed: entry.status === "confirmed",
+        stockSnapshot: stock,
+      }),
+    );
+
+  const handleConfirmEntry = useCallback((id: string) => confirmEntryRef.current(id), []);
+  const handleClarifyEntry = useCallback((entry: Entry) => clarifyRef.current(entry), []);
+  const handleOpenBill = useCallback((entry: Entry) => setBillEntryId(entry.id), []);
+  const handleSpeakEntry = useCallback((entry: Entry) => speakEntryRef.current(entry), []);
+  const handleQuickClarify = useCallback(
+    (target: Entry, reply: string) => void parseAndAddRef.current(reply, { targetClarifyEntry: target }),
+    [],
+  );
+  const handleTranscriptSubmit = useCallback(
+    (text: string) => void parseAndAddRef.current(text),
+    [],
+  );
 
   const listening = status === "listening";
   const langPopoverRef = useRef<HTMLDivElement>(null);
@@ -1333,7 +1368,7 @@ export default function Home() {
                 setErrorMsg("");
               }}
               onStop={() => setStatus((s) => (s === "listening" ? "idle" : s))}
-              onResult={(final, interim) => setTranscript((final + interim).trim())}
+              onResult={(final, interim) => transcriptBoxRef.current?.set((final + interim).trim())}
               onSessionEnd={(finalText) => {
                 if (usingDemoVoice && !clarifyingEntry && finalText.trim()) {
                   setDemoPhraseIdx((idx) => (idx + 1) % DEMO_VOICE_PHRASES.length);
@@ -1435,39 +1470,14 @@ export default function Home() {
               </div>
             </div>
 
-            <p
-              aria-live="polite"
-              className={[
-                "mt-2 min-h-[2.75rem] leading-snug transition-all",
-                listening
-                  ? "text-xl font-extrabold text-ink"
-                  : transcript
-                    ? "text-lg font-bold text-ink"
-                    : "text-base font-medium text-inkSoft",
-              ].join(" ")}
-            >
-              {transcript ? `“${transcript}”` : "Bolna shuru kijiye… (jaise: 5 kg chawal Gupta Store)"}
-            </p>
-
-            {langMicHint && (
-              <p
-                role="status"
-                className="mt-2 rounded-lg border border-[#E4C88A] bg-[#FBF3DF] px-2.5 py-1 text-xs text-[#7A5A12]"
-              >
-                {langMicHint}
-              </p>
-            )}
-
-            {transcript && (
-              <button
-                type="button"
-                onClick={() => parseAndAdd(transcript)}
-                disabled={!mounted || status === "parsing"}
-                className="mt-2.5 w-full rounded-xl bg-saffron px-4 py-2 text-xs font-bold text-white hover:bg-saffronDeep disabled:opacity-40"
-              >
-                {status === "parsing" ? "Samajh raha hoon…" : "Samajh ke likh dijiye"}
-              </button>
-            )}
+            <TranscriptDisplay
+              ref={transcriptBoxRef}
+              listening={listening}
+              parsing={status === "parsing"}
+              disabled={!mounted || status === "parsing"}
+              hint={langMicHint}
+              onSubmit={handleTranscriptSubmit}
+            />
           </div>
         </div>
 
@@ -2223,7 +2233,8 @@ export default function Home() {
                   </h3>
                   <ul className="divide-y divide-line rounded-xl border border-line bg-surface text-xs">
                     {dailySummary.todayConfirmed.map((e) => {
-                      const bill = e.type === "order" ? computeOrderBill(e.items, stock) : null;
+                      const billTotal =
+                        e.type === "order" ? (dailySummary.billTotalsById[e.id] ?? 0) : 0;
                       return (
                         <li
                           key={e.id}
@@ -2240,8 +2251,8 @@ export default function Home() {
                           <span className="font-mono font-bold text-ink">
                             {e.amount !== null
                               ? `₹${e.amount}`
-                              : bill && bill.total > 0
-                                ? `₹${bill.total} (Bill)`
+                              : billTotal > 0
+                                ? `₹${billTotal} (Bill)`
                                 : "—"}
                           </span>
                         </li>
@@ -2374,21 +2385,12 @@ export default function Home() {
                       isHighlighted={entry.id === highlightedEntryId}
                       onUpdate={updateEntry}
                       onDelete={deleteEntry}
-                      onConfirm={confirmEntry}
-                      onClarify={clarify}
-                      onOpenBill={(e) => setBillEntryId(e.id)}
+                      onConfirm={handleConfirmEntry}
+                      onClarify={handleClarifyEntry}
+                      onOpenBill={handleOpenBill}
                       onAddBillToKhata={addBillToKhata}
-                      onSpeak={(e) =>
-                        speakHinglishSummary(
-                          summarizeEntryForSpeech(e, {
-                            confirmed: e.status === "confirmed",
-                            stockSnapshot: stock,
-                          }),
-                        )
-                      }
-                      onQuickClarify={(target, reply) =>
-                        void parseAndAdd(reply, { targetClarifyEntry: target })
-                      }
+                      onSpeak={handleSpeakEntry}
+                      onQuickClarify={handleQuickClarify}
                     />
                   ))}
                 </div>
@@ -2412,21 +2414,12 @@ export default function Home() {
                       isHighlighted={entry.id === highlightedEntryId}
                       onUpdate={updateEntry}
                       onDelete={deleteEntry}
-                      onConfirm={confirmEntry}
-                      onClarify={clarify}
-                      onOpenBill={(e) => setBillEntryId(e.id)}
+                      onConfirm={handleConfirmEntry}
+                      onClarify={handleClarifyEntry}
+                      onOpenBill={handleOpenBill}
                       onAddBillToKhata={addBillToKhata}
-                      onSpeak={(e) =>
-                        speakHinglishSummary(
-                          summarizeEntryForSpeech(e, {
-                            confirmed: e.status === "confirmed",
-                            stockSnapshot: stock,
-                          }),
-                        )
-                      }
-                      onQuickClarify={(target, reply) =>
-                        void parseAndAdd(reply, { targetClarifyEntry: target })
-                      }
+                      onSpeak={handleSpeakEntry}
+                      onQuickClarify={handleQuickClarify}
                     />
                   ))}
                 </div>
