@@ -122,7 +122,6 @@ export default function Home() {
   const [showVoiceOptions, setShowVoiceOptions] = useState(false);
   const [showLangMenu, setShowLangMenu] = useState(false);
   const [selectedPartyKey, setSelectedPartyKey] = useState<string | null>(null);
-  const [shopId, setShopId] = useState("");
   const [shopCode, setShopCode] = useState(DEFAULT_SHOP_CODE);
   const [shopName, setShopName] = useState("Apni Dukaan");
   const [writeToken, setWriteToken] = useState("");
@@ -163,12 +162,19 @@ export default function Home() {
   const [lastDegraded, setLastDegraded] = useState(false);
   const [lastDraftMeta, setLastDraftMeta] = useState<{ id: string; at: number } | null>(null);
   const [highlightedEntryId, setHighlightedEntryId] = useState<string | null>(null);
+  // The shop id is always code + tag of the write token, so it is derived, not stored.
+  const shopId = useMemo(
+    () => (writeToken ? deriveShopId(shopCode, writeToken) : ""),
+    [shopCode, writeToken],
+  );
   const textRef = useRef<HTMLInputElement>(null);
   const voicesRef = useRef<SpeechSynthesisVoice[]>([]);
   const mutedRef = useRef(muted);
   mutedRef.current = muted;
   const wisprTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const parsingLockRef = useRef(false);
+  const hasSyncedStoreRef = useRef(false);
+  const lastSyncedStoreKeyRef = useRef<string | null>(null);
   const handsFreeRef = useRef(handsFree);
   handsFreeRef.current = handsFree;
   const apiKeyRef = useRef(apiKey);
@@ -332,18 +338,10 @@ export default function Home() {
       setWriteToken(finalToken);
       localStorage.setItem("vyaparvani.writeToken.v1", finalToken);
 
-      // The shop id is derived from the write token (CODE-<tag>), so /live and
-      // its QR can stay public without the token, and no other device can
-      // create or claim this id without the token that produced the tag.
+      // Older builds saved only a full shop id; keep its code part.
       const savedCode = localStorage.getItem("vyaparvani.shopCode.v1");
       const legacyId = localStorage.getItem("vyaparvani.shopId.v1");
-      const rawCode = savedCode || (legacyId ? splitShopId(legacyId).code : DEFAULT_SHOP_CODE);
-      const initialCode = sanitizeShopCode(rawCode);
-      const initialShopId = deriveShopId(initialCode, finalToken);
-      setShopCode(initialCode);
-      setShopId(initialShopId);
-      localStorage.setItem("vyaparvani.shopCode.v1", initialCode);
-      localStorage.setItem("vyaparvani.shopId.v1", initialShopId);
+      setShopCode(sanitizeShopCode(savedCode || (legacyId ? splitShopId(legacyId).code : "")));
     } catch {
       // ignore storage errors
     }
@@ -393,7 +391,45 @@ export default function Home() {
   }, [shopName, mounted]);
 
   useEffect(() => {
+    if (!mounted) return;
+    try {
+      localStorage.setItem("vyaparvani.shopCode.v1", shopCode);
+    } catch {
+      // ignore
+    }
+  }, [shopCode, mounted]);
+
+  useEffect(() => {
     if (!hydrated || !stockHydrated || !mounted || !shopId) return;
+
+    const isDefaultUnmodified =
+      entries.length === 0 &&
+      shopName === "Apni Dukaan" &&
+      selectedLangId === "hinglish" &&
+      shopCode === DEFAULT_SHOP_CODE &&
+      stock.length === DEFAULT_STOCK.length &&
+      stock.every((item, idx) => {
+        const def = DEFAULT_STOCK[idx];
+        return (
+          item.sku === def.sku &&
+          item.label === def.label &&
+          item.quantity === def.quantity &&
+          item.unit === def.unit &&
+          item.lowThreshold === def.lowThreshold &&
+          item.unitPrice === def.unitPrice
+        );
+      });
+
+    if (!hasSyncedStoreRef.current && isDefaultUnmodified) {
+      return;
+    }
+
+    const syncKey = JSON.stringify([shopId, shopName, selectedLangId, entries, stock]);
+    if (lastSyncedStoreKeyRef.current === syncKey) {
+      return;
+    }
+
+    const ctrl = new AbortController();
     setSyncStatus("syncing");
     const timer = setTimeout(() => {
       void fetch("/api/store", {
@@ -410,19 +446,27 @@ export default function Home() {
           entries,
           stock,
         }),
+        signal: ctrl.signal,
       })
         .then(async (res) => {
           if (!res.ok) throw new Error("sync failed");
           const data = (await res.json()) as { backend?: string };
+          if (ctrl.signal.aborted) return;
+          hasSyncedStoreRef.current = true;
+          lastSyncedStoreKeyRef.current = syncKey;
           if (data.backend) setStoreBackend(data.backend);
           setSyncStatus("synced");
         })
-        .catch(() => {
+        .catch((err) => {
+          if (ctrl.signal.aborted || (err instanceof Error && err.name === "AbortError")) return;
           setSyncStatus("offline");
         });
     }, 300);
-    return () => clearTimeout(timer);
-  }, [entries, stock, shopId, shopName, selectedLangId, writeToken, hydrated, stockHydrated, mounted]);
+    return () => {
+      clearTimeout(timer);
+      ctrl.abort();
+    };
+  }, [entries, stock, shopId, shopCode, shopName, selectedLangId, writeToken, hydrated, stockHydrated, mounted]);
 
   useEffect(() => {
     if (hydrated) saveEntries(entries);
@@ -2398,18 +2442,7 @@ export default function Home() {
           shopName={shopName}
           liveUrl={`${typeof window !== "undefined" ? window.location.origin : "https://vyaparvani-iota.vercel.app"}/live?shop=${encodeURIComponent(shopId)}`}
           backendLabel={storeBackend}
-          onChangeShopCode={(nextCode) => {
-            const code = sanitizeShopCode(stripOwnTag(nextCode, shopId));
-            const nextShopId = deriveShopId(code, writeToken);
-            setShopCode(code);
-            setShopId(nextShopId);
-            try {
-              localStorage.setItem("vyaparvani.shopCode.v1", code);
-              localStorage.setItem("vyaparvani.shopId.v1", nextShopId);
-            } catch {
-              // ignore
-            }
-          }}
+          onChangeShopCode={(nextCode) => setShopCode(sanitizeShopCode(stripOwnTag(nextCode, shopId)))}
           onClose={() => setShowQrModal(false)}
         />
       )}

@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { generateQrSvgPath } from "@/lib/qr";
-import { normalizeShopCodeInput } from "@/lib/shop-identity";
+import { sanitizeShopCode } from "@/lib/shop-identity";
 
 type Props = {
   shopCode: string;
@@ -78,14 +78,14 @@ export default function QrSyncModal({
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            const rawCleaned = normalizeShopCodeInput(draftCode);
-            if (rawCleaned.length < 2) {
+            const cleaned = sanitizeShopCode(draftCode);
+            if (cleaned.length < 2) {
               setCodeError("Kam se kam 2 letters ya numbers daaliye (jaise: PATEL).");
               return;
             }
             setCodeError("");
-            setDraftCode(rawCleaned);
-            onChangeShopCode(draftCode);
+            setDraftCode(cleaned);
+            onChangeShopCode(cleaned);
           }}
           className="mt-4"
         >

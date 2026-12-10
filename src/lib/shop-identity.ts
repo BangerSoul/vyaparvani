@@ -1,20 +1,19 @@
 // Shop identity = a public code prefix + a hash tag of the device's private write
 // token, e.g. "VV-7F2K9QW3ZX".
 //
-// Why: without user accounts, the only write guard is the per-shop token. If a
-// shop id were just a name (or a guessable code), whoever sent the first PUT
-// could install their own token and lock the real shop out. Binding the id to a
-// hash of the token means a new shop can only ever be created under an id that
-// belongs to the token doing the creating — the tag is one-way, so publishing
-// the id (SEO, QR, /live link) never leaks the token, and nobody else can forge
-// a token that hashes to that tag.
+// Without user accounts the per-shop write token is the only write guard. If a
+// shop id were a plain name, whoever sent the first PUT could install their own
+// token and lock the real shop out. Binding the id to a hash of the token means
+// a shop can only be created under an id that belongs to the creating token.
+// The tag is one-way, so publishing the id (QR, /live link) never leaks the
+// token, and no other token can produce it.
 //
-// SHA-256 is implemented here (not WebCrypto) because crypto.subtle is missing
-// on plain-http LAN origins, which is exactly how the counter is demoed.
+// SHA-256 is written out here because crypto.subtle is missing on plain-http
+// LAN origins, which is how the counter is demoed.
 
 const CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 const TAG_PREFIX = "vyaparvani:shop-tag:";
-export const SHOP_TAG_LENGTH = 10;
+const TAG_LENGTH = 10;
 export const DEFAULT_SHOP_CODE = "VV";
 
 const K = [
@@ -114,39 +113,23 @@ function base32(bytes: Uint8Array): string {
       bits -= 5;
     }
   }
-  if (bits > 0) out += CROCKFORD[(value << (5 - bits)) & 31];
   return out;
 }
 
-function utf8(text: string): Uint8Array {
-  if (typeof TextEncoder !== "undefined") return new TextEncoder().encode(text);
-  const out: number[] = [];
-  for (const ch of text) {
-    const code = ch.codePointAt(0) ?? 0;
-    if (code < 0x80) out.push(code);
-    else if (code < 0x800) out.push(0xc0 | (code >> 6), 0x80 | (code & 63));
-    else if (code < 0x10000) out.push(0xe0 | (code >> 12), 0x80 | ((code >> 6) & 63), 0x80 | (code & 63));
-    else out.push(0xf0 | (code >> 18), 0x80 | ((code >> 12) & 63), 0x80 | ((code >> 6) & 63), 0x80 | (code & 63));
-  }
-  return new Uint8Array(out);
-}
-
-export function normalizeShopCodeInput(raw: string | null | undefined): string {
-  return String(raw ?? "")
+/** Keep the letters, digits and single hyphens a shop code may use. */
+export function sanitizeShopCode(raw: string | null | undefined): string {
+  const cleaned = String(raw ?? "")
     .trim()
     .replace(/[^A-Za-z0-9_-]/g, "")
     .replace(/-{2,}/g, "-")
     .replace(/^-+|-+$/g, "")
     .slice(0, 16);
-}
-
-export function sanitizeShopCode(raw: string | null | undefined): string {
-  return normalizeShopCodeInput(raw) || DEFAULT_SHOP_CODE;
+  return cleaned || DEFAULT_SHOP_CODE;
 }
 
 /** Stable public tag for a token: safe to publish, useless for guessing the token. */
 export function shopTagForToken(token: string): string {
-  return base32(sha256(utf8(`${TAG_PREFIX}${token.trim()}`))).slice(0, SHOP_TAG_LENGTH);
+  return base32(sha256(new TextEncoder().encode(`${TAG_PREFIX}${token.trim()}`))).slice(0, TAG_LENGTH);
 }
 
 export function deriveShopId(code: string, token: string): string {
@@ -160,23 +143,14 @@ export function splitShopId(shopId: string): { code: string; tag: string } {
   return { code: trimmed.slice(0, index), tag: trimmed.slice(index + 1) };
 }
 
-/**
- * True only when the shop id carries the tag of this exact token, i.e. the id
- * was derived from the token and nobody else could have produced it.
- */
+/** True only when the id carries the tag of this exact token. */
 export function verifyShopClaim(shopId: string, token: string): boolean {
   if (!String(shopId ?? "").trim() || !String(token ?? "").trim()) return false;
-  const { tag } = splitShopId(shopId);
-  return tag.length === SHOP_TAG_LENGTH && tag === shopTagForToken(token);
+  return splitShopId(shopId).tag === shopTagForToken(token);
 }
 
-/** 128-bit random token. getRandomValues works on plain-http LAN origins too. */
+/** 128-bit random token. getRandomValues also works on plain-http LAN origins. */
 export function generateWriteToken(): string {
-  const bytes = new Uint8Array(16);
-  if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") {
-    crypto.getRandomValues(bytes);
-  } else {
-    for (let i = 0; i < bytes.length; i += 1) bytes[i] = Math.floor(Math.random() * 256);
-  }
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
   return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
 }

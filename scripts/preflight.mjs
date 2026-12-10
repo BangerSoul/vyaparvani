@@ -3,7 +3,7 @@
 // /api/store PUT+GET round-trip, /live SSR shop rendering, sw.js & manifest.webmanifest.
 // Usage: node scripts/preflight.mjs [baseUrl]
 
-import { deriveShopId } from "./shop-identity.mjs";
+import { deriveShopId } from "../src/lib/shop-identity.ts";
 
 const base = (process.argv[2] || "http://127.0.0.1:3000").replace(/\/$/, "");
 let passed = 0;

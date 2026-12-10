@@ -4,7 +4,7 @@
 
 import { createRequire } from "node:module";
 import fs from "node:fs";
-import { deriveShopId } from "./shop-identity.mjs";
+import { deriveShopId } from "../src/lib/shop-identity.ts";
 
 const require = createRequire(import.meta.url);
 const base = (process.argv[2] || "http://localhost:3000").replace(/\/$/, "");
@@ -157,19 +157,15 @@ async function runLiveSyncUiCheck() {
     await modal.getByRole("button", { name: "Close Live QR" }).click();
     console.log("PASS  QR Live Sync modal renders crisp ISO SVG QR code & validates Shop Code");
 
-    // Legacy vyaparvani.shopId.v1 ("VV-F4K9") must extract code "VV" without double-tagging
+    // A legacy vyaparvani.shopId.v1 ("PATEL-1A2B") must keep its code part on upgrade.
     const legacyCtx = await browser.newContext({ viewport: { width: 1280, height: 860 } });
     const legacyPage = await legacyCtx.newPage();
-    await legacyPage.addInitScript(() => {
-      if (!localStorage.getItem("vyaparvani.shopCode.v1")) {
-        localStorage.setItem("vyaparvani.shopId.v1", "VV-F4K9");
-      }
-    });
+    await legacyPage.addInitScript(() => localStorage.setItem("vyaparvani.shopId.v1", "PATEL-1A2B"));
     await legacyPage.goto(base, { waitUntil: "networkidle" });
-    const upgradedId = await legacyPage.evaluate(() => localStorage.getItem("vyaparvani.shopId.v1") || "");
-    assert(/^VV-[0-9A-Z]{10}$/.test(upgradedId), `Expected single-tagged VV-<10chars>, got ${upgradedId}`);
+    const upgradedCode = await legacyPage.evaluate(() => localStorage.getItem("vyaparvani.shopCode.v1") || "");
+    assert(upgradedCode === "PATEL", `Expected legacy code PATEL, got ${upgradedCode}`);
     await legacyCtx.close();
-    console.log("PASS  Legacy vyaparvani.shopId.v1 upgrades cleanly without double-tagging");
+    console.log("PASS  Legacy vyaparvani.shopId.v1 keeps its shop code");
 
     // Open Judge Live View in second tab (wait briefly for PATEL-1 debounced PUT sync)
     await page.waitForTimeout(1100);

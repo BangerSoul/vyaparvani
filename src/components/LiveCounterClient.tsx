@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { computePartyBalances } from "@/lib/store";
 import { computeOrderBill, getLowStockItems } from "@/lib/inventory";
@@ -14,6 +14,18 @@ type Props = {
   initialBackend: string;
 };
 
+function snapshotContentKey(s: Omit<ShopSnapshot, "writeToken">): string {
+  return JSON.stringify([s.shopId, s.shopName, s.language ?? "hinglish", s.entries, s.stock]);
+}
+
+function formatSyncTime(): string {
+  return new Date().toLocaleTimeString("en-IN", {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  });
+}
+
 export default function LiveCounterClient({
   initialShopId,
   initialSnapshot,
@@ -23,8 +35,27 @@ export default function LiveCounterClient({
   const [snapshot, setSnapshot] = useState<Omit<ShopSnapshot, "writeToken">>(initialSnapshot);
   const [backend, setBackend] = useState<string>(initialBackend);
   const [paused, setPaused] = useState(false);
+  const [visible, setVisible] = useState(true);
   const [error, setError] = useState("");
   const [lastSyncAt, setLastSyncAt] = useState<string>("");
+
+  const activeControllerRef = useRef<AbortController | null>(null);
+  const hasSyncedOnceRef = useRef(false);
+  const backendRef = useRef(initialBackend);
+  const errorRef = useRef("");
+  const snapshotMetaRef = useRef({
+    updatedAt: initialSnapshot.updatedAt,
+    shopId: initialSnapshot.shopId,
+    contentKey: snapshotContentKey(initialSnapshot),
+  });
+
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const syncVisibility = () => setVisible(!document.hidden);
+    syncVisibility();
+    document.addEventListener("visibilitychange", syncVisibility);
+    return () => document.removeEventListener("visibilitychange", syncVisibility);
+  }, []);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -34,39 +65,92 @@ export default function LiveCounterClient({
     }
   }, [initialShopId]);
 
-  const fetchSnapshot = useCallback(async (targetShop: string) => {
-    try {
-      const res = await fetch(`/api/store?shop=${encodeURIComponent(targetShop)}`, {
-        cache: "no-store",
-      });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = (await res.json()) as {
-        snapshot: Omit<ShopSnapshot, "writeToken">;
-        backend?: string;
-      };
-      setSnapshot(data.snapshot);
-      if (data.backend) setBackend(data.backend);
-      setLastSyncAt(
-        new Date().toLocaleTimeString("en-IN", {
-          hour: "2-digit",
-          minute: "2-digit",
-          second: "2-digit",
-        }),
-      );
-      setError("");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Sync error");
-    }
+  useEffect(() => {
+    return () => {
+      activeControllerRef.current?.abort();
+    };
   }, []);
 
+  const fetchSnapshot = useCallback(
+    async (targetShop: string, opts?: { forceTimestamp?: boolean }) => {
+      activeControllerRef.current?.abort();
+      const ctrl = new AbortController();
+      activeControllerRef.current = ctrl;
+      try {
+        const res = await fetch(`/api/store?shop=${encodeURIComponent(targetShop)}`, {
+          cache: "no-store",
+          signal: ctrl.signal,
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = (await res.json()) as {
+          snapshot: Omit<ShopSnapshot, "writeToken">;
+          backend?: string;
+        };
+        if (ctrl.signal.aborted) return;
+
+        const incoming = data.snapshot;
+        const meta = snapshotMetaRef.current;
+        let changed = false;
+
+        if (incoming.updatedAt !== meta.updatedAt || incoming.shopId !== meta.shopId) {
+          const nextKey = snapshotContentKey(incoming);
+          if (nextKey !== meta.contentKey) {
+            snapshotMetaRef.current = {
+              updatedAt: incoming.updatedAt,
+              shopId: incoming.shopId,
+              contentKey: nextKey,
+            };
+            setSnapshot(incoming);
+            changed = true;
+          } else {
+            meta.updatedAt = incoming.updatedAt;
+          }
+        }
+
+        if (data.backend && data.backend !== backendRef.current) {
+          backendRef.current = data.backend;
+          setBackend(data.backend);
+        }
+        if (changed || opts?.forceTimestamp || !hasSyncedOnceRef.current) {
+          hasSyncedOnceRef.current = true;
+          setLastSyncAt(formatSyncTime());
+        }
+        if (errorRef.current) {
+          errorRef.current = "";
+          setError("");
+        }
+      } catch (err) {
+        if (ctrl.signal.aborted || (err instanceof Error && err.name === "AbortError")) {
+          return;
+        }
+        const msg = err instanceof Error ? err.message : "Sync error";
+        if (errorRef.current !== msg) {
+          errorRef.current = msg;
+          setError(msg);
+        }
+      } finally {
+        if (activeControllerRef.current === ctrl) {
+          activeControllerRef.current = null;
+        }
+      }
+    },
+    [],
+  );
+
   useEffect(() => {
+    if (!visible || paused) {
+      activeControllerRef.current?.abort();
+      return;
+    }
     void fetchSnapshot(shopId);
-    if (paused) return;
     const id = setInterval(() => {
       void fetchSnapshot(shopId);
     }, 2000);
-    return () => clearInterval(id);
-  }, [shopId, paused, fetchSnapshot]);
+    return () => {
+      clearInterval(id);
+      activeControllerRef.current?.abort();
+    };
+  }, [shopId, paused, visible, fetchSnapshot]);
 
   const metrics = useMemo(() => {
     const todayIso = getIstDate(0);
@@ -126,7 +210,7 @@ export default function LiveCounterClient({
           </button>
           <button
             type="button"
-            onClick={() => void fetchSnapshot(shopId)}
+            onClick={() => void fetchSnapshot(shopId, { forceTimestamp: true })}
             className="rounded-card border border-line bg-surface px-3 py-1.5 text-xs font-semibold text-ink hover:bg-[#F3EDE0]"
           >
             Refresh
