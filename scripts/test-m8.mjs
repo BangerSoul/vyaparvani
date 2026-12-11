@@ -158,7 +158,7 @@ async function runLiveSyncUiCheck() {
 
     // Open QR Modal
     await page.getByRole("button", { name: "Live View QR" }).click();
-    const modal = page.getByRole("dialog", { name: "Live Judge QR Sync" });
+    const modal = page.getByRole("dialog", { name: "Live Counter QR Sync" });
     await modal.waitFor({ state: "visible" });
     await modal.getByText(/party names, entry status, original command text/).waitFor();
     await modal.getByRole("button", { name: /Generate 7-day read-only link and QR/ }).click();
@@ -198,14 +198,14 @@ async function runLiveSyncUiCheck() {
     await legacyCtx.close();
     console.log("PASS  Legacy vyaparvani.shopId.v1 keeps its shop code");
 
-    // Open Judge Live View in second tab (wait briefly for PATEL-1 debounced PUT sync)
+    // Open Live View in second tab (wait briefly for PATEL-1 debounced PUT sync)
     await page.waitForTimeout(1100);
     const fullLiveUrl = updatedLiveHref.startsWith("http") ? updatedLiveHref : `${base}${updatedLiveHref}`;
     await judgePage.goto(fullLiveUrl, { waitUntil: "networkidle" });
     await judgePage.getByRole("heading", { name: "Patel Super Store" }).waitFor({ state: "visible" });
     await judgePage.getByText("Gupta Store", { exact: true }).first().waitFor({ state: "visible" });
     await judgePage.getByText("₹290").first().waitFor({ state: "visible" });
-    console.log("PASS  Judge Live View (/live?shop=...) loaded live synced store data");
+    console.log("PASS  Live View (/live?shop=...) loaded live synced store data");
 
     // Add second entry on main counter and verify /live auto-polls within 4s
     await input.fill("Sharma kirana se 300 wasooli");
@@ -215,22 +215,7 @@ async function runLiveSyncUiCheck() {
 
     await judgePage.getByText("Sharma Kirana").first().waitFor({ state: "visible", timeout: 6000 });
     await judgePage.getByText("₹300").first().waitFor({ state: "visible", timeout: 6000 });
-    console.log("PASS  Judge Live View auto-synced 2nd entry over 2s polling without reload");
-
-    // Seeded demo mode /?demo=1 + Reset demo button
-    const demoPage = await context.newPage();
-    await demoPage.goto(`${base}/?demo=1`, { waitUntil: "networkidle" });
-    await demoPage.getByText("Gupta Store", { exact: true }).first().waitFor({ state: "visible" });
-    await demoPage.getByText("Bhalla Mart", { exact: true }).first().waitFor({ state: "visible" });
-    const resetBtn = demoPage.getByRole("button", { name: "Reset demo" });
-    await resetBtn.waitFor({ state: "visible" });
-    await demoPage.locator("article").first().getByRole("button", { name: "More actions" }).click();
-    await demoPage.locator("article").first().getByRole("button", { name: "Delete" }).click();
-    await resetBtn.click();
-    await demoPage.getByText("Gupta Store", { exact: true }).first().waitFor({ state: "visible" });
-    await demoPage.getByText("Bhalla Mart", { exact: true }).first().waitFor({ state: "visible" });
-    await demoPage.close();
-    console.log("PASS  Seeded /?demo=1 (Gupta Store, Bhalla Mart, Khata) & Reset demo restores state");
+    console.log("PASS  Live View auto-synced 2nd entry over 2s polling without reload");
 
     console.log("\nAll M8 Live Store Sync, QR View & PWA checks passed!");
   } finally {
