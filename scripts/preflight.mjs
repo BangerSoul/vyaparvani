@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Finale morning preflight script: verifies health, parse latency, Kannada SKU, Q&A intent,
-// /api/store PUT+GET round-trip, /live SSR shop rendering, sw.js & manifest.webmanifest.
+// /api/store owner write, disabled public views, sw.js & manifest.webmanifest.
 // Usage: node scripts/preflight.mjs [baseUrl]
 
 import { deriveShopId } from "../src/lib/shop-identity.ts";
@@ -84,7 +84,7 @@ const preflightToken = `wt-pre-${Date.now().toString(36)}`;
 // New shop ids must be derived from the writer's token (CODE-<hash tag>).
 const preflightShop = deriveShopId("PREFLIGHT", preflightToken);
 
-await check(`PUT then GET /api/store round-trips shop=${preflightShop}`, async () => {
+await check(`authenticated PUT /api/store persists shop=${preflightShop}`, async () => {
   const token = preflightToken;
   const putRes = await fetch(`${base}/api/store`, {
     method: "PUT",
@@ -101,21 +101,24 @@ await check(`PUT then GET /api/store round-trips shop=${preflightShop}`, async (
     }),
   });
   assert(putRes.ok, `PUT HTTP ${putRes.status}`);
-  const getRes = await fetch(`${base}/api/store?shop=${preflightShop}&fresh=1`);
-  assert(getRes.ok, `GET HTTP ${getRes.status}`);
-  const snap = await getRes.json();
-  assert(snap.snapshot?.shopId === preflightShop, `shopId=${snap.snapshot?.shopId}`);
-  assert(snap.snapshot?.shopName === "Preflight Kirana", `shopName=${snap.snapshot?.shopName}`);
-  return `backend=${snap.backend}`;
+  const result = await putRes.json();
+  assert(result.snapshot?.shopId === preflightShop, `shopId=${result.snapshot?.shopId}`);
+  assert(result.snapshot?.shopName === "Preflight Kirana", `shopName=${result.snapshot?.shopName}`);
+  assert(result.snapshot?.writeToken === undefined, "writeToken must not be returned");
+  return `backend=${result.backend}`;
 });
 
-await check(`GET /live?shop=${preflightShop} renders & includes shop id`, async () => {
-  const res = await fetch(`${base}/live?shop=${preflightShop}`);
-  assert(res.ok, `HTTP ${res.status}`);
-  const html = await res.text();
-  assert(html.includes("VyaparVani Live View"), "Missing VyaparVani Live View title");
-  assert(html.includes(preflightShop), `HTML missing shop=${preflightShop}`);
-  return "SSR HTML verified";
+await check("public store reads and Live View are unavailable and uncached", async () => {
+  const res = await fetch(`${base}/api/store?shop=${preflightShop}`);
+  assert(res.status === 410, `GET /api/store HTTP ${res.status}`);
+  assert(res.headers.get("cache-control")?.includes("no-store"), "store denial must be no-store");
+  const liveRes = await fetch(`${base}/live?shop=${preflightShop}`);
+  assert(liveRes.ok, `GET /live HTTP ${liveRes.status}`);
+  assert(liveRes.headers.get("cache-control")?.includes("no-store"), "Live View page must be no-store");
+  const html = await liveRes.text();
+  assert(html.includes("Live View unavailable"), "Missing unavailable message");
+  assert(!html.includes("Preflight Kirana"), "Live View HTML must not expose the shop snapshot");
+  return "owner write preserved; public response contains no shop data";
 });
 
 await check("/sw.js & /manifest.webmanifest valid & served", async () => {

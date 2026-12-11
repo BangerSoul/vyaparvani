@@ -3,6 +3,7 @@
 // Usage: node scripts/test-m7.mjs [baseUrl]
 
 import { createRequire } from "node:module";
+import { readFile } from "node:fs/promises";
 
 const require = createRequire(import.meta.url);
 const base = (process.argv[2] || "http://localhost:3000").replace(/\/$/, "");
@@ -18,11 +19,20 @@ async function launchBrowser() {
 
 async function run() {
   const browser = await launchBrowser();
-  const context = await browser.newContext();
+  const context = await browser.newContext({ acceptDownloads: true });
   const page = await context.newPage();
 
   try {
+    await page.addInitScript(() => {
+      window.__printCalls = 0;
+      window.print = () => {
+        window.__printCalls += 1;
+      };
+    });
     await page.goto(base, { waitUntil: "networkidle" });
+    await page.getByRole("button", { name: "Settings" }).click();
+    await page.getByRole("textbox", { name: "Business name" }).fill("Demo Kirana");
+    await page.getByRole("button", { name: "Settings" }).click();
 
     const input = page.locator("#typed");
     const submitBtn = page.getByRole("button", { name: "Bhejiye" });
@@ -57,8 +67,11 @@ async function run() {
     await sharmaCard.getByRole("button", { name: "Kaccha Bill" }).click();
     const modal = page.getByRole("dialog", { name: "Kaccha Bill" });
     await modal.waitFor({ state: "visible" });
+    const desktopOverflow = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
+    assert(!desktopOverflow, "desktop bill modal must not overflow horizontally");
     const modalText = await modal.innerText();
     assert(modalText.includes("Sharma Kirana"), "Modal should show party Sharma Kirana");
+    assert(modalText.includes("Demo Kirana"), "Modal should show the saved Business Name");
     assert(modalText.includes("₹280"), "Modal should show ₹280 bill total");
     assert(modalText.includes("SKU rate-card estimate"), "Modal should label catalog-estimated amount");
     assert(modalText.includes("not a tax invoice"), "Modal should say Kaccha Bill is not a tax invoice");
@@ -68,9 +81,41 @@ async function run() {
     const waText = decodeURIComponent(waHref || "");
     assert(waText.includes("not a tax invoice") && waText.includes("SKU rate-card estimate: ₹280"), "WhatsApp bill must identify estimate and tax status");
     assert(waText.includes("Khata / udhaar amount from SKU estimate: ₹280"), "WhatsApp bill must explain credit basis");
+    await page.setViewportSize({ width: 390, height: 844 });
+    const mobileOverflow = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
+    assert(!mobileOverflow, "mobile bill modal must not overflow horizontally");
+    const tooSmallControls = await modal.locator("button, a").evaluateAll((controls) =>
+      controls
+        .filter((control) => {
+          const rect = control.getBoundingClientRect();
+          return rect.width > 0 && rect.height > 0 && rect.height < 44;
+        })
+        .map((control) => control.textContent?.trim() || control.getAttribute("aria-label")),
+    );
+    assert(tooSmallControls.length === 0, `mobile bill controls below 44px: ${tooSmallControls.join(", ")}`);
+    const imageButton = modal.getByRole("button", { name: "Share / download bill image" });
+    await imageButton.focus();
+    const pngDownload = page.waitForEvent("download");
+    await imageButton.press("Enter");
+    const imageDownload = await pngDownload;
+    const pngPath = await imageDownload.path();
+    assert(pngPath, "bill PNG download path missing");
+    const png = await readFile(pngPath);
+    assert(
+      [...png.subarray(0, 8)].join(",") === "137,80,78,71,13,10,26,10",
+      "bill export must be a PNG image",
+    );
+    assert(png.readUInt32BE(16) === 1520, "bill image should have print-quality width");
+    const printButton = modal.getByRole("button", { name: "Print Receipt" });
+    await printButton.focus();
+    await printButton.press("Enter");
+    assert(
+      (await page.evaluate(() => window.__printCalls)) === 1,
+      "print fallback should invoke window.print",
+    );
     await modal.getByRole("button", { name: "Close Kaccha Bill" }).click();
     assert((await modal.count()) === 0, "Modal should close cleanly");
-    console.log("PASS  Kaccha Bill modal & WhatsApp itemized bill link");
+    console.log("PASS  Branded Kaccha Bill, WhatsApp, downloadable PNG, and print fallback");
 
     // 4. Create a draft BEFORE rate edit to verify live draft recalculation vs frozen confirmed bills
     await input.fill("Patel mart ko 1 kilo chawal");

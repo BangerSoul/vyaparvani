@@ -132,7 +132,7 @@ const MAX_STORED_STOCK = 200;
 
 // Every snapshot coming from a client PUT or from a storage backend goes through
 // these two sanitizers. Schema failures drop the row instead of persisting a
-// shape that /live cannot render (a string `items` field used to 500 the page).
+// shape that the counter cannot render (a string `items` field used to 500 views).
 export function sanitizeStoredEntries(raw: unknown): Entry[] {
   if (!Array.isArray(raw)) return [];
   const out: Entry[] = [];

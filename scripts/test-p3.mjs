@@ -36,7 +36,7 @@ await test("REC-13: html[lang='hi-Latn'], zero BYOK UI in Settings diagnostics, 
 
     // 3. Optional voice controls + ambiguous draft Clarify/Cancel + mixed order/udhaar entry
     await page.getByRole("button", { name: "More voice options" }).click();
-    await page.getByLabel(/Wispr Flow Dictation Mode/i).waitFor({ timeout: 5000 });
+    await page.getByLabel(/Optional Wispr Flow dictation/i).waitFor({ timeout: 5000 });
 
     const input = page.locator("#typed");
     const submitBtn = page.getByRole("button", { name: "Bhejiye" });
@@ -253,6 +253,47 @@ await test("Voice resilience: 'kg chawal gupta ji ko bhejdo', inline card Update
   }
 });
 
+await test("Built-in microphone permission denial explains recovery and keeps typing available", async () => {
+  const browser = await launchBrowser();
+  try {
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    const page = await context.newPage();
+    await page.addInitScript(() => {
+      if (navigator.mediaDevices) {
+        navigator.mediaDevices.getUserMedia = () => Promise.reject(new Error("NotAllowedError"));
+      }
+      class FakeDeniedSpeechRecognition {
+        lang = "hi-IN";
+        interimResults = true;
+        continuous = true;
+        onresult = null;
+        onend = null;
+        onerror = null;
+        start() {
+          setTimeout(() => {
+            this.onerror?.({ error: "not-allowed" });
+            this.onend?.();
+          }, 30);
+        }
+        stop() {}
+        abort() {}
+      }
+      window.SpeechRecognition = FakeDeniedSpeechRecognition;
+      window.webkitSpeechRecognition = FakeDeniedSpeechRecognition;
+    });
+    await page.goto(base, { waitUntil: "networkidle" });
+    await page.getByRole("button", { name: "Start recording" }).click();
+    const alert = page.getByRole("alert");
+    await alert.getByText(/Allow it in browser site settings, reload, or type below/i).waitFor();
+    await page.locator("#typed").fill("5 kg chawal Verma store ko bhej do");
+    await page.getByRole("button", { name: "Bhejiye" }).click();
+    await page.locator("article", { hasText: "Verma Store" }).first().waitFor({ timeout: 10000 });
+    console.log("PASS microphone permission denial gives browser recovery steps and typed fallback remains functional");
+  } finally {
+    await browser.close();
+  }
+});
+
 await test("P0-2: Mic meter visible while listening, barge-in cancels speech, 1-tap voice auto-submits cleanly even with getUserMedia blocked", async () => {
   const browser = await launchBrowser();
   try {
@@ -307,12 +348,22 @@ await test("P0-2: Mic meter visible while listening, barge-in cancels speech, 1-
     });
 
     await page.goto(base, { waitUntil: "networkidle" });
+    await page.getByRole("button", { name: "More voice options" }).click();
+    await page.getByLabel(/Optional Wispr Flow dictation/i).check();
     await page.getByRole("button", { name: "Start recording" }).click();
 
     await page.getByRole("meter", { name: "Mic audio level" }).waitFor({ timeout: 3000 });
+    await page.getByText("“2 kg dal Gupta store ko bhej do”", { exact: true }).waitFor({ timeout: 3000 });
     await page.locator("article", { hasText: "Gupta Store" }).first().waitFor({ timeout: 10000 });
     assert.equal(parseCount, 1, "Single spoken sentence must produce exactly 1 /api/parse call");
     assert.ok((await page.evaluate(() => window.__cancelledSpeech)) >= 1, "Barge-in must cancel speechSynthesis");
+    const voiceDraft = await page.evaluate(() =>
+      JSON.parse(localStorage.getItem("vyaparvani.entries.v1") || "[]").find(
+        (entry) => entry.source === "2 kg dal Gupta store ko bhej do",
+      ),
+    );
+    assert.equal(voiceDraft?.status, "draft", "direct microphone input must produce a reviewable draft, not auto-confirm");
+    await page.locator("article", { hasText: "Gupta Store" }).first().getByRole("button", { name: "Confirm & save" }).waitFor();
   } finally {
     await browser.close();
   }

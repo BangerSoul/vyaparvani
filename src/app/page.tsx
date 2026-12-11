@@ -5,7 +5,6 @@ import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 import MicControl from "@/components/MicControl";
 import EntryCard from "@/components/EntryCard";
 import BillModal from "@/components/BillModal";
-import QrSyncModal from "@/components/QrSyncModal";
 import TranscriptDisplay, { type TranscriptDisplayHandle } from "@/components/TranscriptDisplay";
 import {
   buildWasooliEntry,
@@ -90,14 +89,6 @@ function getEntryIstDate(createdAt: string): string {
   return getIstDate(0, d);
 }
 
-/** Accept a pasted full shop id (CODE-<tag>) as just the code part. */
-function stripOwnTag(input: string, currentShopId: string): string {
-  const cleaned = input.trim();
-  const { tag } = splitShopId(currentShopId);
-  const suffix = tag ? `-${tag}` : "";
-  return suffix && cleaned.endsWith(suffix) ? cleaned.slice(0, -suffix.length) : cleaned;
-}
-
 export default function Home() {
   const [entries, setEntries] = useState<Entry[]>([]);
   const [hydrated, setHydrated] = useState(false);
@@ -120,7 +111,6 @@ export default function Home() {
   const [syncDetail, setSyncDetail] = useState("");
   const [syncRetry, setSyncRetry] = useState(0);
   const [storeBackend, setStoreBackend] = useState("local-json");
-  const [showQrModal, setShowQrModal] = useState(false);
   const [billEntryId, setBillEntryId] = useState<string | null>(null);
   const [showAddSku, setShowAddSku] = useState(false);
   const [newSkuName, setNewSkuName] = useState("");
@@ -1209,23 +1199,6 @@ export default function Home() {
   const handleClarifyEntry = useCallback((entry: Entry) => clarifyRef.current(entry), []);
   const handleOpenBill = useCallback((entry: Entry) => setBillEntryId(entry.id), []);
   const handleSpeakEntry = useCallback((entry: Entry) => speakEntryRef.current(entry), []);
-  const generateLiveShare = useCallback(async () => {
-    if (!writeToken || !shopId) throw new Error("Wait for the shop write authorization to load.");
-    const response = await fetch("/api/store/share", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "x-shop-token": writeToken },
-      body: JSON.stringify({ shopId }),
-    });
-    const data = (await response.json().catch(() => ({}))) as {
-      url?: string;
-      expiresAt?: string;
-      error?: string;
-    };
-    if (!response.ok || !data.url || !data.expiresAt) {
-      throw new Error(data.error || "Could not generate the read-only link.");
-    }
-    return { url: data.url, expiresAt: data.expiresAt };
-  }, [shopId, writeToken]);
   const handleQuickClarify = useCallback(
     (target: Entry, reply: string) => void parseAndAddRef.current(reply, { targetClarifyEntry: target }),
     [],
@@ -1332,14 +1305,6 @@ export default function Home() {
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            aria-label="Share Live View"
-            onClick={() => setShowQrModal(true)}
-            className="min-h-12 rounded-xl bg-ink px-4 py-2.5 text-sm font-bold text-white hover:opacity-90"
-          >
-            Share Live View
-          </button>
-          <button
-            type="button"
             aria-expanded={showSetup}
             onClick={() => setShowSetup((v) => !v)}
             className={[
@@ -1361,12 +1326,13 @@ export default function Home() {
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <label className="flex min-h-12 items-center gap-2 rounded-xl border border-line bg-surface px-3 py-1 text-sm">
-              <span className="font-semibold text-inkSoft">Shop name:</span>
+              <span className="font-semibold text-inkSoft">Business name:</span>
               <input
                 type="text"
-                aria-label="Shop name"
+                aria-label="Business name"
                 value={shopName}
                 onChange={(e) => setShopName(e.target.value)}
+                maxLength={60}
                 className="min-h-11 w-40 bg-transparent py-1.5 text-base font-bold text-ink focus:outline-none sm:w-52"
               />
             </label>
@@ -1427,7 +1393,7 @@ export default function Home() {
                         ? usingWhisper
                           ? "Active — browser voice blocked hone par audio upload chal raha hai."
                           : "Ready — browser voice na chale toh audio backup apne aap chalega."
-                        : "Offline — browser mic na chale toh neeche type karein ya Wispr Flow use karein."}
+                        : "Offline — microphone unavailable; type an entry or use device dictation."}
                   </p>
                 </div>
                 <div className="rounded-xl border border-line bg-white p-3 text-sm">
@@ -1468,9 +1434,7 @@ export default function Home() {
               onStop={() => setStatus((s) => (s === "listening" ? "idle" : s))}
               onResult={(final, interim) => transcriptBoxRef.current?.set((final + interim).trim())}
               onSessionEnd={(finalText) => {
-                if ((handsFreeRef.current || !wisprMode) && finalText.trim()) {
-                  void parseAndAdd(finalText);
-                }
+                if (finalText.trim()) void parseAndAdd(finalText);
               }}
               onError={(m) => {
                 const browserMicUnavailable =
@@ -1483,7 +1447,7 @@ export default function Home() {
                 if (browserMicUnavailable) {
                   if (m === "language-not-supported" || !webSpeechSupported) {
                     setLangMicHint(
-                      `${selectedLang.label} (${selectedLang.speechLang}) ka browser mic support nahi hai — neeche type karein ya Wispr Flow use karein.`,
+                      `${selectedLang.label} (${selectedLang.speechLang}) ka browser mic support nahi hai — neeche type karein ya device dictation use karein.`,
                     );
                   }
                   if (cloudAiEnabled) {
@@ -1495,16 +1459,20 @@ export default function Home() {
                   } else {
                     setErrorMsg(
                       m === "not-allowed"
-                        ? "Mic ki permission nahi mili — browser allow karein ya neeche type karein"
+                        ? "Microphone permission was denied. Allow it in browser site settings, reload, or type below."
                         : m === "language-not-supported"
-                          ? `${selectedLang.label} (${selectedLang.speechLang}) ka browser mic support nahi hai — neeche type karein ya Wispr Flow use karein`
+                          ? `${selectedLang.label} (${selectedLang.speechLang}) ka browser mic support nahi hai — neeche type karein ya device dictation use karein`
                           : `Browser speech (${m}) uplabdh nahi hai — Whisper fallback offline hai, neeche type karke entry banayein`,
                     );
                     setStatus("error");
                   }
                   return;
                 }
-                setErrorMsg(m === "not-allowed" ? "Mic ki permission nahi mili." : `Mic error: ${m}`);
+                setErrorMsg(
+                  m === "not-allowed"
+                    ? "Microphone permission was denied. Allow it in browser site settings, reload, or type below."
+                    : `Voice input failed (${m}). Check your connection and microphone permission, then retry or type below.`,
+                );
                 if (m !== "no-speech") setStatus("error");
               }}
             />
@@ -1618,7 +1586,7 @@ export default function Home() {
                   : wisprPending
                     ? "Pause detect hua — rukne par auto-parse hoga"
                     : wisprMode
-                      ? "Wispr Flow active — poora vaakya boliye"
+                      ? "Optional device dictation input"
                       : "Ya type karke boliye"}
               </label>
               <input
@@ -1644,7 +1612,7 @@ export default function Home() {
                   clarifyingEntry
                     ? "Jawaab likhein (jaise: 5 kg Verma store)..."
                     : wisprMode
-                      ? "Wispr Flow active — poora vaakya boliye..."
+                      ? "Use your device dictation here, or tap the microphone above."
                       : `Ya type karein (${selectedLang.sample})...`
                 }
                 defaultValue=""
@@ -1694,7 +1662,7 @@ export default function Home() {
                     onChange={(e) => setWisprMode(e.target.checked)}
                     className="h-6 w-6 rounded border-line accent-saffron"
                   />
-                  <span>Wispr Flow Dictation Mode</span>
+                  <span>Optional Wispr Flow dictation</span>
                 </label>
 
                 <button
@@ -1703,7 +1671,7 @@ export default function Home() {
                   onClick={() => setShowDictionary((v) => !v)}
                   className="min-h-11 rounded-lg border border-line bg-white px-3 py-2 font-semibold text-ink hover:bg-[#F3EDE0]"
                 >
-                  Kirana dictionary (Wispr Flow)
+                  Kirana terms for Wispr Flow
                 </button>
 
                 {mounted && cloudAiEnabled && (
@@ -1724,6 +1692,12 @@ export default function Home() {
                 )}
               </div>
 
+              <p className="text-sm text-inkSoft">
+                Wispr Flow is an optional external dictation app. This website cannot launch or control it; focus
+                the text field and use your device or Wispr Flow dictation. The built-in microphone above works
+                independently.
+              </p>
+
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-inkSoft">
                 <span>
                   Whisper fallback:{" "}
@@ -1741,7 +1715,7 @@ export default function Home() {
                 <div className="rounded-lg border border-line bg-white p-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <p className="font-semibold text-ink">
-                      Wispr Flow custom dictionary terms (Hinglish kirana)
+                      Copy these Hinglish kirana terms into Wispr Flow yourself
                     </p>
                     <button
                       type="button"
@@ -2495,18 +2469,6 @@ export default function Home() {
           </div>
         )}
       </section>
-
-      {showQrModal && (
-        <QrSyncModal
-          shopCode={shopCode}
-          shopName={shopName}
-          backendLabel={storeBackend}
-          entries={entries}
-          onGenerateShare={generateLiveShare}
-          onChangeShopCode={(nextCode) => setShopCode(sanitizeShopCode(stripOwnTag(nextCode, shopId)))}
-          onClose={() => setShowQrModal(false)}
-        />
-      )}
 
       {billEntry && (
         <BillModal

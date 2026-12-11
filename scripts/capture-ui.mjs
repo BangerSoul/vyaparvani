@@ -122,10 +122,7 @@ try {
     await page.locator("h2", { hasText: "Khata (Parties)" }).waitFor({ timeout: 5000 });
     await snap(page, "09-khata.png");
 
-    // 7. QR Live Sync modal
-    await page.getByRole("button", { name: "Share Live View" }).click();
-    await page.getByRole("dialog", { name: "Live Counter QR Sync" }).waitFor({ timeout: 5000 });
-    await snap(page, "10-qr-live-modal.png");
+    // Sharing is intentionally disabled; the walkthrough ends with local counter views.
 
     const resolvedGif = resolve(gifOut);
     mkdirSync(dirname(resolvedGif), { recursive: true });

@@ -4,7 +4,7 @@
 
 ### **Bolo, samajh gaya, likh diya.**
 
-*A voice-first kirana counter OS for India — speak naturally in Hinglish, Hindi, Kannada, Tamil, Telugu, Marathi, or English to capture billed orders, Khata balances, stock, Kaccha Bills, and live QR counter sync with minimal typing.*
+*A voice-first kirana counter OS for India — speak naturally in Hinglish, Hindi, Kannada, Tamil, Telugu, Marathi, or English to capture billed orders, Khata balances, stock, and branded Kaccha Bills with minimal typing.*
 
 [![CI](https://github.com/BangerSoul/vyaparvani/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/BangerSoul/vyaparvani/actions/workflows/ci.yml)
 ![Next.js 15](https://img.shields.io/badge/Next.js-15-1F2A24?style=flat-square&logo=nextdotjs&logoColor=white)
@@ -26,15 +26,16 @@
 
 India's 13 million neighborhood kirana stores still hold ~88% of grocery retail, yet run on paper notebooks and memory because form-heavy POS apps interrupt customers waiting at the counter.
 
-**VyaparVani** turns natural shopkeeper speech — *"3 packet surf Gupta store ko bhej do aur unka 200 udhaar tha"* or *"ಗುಪ್ತಾ ಸ್ಟೋರ್ ಗೆ 3 ಕಿಲೋ ಸಕ್ಕರೆ ಕೊಡಿ"* — into itemized bills, signed **Khata** balances, deducted local inventory, printable/WhatsApp **Kaccha Bills**, and a real-time **QR-linked `/live` monitor** in seconds.
+**VyaparVani** turns natural shopkeeper speech — *"3 packet surf Gupta store ko bhej do aur unka 200 udhaar tha"* or *"ಗುಪ್ತಾ ಸ್ಟೋರ್ ಗೆ 3 ಕಿಲೋ ಸಕ್ಕರೆ ಕೊಡಿ"* — into reviewable itemized drafts, **Khata** balances, local inventory updates, and printable, downloadable, or WhatsApp **Kaccha Bills**.
 
 | Counter Problem | VyaparVani Workflow |
 |---|---|
 | Regional & mixed Hinglish speech | Parses **Hinglish, Devanagari, Kannada, Tamil, Telugu & Marathi** (`"ondu kg akki"`, `"udhaar pe"`, `"500/- wasooli"`) |
 | Paper bill & udhaar calculation | Editable **SKU Rate Card** computes itemized bills & supports **1-tap Bill-to-Khata** or spoken `"udhaar pe bhej do"` |
 | "How much does Gupta Store owe?" | **Voice Q&A** answers balance, stock level & daily sale summaries on screen and aloud (`hi-IN` TTS) without making a draft |
-| Phone / multi-device counter monitoring | Built-in **ISO QR modal** opens `/live?shop=...` with adaptive polling (`2.5s` active, `5s`–`10s` quiet backoff), `ETag`/`304`, and `1.5s` server read coalescing |
-| Zero API key / poor shop Wi-Fi | Starts cleanly with **zero-key Offline Local Parser**, **Wispr Flow Dictation Mode**, and **PWA offline cache** |
+| Hands-free order capture | A prominent built-in microphone captures speech and creates a reviewable draft; typing and optional external dictation remain available |
+| Private shop records | Shop-owner writes are authenticated; public QR sharing and all Live View reads are disabled |
+| Zero API key / poor shop Wi-Fi | Starts cleanly with the **Offline Local Parser**, optional external dictation, and **PWA offline cache** |
 
 ---
 
@@ -42,9 +43,9 @@ India's 13 million neighborhood kirana stores still hold ~88% of grocery retail,
 
 - **Server AI + Offline Local Backup:** Uses **Groq** (`GROQ_API_KEY` → `openai/gpt-oss-20b` with `qwen/qwen3.8-27b` fallback + `whisper-large-v3-turbo`) as the default server-managed cloud provider (with optional Gemini or OpenAI server fallback), requiring zero user API keys in the browser. Automatically degrades to the deterministic pan-India rule parser (`96/96` exact match) offline or on slow responses.
 - **Pan-India Languages & Voice Q&A:** Supports Hinglish, Hindi Devanagari, Kannada (`ಅಕ್ಕಿ`/`akki`), Tamil (`அரிசி`/`arisi`), Telugu (`బియ్యం`/`biyyam`), and Marathi (`साखर`/`sakhar`). Asking *"Gupta store ka kitna baki hai?"*, *"Chawal kitna bacha hai?"*, or *"Aaj ki total sale aur hisaab batao"* renders an instant answer card + voice readback.
-- **SKU Rate Card, Auto-Billing & Kaccha Bill:** Default prices per SKU with inline live rate editing (`₹/unit`), custom **`+ Add SKU`** creation, auto-computed order bills, **`Add ₹... to Khata`**, printable & WhatsApp **Kaccha Bill** modal, and **Day Close Register** with CSV export.
+- **SKU Rate Card, Auto-Billing & Kaccha Bill:** Default prices per SKU with inline live rate editing (`₹/unit`), custom **`+ Add SKU`** creation, auto-computed order bills, **`Add ₹... to Khata`**, and a Business-Name-branded printable, downloadable PNG, and WhatsApp **Kaccha Bill** modal. The bill distinguishes estimates from entered amounts and says it is not a tax invoice.
 - **Khata & Stock Pulse:** Signed party ledger (`Credit` vs `Wasooli`), 1-tap settlement, real-time stock deductions on confirmation, low-stock pills + WhatsApp distributor reorder, and `No-edit accuracy` live KPI tracking.
-- **QR Live Sync (`/live`) & Offline PWA:** Shop-scoped `/api/store` (`local-json` by default; optional Upstash Redis or Turso HTTP drivers for cloud deployments), pure-TS ISO 18004 SVG QR generator (`src/lib/qr.ts`), mobile auto-refreshing `/live?shop=...`, and PWA service worker (`public/sw.js`).
+- **Private Sync & Offline PWA:** Authenticated shop-owner writes to `/api/store` (`local-json` by default; optional Upstash Redis or Turso HTTP drivers for cloud deployments) and a PWA service worker (`public/sw.js`). Public reads, legacy/signed Live View URLs, and share-link creation return unavailable.
 
 ---
 
@@ -65,10 +66,9 @@ GROQ_API_KEY=gsk_...
 # GEMINI_API_KEY=AIza...
 # OPENAI_API_KEY=sk-...
 
-# Optional cloud store for /live sync across separate serverless instances (e.g. Vercel):
+# Optional cloud store for authenticated owner sync across serverless instances:
 # UPSTASH_REDIS_REST_URL=...
 # UPSTASH_REDIS_REST_TOKEN=...
-# LIVE_VIEW_SIGNING_SECRET=... # 32+ bytes; generate with: openssl rand -base64 32
 # (or TURSO_DATABASE_URL=... + TURSO_AUTH_TOKEN=...)
 ```
 
@@ -86,16 +86,17 @@ npm run dev
 | `GET /api/health` | Healthcheck returning `ok`, `mode` (`demo` local fallback / `model`), `provider`, and `storeBackend` |
 | `POST /api/parse` | Parses `utterance` (+ optional `existingEntry`) server-side via Groq (priority default), Gemini/OpenAI, or Offline local fallback |
 | `POST /api/transcribe` | Server voice fallback supporting Groq Whisper (`whisper-large-v3-turbo`), Gemini Audio, and OpenAI Whisper |
-| `GET \| PUT /api/store` | Shop-scoped counter state persistence (`local-json`, `upstash`, or `turso`) for `/live` sync |
+| `PUT /api/store` | Authenticated shop-owner counter state persistence (`local-json`, `upstash`, or `turso`); public reads are disabled |
+| `GET /api/store` | Returns `410 Gone` with `no-store`; no shop snapshot is returned |
+| `POST /api/store/share` and `/live` | Public sharing and viewing are disabled; previously issued links no longer expose data |
 | `GROQ_API_KEY` / `GEMINI_API_KEY` / `OPENAI_API_KEY` | Optional server-side AI keys (`GROQ_API_KEY` prioritized first; never exposed to browser UI) |
-| `LIVE_VIEW_SIGNING_SECRET` | Private 32+ byte HMAC secret for issuing 7-day read-only `/live` share links |
 
 ---
 
 ## Architecture & Resilience
 
 ```
-Mic / Wispr Flow Dictation Mode / Regional Typed Input
+Built-in Mic / Optional external dictation / Regional Typed Input
    │
    ├─► Web Speech API ──► blocked/Safari/Firefox ──► Groq Whisper / Gemini Audio / OpenAI Whisper ASR
    │
@@ -109,7 +110,7 @@ POST /api/parse (Zod contract + pan-India trade glossary + IST dates + Voice Q&A
 Counter Workspace + Auto-Sync
    ├── Auto-Billing & Kaccha Bill (SKU rate card, Bill-to-Khata, Print / WhatsApp Parchi)
    ├── Signed Khata + Stock Pulse + Day Close CSV + Distributor CSV
-   └── Debounced PUT /api/store ──► ISO SVG QR ──► Live View /live?shop=... (adaptive poll + ETag)
+   └── Debounced authenticated PUT /api/store (owner persistence; no public read path)
 ```
 
 ---
@@ -119,7 +120,7 @@ Counter Workspace + Auto-Sync
 Every push triggers [`.github/workflows/ci.yml`](.github/workflows/ci.yml), building both the Next.js standalone runtime and Docker image and executing automated test suites plus PDF deck validation:
 
 ```bash
-# First check to verify a running server (health, parse, Kannada, Q&A, /api/store, /live & PWA):
+# First check to verify a running server (health, parse, Kannada, Q&A, owner persistence, disabled Live View & PWA):
 node scripts/preflight.mjs http://127.0.0.1:3000
 
 # 96-case Golden Parser Eval (Hinglish, Hindi, Kannada, Tamil, Telugu, Marathi, English, Q&A & Continuations)
@@ -128,12 +129,12 @@ npm run eval -- http://127.0.0.1:3000
 # Core E2E Test Suites
 node scripts/test-p0.mjs http://127.0.0.1:3000          # Parser edge/clarify API checks
 node scripts/test-m3.mjs http://127.0.0.1:3000          # ASR, Khata, Stock & WhatsApp UI flows
-node scripts/test-p3.mjs http://127.0.0.1:3000          # BYOK, Mic VAD, mute & No-edit KPI checks
+node scripts/test-p3.mjs http://127.0.0.1:3000          # Built-in mic, typed fallback, mute & No-edit KPI checks
 node scripts/test-finale-e2e.mjs http://127.0.0.1:3000  # 4-beat end-to-end counter loop
 node scripts/test-providers.mjs http://127.0.0.1:3000   # Multi-provider & budget fallback checks
 node scripts/test-m6.mjs http://127.0.0.1:3000          # Pan-India, lang switcher & Voice Q&A UI checks
 node scripts/test-m7.mjs http://127.0.0.1:3000          # Rate card, Kaccha Bill, continuation & Day Close checks
-node scripts/test-m8.mjs http://127.0.0.1:3000          # /api/store sync, write-token guard, QR & /live checks
+node scripts/test-m8.mjs http://127.0.0.1:3000          # Owner sync, public-view denial, Business Name & PWA checks
 node scripts/bench-latency.mjs http://127.0.0.1:3000    # N=30 parse latency benchmark
 ```
 
@@ -163,7 +164,7 @@ GROQ_API_KEY=gsk_... node scripts/eval-audio.mjs http://127.0.0.1:3000
 1. **Multi-Language & Auto-Credit Order:** Speak *"Gupta store ko 5 kg chawal udhaar pe bhej do"* or *"ಗುಪ್ತಾ ಸ್ಟೋರ್ ಗೆ 3 ಕಿಲೋ ಸಕ್ಕರೆ ಕೊಡಿ"* → billed automatically from the SKU Rate Card (`₹58/kg = ₹290`), stock deducted, Khata credited on Confirm.
 2. **Voice Q&A:** Ask *"Gupta store ka kitna baki hai?"* or *"Chawal kitna bacha hai?"* → instant on-screen answer card + `hi-IN` spoken response without creating a draft.
 3. **Kaccha Bill & Clarify:** Tap **Kaccha Bill** to inspect/print or WhatsApp the itemized parchi; or trigger **Clarify kijiye** on `"chawal bhej do"` to patch an incomplete draft in place.
-4. **Day Close & QR Live Counter View:** Tap **Share Live View** and scan the expiring QR on any phone to watch orders, bills, and Khata update on `/live?shop=...` with bandwidth-saving `ETag`/`304` adaptive sync, then download the **Day Close CSV**.
+4. **Day Close & Private Records:** Download the **Day Close CSV**. Counter data remains in the shop owner's authenticated workspace; there is no public QR or Live View sharing.
 
 ---
 
@@ -171,10 +172,9 @@ GROQ_API_KEY=gsk_... node scripts/eval-audio.mjs http://127.0.0.1:3000
 
 Before live audience demos on Vercel, an authorized maintainer should verify:
 
-1. **Free-Tier Upstash Redis + Edge CDN Coalescing:** Uses a single free-tier Upstash Redis database (`UPSTASH_REDIS_REST_URL` & `UPSTASH_REDIS_REST_TOKEN` across `production` and `preview`) with automatic environment prefix isolation (`vyaparvani:shop:*` in Production vs `vyaparvani:preview:shop:*` with 24h TTL on Preview), paired with `Cache-Control: public, max-age=0, s-maxage=3, stale-while-revalidate=5` on `/api/store` reads so thousands of stage `/live` phones hit Vercel's Edge CDN (`~20` Upstash commands/min instead of `40,000`/min). **Alternative free-tier driver built in:** Turso (`TURSO_DATABASE_URL` + `TURSO_AUTH_TOKEN`, 500M reads/mo free).
+1. **Shop-owner persistence:** Configure Upstash (`UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`) or Turso (`TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN`) if durable serverless persistence is required. Public reads and Live View sharing are disabled.
 2. **Server-Side Groq AI (`GROQ_API_KEY`):** Configure `GROQ_API_KEY` in Vercel (`production` & `preview`) so `openai/gpt-oss-20b` + `whisper-large-v3-turbo` run server-side with zero BYOK UI and `96/96` deterministic offline backup.
-3. **Set `LIVE_VIEW_SIGNING_SECRET` (`production` & `preview`):** Private 32+ byte HMAC secret (`openssl rand -base64 32`) for issuing expiring 7-day read-only `/live` share links.
-4. **Verify Health & Credential Hygiene:** Confirm `GET https://<your-deploy>/api/health` reports `"mode":"model","provider":"groq","storeBackend":"upstash"`. Rotate any credential pasted into screenshots/logs after stage evaluation.
+3. **Verify Health & Credential Hygiene:** Confirm `GET https://<your-deploy>/api/health` reports `"mode":"model","provider":"groq","storeBackend":"upstash"`. Rotate any credential pasted into screenshots/logs after stage evaluation.
 
 ---
 
@@ -194,20 +194,18 @@ vyaparvani/
 │   ├── app/
 │   │   ├── api/health/route.ts     # Health, active AI provider, and store backend status
 │   │   ├── api/parse/route.ts      # Multi-provider NL parser, Q&A intent & Demo fallback
-│   │   ├── api/store/route.ts      # Shop-scoped state persistence for /live sync
+│   │   ├── api/store/route.ts      # Authenticated writes; public reads return unavailable
 │   │   ├── api/transcribe/route.ts # Groq Whisper, Gemini Audio, and OpenAI Whisper ASR
-│   │   ├── live/page.tsx           # Adaptive-polling (ETag/304) mobile live counter view
+│   │   ├── live/page.tsx           # Non-sensitive unavailable page for old Live View URLs
 │   │   └── page.tsx                # Two-column product counter shell, Q&A, Rate Card & Day Close
 │   ├── components/
-│   │   ├── BillModal.tsx           # Printable & WhatsApp Kaccha Bill modal
+│   │   ├── BillModal.tsx           # Branded print, PNG, and WhatsApp Kaccha Bill
 │   │   ├── EntryCard.tsx           # Structured card with itemized bill, Khata action & clarify
-│   │   ├── MicControl.tsx          # Speech & Wispr Flow mic controller
-│   │   └── QrSyncModal.tsx         # Offline ISO 18004 QR modal for /live?shop=...
+│   │   └── MicControl.tsx          # Built-in speech input and mic controller
 │   └── lib/
 │       ├── ai-provider.ts          # Groq / Gemini / OpenAI key detection & REST runners
 │       ├── demo-parser.ts          # Zero-key pan-India parser, Q&A intent & clarify merge
 │       ├── inventory.ts            # SKU Stock Pulse, editable unit rates & auto-billing
-│       ├── qr.ts                   # Pure-TS ISO 18004 QR SVG generator (zero dependencies)
 │       ├── schema.ts               # Zod contracts, glossary & IST SYSTEM_PROMPT builder
 │       ├── server-store.ts         # Local JSON / Upstash Redis / Turso REST persistence
 │       ├── share.ts                # Kaccha Bill WhatsApp, Khata WhatsApp & Day Close CSV
@@ -222,7 +220,7 @@ vyaparvani/
 ## Known Limitations
 
 - **Real phone audio WER pending field recording:** `eval/audio/` currently includes 6 synthetic WAV placeholders (`--transcripts` passes `6/6` in CI); replace/append real counter recordings to measure live Whisper WER.
-- **Live View access:** new QR links are signed, read-only capabilities that expire after 7 days; `LIVE_VIEW_SIGNING_SECRET` must be set to a private random value of at least 32 bytes. The preview warns that party names, commands, item details, and amounts are visible. Existing `/live?shop=...` links remain public for compatibility and should be replaced with a newly generated link.
+- **Public Live View and QR sharing:** disabled. Legacy shop-only links, previously signed links, and new share requests do not return shop data.
 - **Serverless persistence without Redis/Turso:** On Vercel without `UPSTASH_REDIS_REST_*` or `TURSO_*` env vars, `/api/store` stores snapshots in ephemeral container `/tmp` (`local-json`); local `docker compose up` persists in the container filesystem.
-- **Browser Web Speech availability:** Chrome on desktop supports `hi-IN` best; for regional languages (`kn-IN`, `ta-IN`, `te-IN`, `mr-IN`) or Safari/Firefox, VyaparVani surfaces an inline Hinglish fallback hint and routes seamlessly via typed input, Wispr Flow Dictation Mode, or Groq/Gemini/OpenAI Whisper ASR.
+- **Browser speech support and permissions:** Speech recognition and microphone access vary by browser, language, HTTPS, and permission settings. When browser speech is unavailable, the app may use configured server-side Whisper; if microphone permission is denied, allow it in browser site settings or use the typed field. Optional Wispr Flow/device dictation is external and the website cannot launch or control it. Hands-free behavior is off by default.
 

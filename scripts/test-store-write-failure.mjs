@@ -33,7 +33,7 @@ assert.equal(putBody.localBackup?.stored, true, "failed cloud write should repor
 
 const get = await fetch(`${base}/api/store?shop=${encodeURIComponent(shopId)}`);
 const getBody = await get.json();
-assert.equal(get.status, 200);
-assert.equal(getBody.snapshot?.shopName, "Fallback Test Shop", "local backup should remain readable");
+assert.equal(get.status, 410, "public reads must remain disabled even when a local backup exists");
+assert.equal(getBody.snapshot, undefined, "public read denial must not expose the local backup");
 
-console.log("PASS  failed Upstash write returns 503 and preserves local backup");
+console.log("PASS  failed Upstash write reports retained local backup without exposing it through public reads");

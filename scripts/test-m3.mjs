@@ -174,7 +174,7 @@ await test("Playwright M3 UI flows: Wispr/Hands-free defaults, stock deduction, 
 
     // Expand optional voice controls to test Wispr/Hands-free defaults and dictionary
     await page.getByRole("button", { name: "More voice options" }).click();
-    const wisprToggle = page.getByLabel(/Wispr Flow Dictation Mode/i);
+    const wisprToggle = page.getByLabel(/Optional Wispr Flow dictation/i);
     const handsFreeToggle = page.getByLabel(/Hands-free mode/i);
     await wisprToggle.waitFor({ timeout: 10000 });
     assert.equal(await wisprToggle.isChecked(), false);
@@ -192,7 +192,7 @@ await test("Playwright M3 UI flows: Wispr/Hands-free defaults, stock deduction, 
     assert.equal(await handsFreeToggle.isChecked(), false);
 
     // Dictionary drawer expands
-    await page.getByRole("button", { name: "Kirana dictionary (Wispr Flow)" }).click();
+    await page.getByRole("button", { name: "Kirana terms for Wispr Flow" }).click();
     await page.getByText("drib", { exact: true }).waitFor({ timeout: 5000 });
 
     // Confirm 3 packet surf order + 200 udhaar -> deducts surf (4 -> 1) -> low-stock alert
