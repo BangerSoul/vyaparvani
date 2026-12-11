@@ -1,18 +1,10 @@
 #!/usr/bin/env node
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { chromium } from "playwright";
 
 async function launchBrowser() {
-  try {
-    return await chromium.launch({ headless: true });
-  } catch (err) {
-    if (existsSync("/usr/bin/google-chrome")) {
-      return await chromium.launch({ executablePath: "/usr/bin/google-chrome", headless: true });
-    }
-    throw err;
-  }
+  return chromium.launch({ headless: true });
 }
 
 const base = process.argv[2] || "http://127.0.0.1:3000";
@@ -148,7 +140,8 @@ try {
   const entryText = new URL(entryWaHref).searchParams.get("text") || "";
   assert.ok(entryText.includes("Gupta Store"), `Unexpected Entry WA text: ${entryText}`);
   assert.ok(entryText.includes("3 packet surf"), `Unexpected Entry WA text: ${entryText}`);
-  assert.ok(entryText.includes("Udhaar / Baki: ₹200"), `Unexpected Entry WA text: ${entryText}`);
+  assert.ok(entryText.includes("Khata / udhaar amount entered: ₹200"), `Unexpected Entry WA text: ${entryText}`);
+  assert.ok(entryText.includes("SKU rate-card estimate: ₹66") && entryText.includes("not a tax invoice"), `Entry message should explain estimate basis: ${entryText}`);
   assert.ok(entryText.includes("VyaparVani"), `Unexpected Entry WA text: ${entryText}`);
 
   await page.getByRole("tab", { name: /Stock & Galla/i }).click();

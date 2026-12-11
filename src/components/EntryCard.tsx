@@ -27,6 +27,7 @@ type EditDraft = {
   party: string;
   items: EntryItem[];
   amount: number | null;
+  amountOrigin?: "entered" | "catalog";
   dueDate: string;
 };
 
@@ -174,6 +175,12 @@ function EntryCard({
       party: draft.party.trim(),
       items: cleanedItems,
       amount: normalizedAmount,
+      amountOrigin:
+        normalizedAmount === null
+          ? undefined
+          : normalizedAmount !== entry.amount
+            ? "entered"
+            : entry.amountOrigin ?? "entered",
       dueDate: draft.dueDate.trim(),
     };
     const missing = computeMissingFromFields(cleaned);
@@ -511,13 +518,18 @@ function EntryCard({
                   );
                 })}
               </div>
-              {entry.amount !== null && bill && bill.total > 0 && entry.amount !== bill.total && (
+              {bill && bill.total > 0 && (
                 <p className="mt-1 text-xs font-semibold text-saffronDeep">
-                  {entry.ledgerAction === "credit_given"
-                    ? `Item bill: ₹${bill.total} · Ledger udhaar: ₹${entry.amount}`
-                    : entry.ledgerAction === "payment_received"
-                      ? `Item bill: ₹${bill.total} · Wasooli / Jama: ₹${entry.amount}`
-                      : `Cash order amount: ₹${entry.amount} (Catalog est: ₹${bill.total})`}
+                  SKU rate-card estimate: ₹{bill.total} · Not a tax invoice.
+                  {entry.amount !== null && entry.amount > 0 && (
+                    <> {entry.ledgerAction === "credit_given"
+                      ? entry.amountOrigin === "catalog"
+                        ? `Khata/udhaar from estimate: ₹${entry.amount}.`
+                        : `Khata/udhaar amount entered: ₹${entry.amount}.`
+                      : entry.ledgerAction === "payment_received"
+                        ? `Wasooli/payment amount entered: ₹${entry.amount}.`
+                        : `Cash amount entered: ₹${entry.amount}.`}</>
+                  )}
                 </p>
               )}
             </div>

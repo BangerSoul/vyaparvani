@@ -3,7 +3,6 @@
 // Usage: node scripts/test-m7.mjs [baseUrl]
 
 import { createRequire } from "node:module";
-import fs from "node:fs";
 
 const require = createRequire(import.meta.url);
 const base = (process.argv[2] || "http://localhost:3000").replace(/\/$/, "");
@@ -14,15 +13,7 @@ function assert(cond, msg) {
 
 async function launchBrowser() {
   const { chromium } = require("playwright");
-  try {
-    return await chromium.launch({ headless: true });
-  } catch (err) {
-    const sysChrome = "/usr/bin/google-chrome";
-    if (fs.existsSync(sysChrome)) {
-      return await chromium.launch({ executablePath: sysChrome, headless: true });
-    }
-    throw err;
-  }
+  return chromium.launch({ headless: true });
 }
 
 async function run() {
@@ -69,8 +60,14 @@ async function run() {
     const modalText = await modal.innerText();
     assert(modalText.includes("Sharma Kirana"), "Modal should show party Sharma Kirana");
     assert(modalText.includes("₹280"), "Modal should show ₹280 bill total");
+    assert(modalText.includes("SKU rate-card estimate"), "Modal should label catalog-estimated amount");
+    assert(modalText.includes("not a tax invoice"), "Modal should say Kaccha Bill is not a tax invoice");
+    assert(modalText.includes("Khata / udhaar amount from SKU estimate"), "Credit amount basis should be explicit");
     const waHref = await modal.getByRole("link", { name: "WhatsApp Bill Bhejein" }).getAttribute("href");
     assert(waHref && waHref.startsWith("https://wa.me/?text="), "Modal WhatsApp link invalid");
+    const waText = decodeURIComponent(waHref || "");
+    assert(waText.includes("not a tax invoice") && waText.includes("SKU rate-card estimate: ₹280"), "WhatsApp bill must identify estimate and tax status");
+    assert(waText.includes("Khata / udhaar amount from SKU estimate: ₹280"), "WhatsApp bill must explain credit basis");
     await modal.getByRole("button", { name: "Close Kaccha Bill" }).click();
     assert((await modal.count()) === 0, "Modal should close cleanly");
     console.log("PASS  Kaccha Bill modal & WhatsApp itemized bill link");
@@ -106,7 +103,7 @@ async function run() {
     console.log("PASS  Editable SKU rate card updates drafts (₹70) while confirmed bills stay frozen (₹290)");
 
     // 5. Aaj ka Hisaab summary strip checks (matches frozen billed total + Khata)
-    const hisaab = page.getByLabel("Aaj ka Hisaab");
+    const hisaab = page.getByRole("region", { name: "Aaj ka Hisaab" });
     await hisaab.waitFor({ state: "visible" });
     const hisaabText = await hisaab.innerText();
     assert(hisaabText.includes("₹570"), `Expected Aaj Sales ₹570 (290+280), got: ${hisaabText}`);

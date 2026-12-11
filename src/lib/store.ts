@@ -11,6 +11,8 @@ export type Entry = {
   party: string;
   dueDate: string;
   amount: number | null;
+  /** Whether a monetary amount was spoken/typed or computed from the SKU rate card. */
+  amountOrigin?: "entered" | "catalog";
   confidence: number;
   missing: string[];
   clarification: string;
@@ -37,6 +39,7 @@ export function toDraft(parsed: ParsedEntry, source: string, mode: "demo" | "mod
     party: parsed.party,
     dueDate: parsed.dueDate,
     amount: parsed.amount,
+    ...(parsed.amount !== null ? { amountOrigin: "entered" as const } : {}),
     confidence: parsed.confidence,
     missing: Array.isArray(parsed.missing) ? parsed.missing : [],
     clarification: parsed.clarification,
@@ -57,6 +60,7 @@ export function buildWasooliEntry(party: string, amount: number): Entry {
     party: party.trim(),
     dueDate: "",
     amount,
+    amountOrigin: "entered",
     confidence: 1,
     missing: [],
     clarification: "",
@@ -90,6 +94,7 @@ export function buildSeededDemoData(): {
         party: "Gupta Store",
         dueDate: "",
         amount: 290,
+        amountOrigin: "catalog",
         confidence: 1,
         missing: [],
         clarification: "",
@@ -243,6 +248,9 @@ function normalizeEntry(raw: unknown): Entry | null {
     party: typeof e.party === "string" ? e.party : "",
     dueDate: typeof e.dueDate === "string" ? e.dueDate : "",
     amount: typeof e.amount === "number" && Number.isFinite(e.amount) ? e.amount : null,
+    ...(e.amountOrigin === "catalog" || e.amountOrigin === "entered"
+      ? { amountOrigin: e.amountOrigin }
+      : {}),
     confidence:
       typeof e.confidence === "number" && Number.isFinite(e.confidence)
         ? Math.min(1, Math.max(0, e.confidence))

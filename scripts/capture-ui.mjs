@@ -6,14 +6,7 @@ import { tmpdir } from "node:os";
 import { chromium } from "playwright";
 
 async function launchBrowser() {
-  try {
-    return await chromium.launch({ headless: true });
-  } catch (err) {
-    if (existsSync("/usr/bin/google-chrome")) {
-      return await chromium.launch({ executablePath: "/usr/bin/google-chrome", headless: true });
-    }
-    throw err;
-  }
+  return chromium.launch({ headless: true });
 }
 
 const args = process.argv.slice(2);

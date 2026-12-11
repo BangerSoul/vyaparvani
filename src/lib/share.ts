@@ -21,23 +21,26 @@ export function buildEntryWhatsAppMessage(
 
   if (entry.amount !== null && entry.amount > 0) {
     if (entry.ledgerAction === "payment_received") {
-      parts.push(`Wasooli / Jama: ₹${entry.amount} prapt hue.`);
+      parts.push(`Wasooli / payment amount entered: ₹${entry.amount} prapt hue.`);
     } else if (entry.ledgerAction === "credit_given") {
-      parts.push(`Udhaar / Baki: ₹${entry.amount}.`);
+      parts.push(
+        entry.amountOrigin === "catalog"
+          ? `Khata / udhaar amount from SKU estimate: ₹${entry.amount}.`
+          : `Khata / udhaar amount entered: ₹${entry.amount}.`,
+      );
     } else {
-      parts.push(`Raqam: ₹${entry.amount}.`);
+      parts.push(`Cash amount entered: ₹${entry.amount}.`);
     }
-  } else if (
+  }
+  if (
     entry.type === "order" &&
     typeof billTotal === "number" &&
     Number.isFinite(billTotal) &&
     billTotal > 0
   ) {
-    parts.push(
-      entry.ledgerAction === "credit_given"
-        ? `Udhaar Bill: ₹${billTotal}.`
-        : `Total Bill: ₹${billTotal}.`,
-    );
+    parts.push(`SKU rate-card estimate: ₹${billTotal} (Kaccha estimate, not a tax invoice).`);
+  } else if (entry.type === "order" && entry.items.length > 0) {
+    parts.push("Kaccha Bill estimate; this is not a tax invoice.");
   }
 
   parts.push("— VyaparVani");
@@ -144,20 +147,21 @@ export function buildKacchaBillMessage(
     .join("\n");
 
   const lines: string[] = [
-    `*${shopName} — Kaccha Bill*`,
+    `*${shopName} — Kaccha Bill / Estimate (not a tax invoice)*`,
     `Party: ${party}`,
     lineSummary,
   ];
   if (bill.total > 0) {
-    lines.push(`*Total Bill: ₹${bill.total}*`);
+    lines.push(`*SKU rate-card estimate: ₹${bill.total}*`);
   }
   if (entry.amount !== null && entry.amount > 0) {
-    const label =
-      entry.ledgerAction === "payment_received"
-        ? "Jama / Wasooli"
-        : entry.ledgerAction === "credit_given"
-          ? "Khata Udhaar"
-          : "Cash Amount";
+    const label = entry.ledgerAction === "payment_received"
+      ? "Wasooli / payment amount entered"
+      : entry.ledgerAction === "credit_given"
+        ? entry.amountOrigin === "catalog"
+          ? "Khata / udhaar amount from SKU estimate"
+          : "Khata / udhaar amount entered"
+        : "Cash amount entered";
     lines.push(`${label}: ₹${entry.amount}`);
   }
   if (entry.dueDate) {

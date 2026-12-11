@@ -29,6 +29,7 @@ assert.equal(put.status, 503, `failed cloud write should return 503; got ${put.s
 assert.equal(putBody.ok, false);
 assert.equal(putBody.backend, "upstash");
 assert.equal(putBody.durableSync, false);
+assert.equal(putBody.localBackup?.stored, true, "failed cloud write should report whether the local fallback was retained");
 
 const get = await fetch(`${base}/api/store?shop=${encodeURIComponent(shopId)}`);
 const getBody = await get.json();
