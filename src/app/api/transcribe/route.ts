@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
   ProviderHttpError,
-  providerDisplayName,
   resolveServerProvider,
+  sanitizeSecretText,
   transcribeWithProvider,
 } from "@/lib/ai-provider";
 
@@ -89,7 +89,7 @@ export async function POST(req: NextRequest) {
   const resolved = resolveServerProvider(headerKey, req.headers.get(PROVIDER_HEADER));
   if (!resolved) {
     return NextResponse.json(
-      { error: "Groq, Gemini, or OpenAI API key required for audio transcription" },
+      { error: "Server voice transcription is not configured" },
       { status: 400 },
     );
   }
@@ -102,7 +102,6 @@ export async function POST(req: NextRequest) {
   const started = performance.now();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TRANSCRIBE_TIMEOUT_MS);
-  const label = providerDisplayName(resolved.provider);
 
   try {
     const { text } = await transcribeWithProvider({
@@ -115,31 +114,34 @@ export async function POST(req: NextRequest) {
     });
     const durationMs = Math.max(1, Math.round(performance.now() - started));
     return NextResponse.json(
-      { text, provider: resolved.provider, durationMs },
+      { text, durationMs },
       { headers: { "X-Transcribe-Ms": String(durationMs) } },
     );
   } catch (err: unknown) {
     if (err instanceof ProviderHttpError) {
       if (err.statusCode === 401) {
         return NextResponse.json(
-          { error: `${label} API key galat hai` },
+          { error: "Voice transcription authentication failed" },
           { status: 401 },
         );
       }
       if (err.statusCode === 429) {
         return NextResponse.json(
-          { error: `${label} audio rate limit — thodi der baad try karein` },
+          { error: "Voice transcription busy hai — thodi der baad try karein" },
           { status: 429 },
         );
       }
       return NextResponse.json(
-        { error: `${label} transcription failed`, detail: err.responseBody.slice(0, 300) },
+        {
+          error: "Voice transcription failed",
+          detail: sanitizeSecretText(err.responseBody).slice(0, 300),
+        },
         { status: 502 },
       );
     }
-    const msg = err instanceof Error ? err.message : String(err);
+    const msg = sanitizeSecretText(err instanceof Error ? err.message : String(err));
     return NextResponse.json(
-      { error: `${label} transcription request failed`, detail: msg },
+      { error: "Voice transcription request failed", detail: msg },
       { status: 502 },
     );
   } finally {

@@ -40,11 +40,6 @@ import {
 } from "@/lib/inventory";
 import { getIstDate, type ParsedEntry } from "@/lib/schema";
 import {
-  detectProviderFromKey,
-  providerDisplayName,
-  type AiProvider,
-} from "@/lib/ai-provider";
-import {
   LANG_STORAGE_KEY,
   SUPPORTED_LANGUAGES,
   getLanguageSpec,
@@ -133,11 +128,7 @@ export default function Home() {
   const [newSkuUnit, setNewSkuUnit] = useState("kg");
   const [newSkuPrice, setNewSkuPrice] = useState("50");
   const [mounted, setMounted] = useState(false);
-  const [hasServerKey, setHasServerKey] = useState(false);
-  const [serverProvider, setServerProvider] = useState<AiProvider | null>(null);
-  const [apiKey, setApiKey] = useState("");
-  const [keyInput, setKeyInput] = useState("");
-  const [keyError, setKeyError] = useState("");
+  const [cloudAiEnabled, setCloudAiEnabled] = useState(false);
   const [clarifyingEntryId, setClarifyingEntryId] = useState<string | null>(null);
   const [voiceAnswer, setVoiceAnswer] = useState<{
     question: string;
@@ -194,8 +185,6 @@ export default function Home() {
   const speakEntryRef = useRef<(entry: Entry) => void>(() => {});
   const handsFreeRef = useRef(handsFree);
   handsFreeRef.current = handsFree;
-  const apiKeyRef = useRef(apiKey);
-  apiKeyRef.current = apiKey;
 
   const clearWisprTimer = useCallback(() => {
     if (wisprTimerRef.current) {
@@ -212,20 +201,13 @@ export default function Home() {
 
   useEffect(() => {
     setMounted(true);
-    try {
-      setApiKey(sessionStorage.getItem("vyaparvani.key") || "");
-    } catch {
-      setApiKey("");
-    }
-    fetch("/api/parse")
+    fetch("/api/parse", { cache: "no-store" })
       .then((r) => r.json())
       .then((d) => {
-        setHasServerKey(Boolean(d.hasServerKey));
-        setServerProvider(d.serverProvider ?? null);
+        setCloudAiEnabled(Boolean(d.cloudAiEnabled ?? d.whisperFallbackEnabled ?? d.hasServerKey));
       })
       .catch(() => {
-        setHasServerKey(false);
-        setServerProvider(null);
+        setCloudAiEnabled(false);
       });
     fetch("/api/health", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
@@ -244,10 +226,6 @@ export default function Home() {
       });
   }, []);
 
-  const activeProvider: AiProvider | "demo" =
-    serverProvider ?? (apiKey ? detectProviderFromKey(apiKey) ?? "openai" : "demo");
-  const keyReady = Boolean(apiKey) || hasServerKey;
-
   const selectedLang = useMemo(() => getLanguageSpec(selectedLangId), [selectedLangId]);
 
   const webSpeechSupported = useMemo(
@@ -256,16 +234,15 @@ export default function Home() {
   );
 
   const speechAdapter = useMemo<SpeechInputAdapter>(() => {
-    if (mounted && keyReady && (!webSpeechSupported || useWhisperFallback)) {
+    if (mounted && cloudAiEnabled && (!webSpeechSupported || useWhisperFallback)) {
       return new WhisperApiAdapter({
-        getApiKey: () => apiKeyRef.current,
         getLanguage: () => selectedLangIdRef.current,
       });
     }
     return new WebSpeechAdapter(selectedLang.speechLang);
-  }, [mounted, keyReady, webSpeechSupported, useWhisperFallback, selectedLang.speechLang]);
+  }, [mounted, cloudAiEnabled, webSpeechSupported, useWhisperFallback, selectedLang.speechLang]);
 
-  const usingWhisper = mounted && keyReady && (!webSpeechSupported || useWhisperFallback);
+  const usingWhisper = mounted && cloudAiEnabled && (!webSpeechSupported || useWhisperFallback);
 
   useEffect(() => {
     if (wisprMode) {
@@ -276,45 +253,6 @@ export default function Home() {
   }, [wisprMode, clearWisprTimer]);
 
   useEffect(() => () => clearWisprTimer(), [clearWisprTimer]);
-
-  function saveKey(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const key = keyInput.trim();
-    if (!key) {
-      const msg = "API key daaliye (Groq gsk_..., Gemini AIza..., ya OpenAI sk-...).";
-      setKeyError(msg);
-      setToast(msg);
-      return;
-    }
-    const detected = detectProviderFromKey(key);
-    if (!detected) {
-      const msg =
-        "Galat API key — Groq ('gsk_...'), Gemini ('AIza...'), ya OpenAI ('sk-...') key daaliye (bina key ke bhi local parser chalta hai).";
-      setKeyError(msg);
-      setToast(msg);
-      return;
-    }
-    setKeyError("");
-    try {
-      sessionStorage.setItem("vyaparvani.key", key);
-    } catch {
-      // session-only key is best-effort; keep it in memory regardless
-    }
-    setApiKey(key);
-    setKeyInput("");
-    setToast(`${providerDisplayName(detected)} key set — ab real model se parsing hogi.`);
-  }
-
-  function removeKey() {
-    try {
-      sessionStorage.removeItem("vyaparvani.key");
-    } catch {
-      // ignore
-    }
-    setApiKey("");
-    setKeyError("");
-    setToast("API key hatadi — local offline parser chalu hai.");
-  }
 
   useEffect(() => {
     setEntries(loadEntries());
@@ -848,12 +786,6 @@ export default function Home() {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
-            ...(apiKey
-              ? {
-                  "x-api-key": apiKey,
-                  "x-openai-key": apiKey,
-                }
-              : {}),
           },
           body: JSON.stringify(
             existing
@@ -1463,12 +1395,12 @@ export default function Home() {
 
           <details className="rounded-xl border border-line bg-surface">
             <summary className="min-h-12 cursor-pointer px-4 py-3 text-sm font-bold text-ink">
-              Advanced AI setup and diagnostics
+              Voice &amp; counter diagnostics
             </summary>
             <div className="space-y-3 border-t border-line p-4">
               <div className="flex flex-wrap items-center gap-3 text-sm text-inkSoft">
                 <span>
-                  Entry mode: {keyReady && activeProvider !== "demo" ? providerDisplayName(activeProvider) : "Local offline"}
+                  Counter parser: {cloudAiEnabled && !lastDegraded ? "Cloud + offline backup" : "Offline fallback"}
                 </span>
                 {lastParseMs !== null && (
                   <span aria-label={`Last parse latency ${lastParseMs}ms`} className="font-medium">
@@ -1485,64 +1417,30 @@ export default function Home() {
                 )}
               </div>
 
-              {mounted && !keyReady && (
-                <div
-                  aria-label="API key setup"
-                  className="rounded-xl border border-[#E4C88A] bg-[#FBF3DF] p-3.5"
-                >
-                  <p className="text-sm font-bold text-[#7A5A12] sm:text-base">
-                    API key set nahi hai — abhi local offline parser chal raha hai.
+              <div className="grid gap-2.5 sm:grid-cols-2">
+                <div className="rounded-xl border border-line bg-white p-3 text-sm">
+                  <p className="font-bold text-ink">Whisper fallback status</p>
+                  <p className="mt-0.5 text-inkSoft">
+                    {!mounted
+                      ? "Voice fallback check ho raha hai…"
+                      : cloudAiEnabled
+                        ? usingWhisper
+                          ? "Active — browser voice blocked hone par audio upload chal raha hai."
+                          : "Ready — browser voice na chale toh audio backup apne aap chalega."
+                        : "Offline — browser mic na chale toh neeche type karein ya Wispr Flow use karein."}
                   </p>
-                  <p className="mt-1 text-sm leading-6 text-[#8A6B22]">
-                    Bina key ke bhi basic offline entries chalengi — natural Hinglish AI aur Whisper ASR ke liye API key daalein. (Groq{" "}
-                    <code className="font-mono">gsk_...</code>, Gemini{" "}
-                    <code className="font-mono">AIza...</code>, ya OpenAI{" "}
-                    <code className="font-mono">sk-...</code> — sirf is session mein rehti hai.)
-                  </p>
-                  <form className="mt-2.5 flex flex-col gap-2 sm:flex-row" onSubmit={saveKey}>
-                    <input
-                      id="api-key"
-                      type="password"
-                      autoComplete="off"
-                      value={keyInput}
-                      aria-invalid={Boolean(keyError)}
-                      aria-describedby={keyError ? "api-key-error" : undefined}
-                      onChange={(e) => {
-                        setKeyInput(e.target.value);
-                        if (keyError) setKeyError("");
-                      }}
-                      placeholder="gsk_... (Groq), AIza... (Gemini), ya sk-... (OpenAI)"
-                      className="min-h-12 w-full rounded-xl border border-[#E4C88A] bg-white px-3 py-2.5 text-base text-ink"
-                    />
-                    <button
-                      type="submit"
-                      className="min-h-12 shrink-0 rounded-xl bg-ink px-5 py-2.5 text-sm font-bold text-white hover:opacity-90"
-                    >
-                      Key save kijiye
-                    </button>
-                  </form>
-                  {keyError && (
-                    <p id="api-key-error" role="alert" className="mt-1.5 text-sm font-semibold text-[#A03325]">
-                      {keyError}
-                    </p>
-                  )}
                 </div>
-              )}
-
-              {mounted && apiKey && !hasServerKey && (
-                <p className="flex items-center justify-between gap-3 rounded-xl border border-[#B9D3B0] bg-[#EFF5EC] p-3 text-sm font-semibold text-[#3C6B2F]">
-                  <span>
-                    API key set — ab real model se parsing hogi. ({providerDisplayName(activeProvider)})
-                  </span>
-                  <button
-                    type="button"
-                    onClick={removeKey}
-                    className="min-h-11 shrink-0 px-2 text-sm font-bold underline hover:opacity-80"
-                  >
-                    Key hatayein
-                  </button>
-                </p>
-              )}
+                <div className="rounded-xl border border-line bg-white p-3 text-sm">
+                  <p className="font-bold text-ink">Offline fallback status</p>
+                  <p className="mt-0.5 text-inkSoft">
+                    {lastDegraded
+                      ? "Active — network slow hone par turant local parser chala."
+                      : cloudAiEnabled
+                        ? "Ready — slow network par instant offline parser sambhal lega."
+                        : "Active — bina internet ke bhi local offline parser chal raha hai."}
+                  </p>
+                </div>
+              </div>
             </div>
           </details>
         </section>
@@ -1581,26 +1479,26 @@ export default function Home() {
                   m === "audio-capture" ||
                   m === "language-not-supported" ||
                   m === "speech-recognition-unsupported" ||
-                  (!keyReady && m === "not-allowed");
+                  (!cloudAiEnabled && m === "not-allowed");
                 if (browserMicUnavailable) {
                   if (m === "language-not-supported" || !webSpeechSupported) {
                     setLangMicHint(
-                      `${selectedLang.label} (${selectedLang.speechLang}) ka browser mic support nahi hai — neeche type karein ya Wispr Flow / Whisper ASR use karein.`,
+                      `${selectedLang.label} (${selectedLang.speechLang}) ka browser mic support nahi hai — neeche type karein ya Wispr Flow use karein.`,
                     );
                   }
-                  if (keyReady) {
+                  if (cloudAiEnabled) {
                     setErrorMsg("");
                     setStatus("idle");
                     setUseWhisperFallback(true);
                     setAutoStartMicKey((k) => k + 1);
-                    setToast("Browser cloud speech blocked — Whisper ASR chalu ho raha hai.");
+                    setToast("Browser voice unavailable — Whisper fallback chalu ho raha hai.");
                   } else {
                     setErrorMsg(
                       m === "not-allowed"
                         ? "Mic ki permission nahi mili — browser allow karein ya neeche type karein"
                         : m === "language-not-supported"
-                          ? `${selectedLang.label} (${selectedLang.speechLang}) ka browser mic support nahi hai — neeche type karein ya Settings mein AI key daalein`
-                          : `Browser speech (${m}) uplabdh nahi hai — neeche type karein ya Settings mein AI key daalkar Whisper ASR chalayein`,
+                          ? `${selectedLang.label} (${selectedLang.speechLang}) ka browser mic support nahi hai — neeche type karein ya Wispr Flow use karein`
+                          : `Browser speech (${m}) uplabdh nahi hai — Whisper fallback offline hai, neeche type karke entry banayein`,
                     );
                     setStatus("error");
                   }
@@ -1771,7 +1669,7 @@ export default function Home() {
           </div>
 
           {wisprPending && (
-            <p className="mt-1.5 text-xs font-semibold text-saffronDeep">
+            <p className="mt-1.5 text-sm font-semibold text-saffronDeep">
               Pause detect hua — rukne par auto-parse hoga (likhte rahiye ya Enter dabayein)
             </p>
           )}
@@ -1808,7 +1706,7 @@ export default function Home() {
                   Kirana dictionary (Wispr Flow)
                 </button>
 
-                {mounted && keyReady && (
+                {mounted && cloudAiEnabled && (
                   <button
                     type="button"
                     aria-pressed={usingWhisper}
@@ -1821,9 +1719,22 @@ export default function Home() {
                         : "border-line bg-white text-inkSoft hover:text-ink",
                     ].join(" ")}
                   >
-                    {usingWhisper ? "Whisper ASR ON" : "Whisper ASR"}
+                    {usingWhisper ? "Whisper fallback ON" : "Whisper fallback"}
                   </button>
                 )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-inkSoft">
+                <span>
+                  Whisper fallback:{" "}
+                  <strong className="text-ink">
+                    {!mounted ? "Checking…" : usingWhisper ? "On" : cloudAiEnabled ? "Ready" : "Offline"}
+                  </strong>
+                </span>
+                <span>
+                  Offline fallback:{" "}
+                  <strong className="text-ink">{lastDegraded ? "Active" : "Ready"}</strong>
+                </span>
               </div>
 
               {showDictionary && (

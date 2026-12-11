@@ -1,15 +1,12 @@
 #!/usr/bin/env node
 // Test microphone upload and active language propagation without physical audio or keys.
 import assert from "node:assert/strict";
-import { randomBytes } from "node:crypto";
 import { chromium } from "playwright";
 
 const base = (process.argv[2] || "http://127.0.0.1:3000").replace(/\/$/, "");
 const browser = await chromium.launch({ headless: true });
 const context = await browser.newContext({ viewport: { width: 1280, height: 860 } });
-const fakeKey = `sk-${randomBytes(20).toString("hex")}`;
-await context.addInitScript((key) => {
-  sessionStorage.setItem("vyaparvani.key", key);
+await context.addInitScript(() => {
   delete window.SpeechRecognition;
   delete window.webkitSpeechRecognition;
   Object.defineProperty(navigator, "mediaDevices", {
@@ -27,24 +24,27 @@ await context.addInitScript((key) => {
     stop() { this.state = "inactive"; setTimeout(() => this.onstop?.(), 0); }
   }
   window.MediaRecorder = MockRecorder;
-}, fakeKey);
+});
 const page = await context.newPage();
 let uploadedForm = "";
 
 try {
   await page.route("**/api/parse", async (route) => {
     if (route.request().method() === "GET") {
-      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ hasServerKey: false, serverProvider: null }) });
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ cloudAiEnabled: true, whisperFallbackEnabled: true }) });
     }
     return route.fulfill({
       status: 200, contentType: "application/json",
-      body: JSON.stringify({ entries: [{ intent: "entry", queryKind: null, language: "kannada", billToKhata: false, type: "order", ledgerAction: null, items: [{ product: "chawal", quantity: 1, unit: "kg" }], party: "Whisper Test", dueDate: "", amount: null, confidence: 0.99, missing: [], clarification: "" }], mode: "model", provider: "openai", durationMs: 10 }),
+      body: JSON.stringify({ entries: [{ intent: "entry", queryKind: null, language: "kannada", billToKhata: false, type: "order", ledgerAction: null, items: [{ product: "chawal", quantity: 1, unit: "kg" }], party: "Whisper Test", dueDate: "", amount: null, confidence: 0.99, missing: [], clarification: "" }], mode: "model", provider: "groq", durationMs: 10 }),
     });
   });
   await page.route("**/api/transcribe", async (route) => {
-    uploadedForm = route.request().postData() || "";
+    const req = route.request();
+    assert.equal(req.headers()["x-api-key"], undefined, "browser audio upload must not send x-api-key");
+    assert.equal(req.headers()["x-openai-key"], undefined, "browser audio upload must not send x-openai-key");
+    uploadedForm = req.postData() || "";
     assert(uploadedForm.includes('name="language"\r\n\r\nkannada'), "active Kannada hint must be sent with the Whisper audio upload");
-    return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ text: "Gupta store ge 1 kg chawal kalisi", provider: "openai", durationMs: 10 }) });
+    return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ text: "Gupta store ge 1 kg chawal kalisi", durationMs: 10 }) });
   });
 
   await page.goto(base, { waitUntil: "networkidle" });

@@ -40,7 +40,7 @@ India's 13 million neighborhood kirana stores still hold ~88% of grocery retail,
 
 ## Core Capabilities
 
-- **Multi-Provider AI + Offline Local Mode:** Auto-detects **Groq** (`gsk_...` → `openai/gpt-oss-20b` (`reasoning_effort: "low"`) with `qwen/qwen3.8-27b` fallback + `whisper-large-v3-turbo`), **Google Gemini** (`AIza...` → `gemini-2.5-flash` text & inline audio), and **OpenAI** (`sk-...` → `gpt-4o-mini` + `whisper-1`). Works offline/without keys via the deterministic pan-India rule parser (`96/96` exact match).
+- **Server AI + Offline Local Backup:** Uses **Groq** (`GROQ_API_KEY` → `openai/gpt-oss-20b` with `qwen/qwen3.8-27b` fallback + `whisper-large-v3-turbo`) as the default server-managed cloud provider (with optional Gemini or OpenAI server fallback), requiring zero user API keys in the browser. Automatically degrades to the deterministic pan-India rule parser (`96/96` exact match) offline or on slow responses.
 - **Pan-India Languages & Voice Q&A:** Supports Hinglish, Hindi Devanagari, Kannada (`ಅಕ್ಕಿ`/`akki`), Tamil (`அரிசி`/`arisi`), Telugu (`బియ్యం`/`biyyam`), and Marathi (`साखर`/`sakhar`). Asking *"Gupta store ka kitna baki hai?"*, *"Chawal kitna bacha hai?"*, or *"Aaj ki total sale aur hisaab batao"* renders an instant answer card + voice readback.
 - **SKU Rate Card, Auto-Billing & Kaccha Bill:** Default prices per SKU with inline live rate editing (`₹/unit`), custom **`+ Add SKU`** creation, auto-computed order bills, **`Add ₹... to Khata`**, printable & WhatsApp **Kaccha Bill** modal, and **Day Close Register** with CSV export.
 - **Khata & Stock Pulse:** Signed party ledger (`Credit` vs `Wasooli`), 1-tap settlement, real-time stock deductions on confirmation, low-stock pills + WhatsApp distributor reorder, and `No-edit accuracy` live KPI tracking.
@@ -57,10 +57,11 @@ docker compose up --build
 # App ready at http://localhost:3000 (Offline local parser + local-json shop sync active with zero env vars)
 ```
 
-Optional `.env` for cloud LLM / ASR / cloud multi-device sync:
+Optional `.env` for server-managed cloud AI (Groq default), Whisper voice backup, and multi-device sync:
 ```bash
-# Any ONE (or bring your own key in the UI top strip):
+# Default server cloud provider (never exposed to the browser):
 GROQ_API_KEY=gsk_...
+# Optional server-side alternatives:
 # GEMINI_API_KEY=AIza...
 # OPENAI_API_KEY=sk-...
 
@@ -83,11 +84,11 @@ npm run dev
 | Item | Details |
 |---|---|
 | `GET /api/health` | Healthcheck returning `ok`, `mode` (`demo` local fallback / `model`), `provider`, and `storeBackend` |
-| `POST /api/parse` | Parses `utterance` (+ optional `existingEntry`) using Groq, Gemini, OpenAI, or Offline local parser |
-| `POST /api/transcribe` | Server ASR fallback supporting Groq Whisper, Gemini Audio, and OpenAI Whisper |
+| `POST /api/parse` | Parses `utterance` (+ optional `existingEntry`) server-side via Groq (priority default), Gemini/OpenAI, or Offline local fallback |
+| `POST /api/transcribe` | Server voice fallback supporting Groq Whisper (`whisper-large-v3-turbo`), Gemini Audio, and OpenAI Whisper |
 | `GET \| PUT /api/store` | Shop-scoped counter state persistence (`local-json`, `upstash`, or `turso`) for `/live` sync |
-| `GROQ_API_KEY` / `GEMINI_API_KEY` / `OPENAI_API_KEY` | Optional server-side AI keys for cloud LLM parsing and Whisper ASR |
-| Browser BYOK Headers (`x-api-key` / `x-openai-key`) | Session-only browser key (`gsk_...`, `AIza...`, `sk-...`) stored in `sessionStorage` |
+| `GROQ_API_KEY` / `GEMINI_API_KEY` / `OPENAI_API_KEY` | Optional server-side AI keys (`GROQ_API_KEY` prioritized first; never exposed to browser UI) |
+| `LIVE_VIEW_SIGNING_SECRET` | Private 32+ byte HMAC secret for issuing 7-day read-only `/live` share links |
 
 ---
 
@@ -172,7 +173,7 @@ Before live audience demos on Vercel, an authorized maintainer should verify:
 
 1. **Rotate Upstash Redis Credentials:** Rotate any previously exposed `UPSTASH_REDIS_REST_TOKEN` in the Upstash Console, update `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` in Vercel **Production**, and keep **Preview** isolated (either a separate free Upstash Redis DB or no Redis env vars so Preview runs in `local-json`).
 2. **Set `LIVE_VIEW_SIGNING_SECRET` on Production:** Generate a random 32+ byte secret (`openssl rand -base64 32`) and save it as `LIVE_VIEW_SIGNING_SECRET` in Vercel **Production** so `POST /api/store/share` issues signed 7-day read-only links instead of returning `503`.
-3. **Optional Server AI Keys:** To enable server-side LLM parsing and Whisper ASR without users entering a session key in **Settings → Advanced AI setup and diagnostics**, set `GROQ_API_KEY` (or `GEMINI_API_KEY` / `OPENAI_API_KEY`) in Vercel **Production**. Keep zero-key local parsing as the built-in fallback.
+3. **Optional Server AI Keys (`GROQ_API_KEY`):** Set `GROQ_API_KEY` in Vercel **Production** (and optionally **Preview**) so natural-language parsing and Whisper voice fallback run server-side without exposing keys or provider prompts in the public UI. Keep zero-key local parsing active as the automatic fallback.
 4. **Verify Post-Redeploy Health:** Confirm `GET https://<your-deploy>/api/health` reports `"storeBackend":"upstash"`, and verify `POST https://<your-deploy>/api/store/share` does not return `503` (returns `400` without `shopId` when configured).
 5. **Restore GitHub Actions Runner Dispatch (if runs report `action_required` / `failure` with `jobs: []`):** Check **GitHub Repository Settings → Actions → General** and **Account Billing / Actions spending limits** so workflow runs allocate Ubuntu runners cleanly.
 

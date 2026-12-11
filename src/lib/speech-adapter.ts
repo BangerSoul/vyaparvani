@@ -139,7 +139,6 @@ export class WebSpeechAdapter implements SpeechInputAdapter {
 }
 
 export type WhisperAdapterOptions = {
-  getApiKey?: () => string;
   getLanguage?: () => string;
   endpoint?: string;
   mimeType?: string;
@@ -164,7 +163,6 @@ function pickRecorderMimeType(preferred?: string): string | undefined {
 }
 
 export class WhisperApiAdapter implements SpeechInputAdapter {
-  private getApiKey?: () => string;
   private getLanguage?: () => string;
   private endpoint: string;
   private preferredMimeType?: string;
@@ -175,7 +173,6 @@ export class WhisperApiAdapter implements SpeechInputAdapter {
   private recordingId = 0;
 
   constructor(options: WhisperAdapterOptions = {}) {
-    this.getApiKey = options.getApiKey;
     this.getLanguage = options.getLanguage;
     this.endpoint = options.endpoint ?? "/api/transcribe";
     this.preferredMimeType = options.mimeType;
@@ -319,15 +316,8 @@ export class WhisperApiAdapter implements SpeechInputAdapter {
           if (lang) {
             form.append("language", lang);
           }
-          const apiKey = this.getApiKey?.().trim() || "";
-          const headers: Record<string, string> = {};
-          if (apiKey) {
-            headers["x-api-key"] = apiKey;
-            headers["x-openai-key"] = apiKey;
-          }
           const res = await fetch(this.endpoint, {
             method: "POST",
-            headers: Object.keys(headers).length > 0 ? headers : undefined,
             body: form,
             signal: controller.signal,
           });

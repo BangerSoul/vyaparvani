@@ -4,9 +4,9 @@ import { z } from "zod";
 import {
   ProviderHttpError,
   parseWithProvider,
-  providerDisplayName,
   resolveEnvProvider,
   resolveServerProvider,
+  sanitizeSecretText,
   type ResolvedProvider,
 } from "@/lib/ai-provider";
 import {
@@ -39,13 +39,23 @@ const existingEntrySchema = parsedEntrySchema
   })
   .optional();
 
-// Lets the UI show the "API key not set" banner and active provider. Never returns any key.
+// Lets the UI check whether server-side cloud AI / Whisper fallback are active.
+// Never returns any secret key or exposes upstream provider names in UI status payloads.
 export async function GET() {
   const envResolved = resolveEnvProvider();
-  return NextResponse.json({
-    hasServerKey: Boolean(envResolved),
-    serverProvider: envResolved?.provider ?? null,
-  });
+  const enabled = Boolean(envResolved);
+  return NextResponse.json(
+    {
+      cloudAiEnabled: enabled,
+      whisperFallbackEnabled: enabled,
+      hasServerKey: enabled,
+    },
+    {
+      headers: {
+        "Cache-Control": "no-store",
+      },
+    },
+  );
 }
 
 export async function POST(req: NextRequest) {
@@ -83,8 +93,8 @@ export async function POST(req: NextRequest) {
       ? Math.max(1, Math.min(TOTAL_BUDGET_MS, Math.round(rawBudgetMs)))
       : VOICE_BUDGET_MS;
 
-  // Server env key first; otherwise a per-request key the user typed into the
-  // app (kept in their browser session, never logged or persisted here).
+  // Prioritize server env keys (GROQ_API_KEY first) via resolveServerProvider;
+  // optional request headers exist only for headless CLI benchmark scripts.
   const headerKey = (
     req.headers.get(KEY_HEADER) ||
     req.headers.get(LEGACY_KEY_HEADER) ||
@@ -132,7 +142,6 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  const label = providerDisplayName(resolved.provider);
   const systemPrompt = buildSystemPrompt(getIstTodayIso());
   const prompt = existingEntry
     ? `Existing draft entry JSON:\n${JSON.stringify(existingEntry)}\n\nUser clarification or continuation reply: "${utterance}"\nReturn a single merged entry in "entries" with missing fields patched or additional items unioned by SKU (sum quantities if SKU matches) while keeping party.`
@@ -238,10 +247,12 @@ export async function POST(req: NextRequest) {
           statusCode === 401 ||
           /invalid_api_key|incorrect api key|unauthorized|api_key_invalid/i.test(combinedText)
         ) {
+          if (resolved.source === "env") {
+            return buildDegradedResponse();
+          }
           return NextResponse.json(
             {
-              error:
-                `${label} API key galat hai — sahi key daaliye ya key hatakar local offline parser chalayein.`,
+              error: "Cloud AI authentication failed — local offline parser available.",
             },
             { status: 401 },
           );
@@ -271,7 +282,7 @@ export async function POST(req: NextRequest) {
         }
 
         return NextResponse.json(
-          { error: "Parsing failed", detail: message },
+          { error: "Parsing failed", detail: sanitizeSecretText(message) },
           { status: 502 },
         );
       }
