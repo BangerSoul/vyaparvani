@@ -19,12 +19,13 @@ await test("GET /api/health reports provider='demo' and mode='demo' without keys
   assert.equal(data.provider, "demo");
 });
 
-await test("GET /api/parse reports hasServerKey=false and serverProvider=null without keys", async () => {
+await test("GET /api/parse reports cloudAiEnabled=false without exposing provider names or keys", async () => {
   const res = await fetch(`${base}/api/parse`);
   assert.equal(res.status, 200);
   const data = await res.json();
-  assert.equal(data.hasServerKey, false);
-  assert.equal(data.serverProvider, null);
+  assert.equal(data.cloudAiEnabled, false);
+  assert.equal(data.whisperFallbackEnabled, false);
+  assert.equal(data.serverProvider, undefined);
 });
 
 await test("POST /api/parse returns provider='demo' and X-Parse-Ms header in zero-key Demo mode", async () => {
@@ -83,13 +84,13 @@ await test("POST /api/parse remains responsive in demo mode with a short voice b
   assert.ok(elapsed < 1200, `Expected degraded fallback fast, took ${elapsed}ms`);
 });
 
-await test("POST /api/transcribe rejects missing credentials locally without external calls", async () => {
+await test("POST /api/transcribe rejects missing server config locally without external calls", async () => {
   const form = new FormData();
   form.append("audio", new Blob(["dummy-audio-bytes"], { type: "audio/webm" }), "rec.webm");
   form.append("language", "kannada");
   const res = await fetch(`${base}/api/transcribe`, { method: "POST", body: form });
   assert.equal(res.status, 400);
-  assert.ok((await res.json()).error.includes("API key required"));
+  assert.ok((await res.json()).error.includes("not configured"));
 });
 
 console.log(`\nAll ${passed} multi-provider verification checks passed!`);

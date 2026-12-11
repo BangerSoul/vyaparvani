@@ -1,6 +1,5 @@
 #!/usr/bin/env node
 import assert from "node:assert/strict";
-import { randomBytes } from "node:crypto";
 import { chromium } from "playwright";
 
 async function launchBrowser() {
@@ -16,7 +15,7 @@ async function test(name, fn) {
   console.log(`PASS  ${name}`);
 }
 
-await test("REC-13: html[lang='hi-Latn'], saveKey sk- validation + Enter submit, voice options + clarify cancel, fixed toast + dismiss, Aaj/Pichhle din", async () => {
+await test("REC-13: html[lang='hi-Latn'], zero BYOK UI in Settings diagnostics, voice options + clarify cancel, fixed toast + dismiss, Aaj/Pichhle din", async () => {
   const browser = await launchBrowser();
   try {
     const context = await browser.newContext({ viewport: { width: 1024, height: 900 } });
@@ -27,48 +26,12 @@ await test("REC-13: html[lang='hi-Latn'], saveKey sk- validation + Enter submit,
     const lang = await page.locator("html").getAttribute("lang");
     assert.equal(lang, "hi-Latn");
 
-    // 2. saveKey validation + <button type="submit"> + Key hatayein inside Settings
+    // 2. Settings holds Voice & counter diagnostics with fallback status and zero BYOK inputs
     await page.getByRole("button", { name: "Settings" }).click();
-    await page.getByText("Advanced AI setup and diagnostics").click();
-    await page.getByText("API key set nahi hai", { exact: false }).waitFor({ timeout: 10000 });
-    const apiKeyInput = page.locator("#api-key");
-    const saveKeyBtn = page.getByRole("button", { name: "Key save kijiye" });
-    assert.equal(await saveKeyBtn.getAttribute("type"), "submit");
-
-    // Empty submit via Enter
-    await apiKeyInput.press("Enter");
-    await page.locator("#api-key-error").waitFor({ timeout: 5000 });
-    assert.equal(await apiKeyInput.getAttribute("aria-invalid"), "true");
-    assert.equal(await page.evaluate(() => sessionStorage.getItem("vyaparvani.key")), null);
-
-    // Invalid prefix "test"
-    await apiKeyInput.fill("test");
-    await saveKeyBtn.click();
-    const errText1 = await page.locator("#api-key-error").innerText();
-    assert.ok(errText1.includes("sk-"));
-    assert.equal(await page.evaluate(() => sessionStorage.getItem("vyaparvani.key")), null);
-
-    // Too short "sk-"
-    await apiKeyInput.fill("sk-");
-    await saveKeyBtn.click();
-    await page.locator("#api-key-error").waitFor({ timeout: 5000 });
-    assert.equal(await page.evaluate(() => sessionStorage.getItem("vyaparvani.key")), null);
-
-    // Typing valid key clears inline error; Enter submits form
-    const ephemeralProviderKey = `sk-test-${randomBytes(16).toString("hex")}`;
-    await apiKeyInput.fill(ephemeralProviderKey);
-    assert.equal(await page.locator("#api-key-error").count(), 0);
-    await apiKeyInput.press("Enter");
-    await page.getByRole("button", { name: "Key hatayein" }).waitFor({ timeout: 5000 });
-    await page.locator("p", { hasText: "API key set — ab real model se parsing hogi." }).waitFor({ timeout: 5000 });
-    assert.equal(
-      await page.evaluate(() => sessionStorage.getItem("vyaparvani.key")),
-      ephemeralProviderKey,
-    );
-
-    // Key hatayein restores local offline parser mode
-    await page.getByRole("button", { name: "Key hatayein" }).click();
-    await page.getByText("API key set nahi hai", { exact: false }).waitFor({ timeout: 5000 });
+    await page.getByText("Voice & counter diagnostics").click();
+    await page.getByText("Whisper fallback status").waitFor({ timeout: 10000 });
+    await page.getByText("Offline fallback status").waitFor({ timeout: 10000 });
+    assert.equal(await page.locator("#api-key").count(), 0);
     assert.equal(await page.evaluate(() => sessionStorage.getItem("vyaparvani.key")), null);
 
     // 3. Optional voice controls + ambiguous draft Clarify/Cancel + mixed order/udhaar entry
@@ -151,7 +114,7 @@ await test("REC-13: edited?: boolean & No-edit accuracy KPI pill (clarify stays 
     await page.goto(base, { waitUntil: "networkidle" });
 
     await page.getByRole("button", { name: "Settings" }).click();
-    await page.getByText("Advanced AI setup and diagnostics").click();
+    await page.getByText("Voice & counter diagnostics").click();
     const kpi = page.getByLabel("No-edit accuracy");
     await kpi.waitFor({ timeout: 10000 });
     assert.equal((await kpi.innerText()).trim(), "No-edit accuracy: —");
@@ -200,7 +163,7 @@ await test("REC-13: edited?: boolean & No-edit accuracy KPI pill (clarify stays 
     // Reload and verify edited?: boolean & KPI persist via normalizeEntry()
     await page.reload({ waitUntil: "networkidle" });
     await page.getByRole("button", { name: "Settings" }).click();
-    await page.getByText("Advanced AI setup and diagnostics").click();
+    await page.getByText("Voice & counter diagnostics").click();
     await page.getByLabel("No-edit accuracy").waitFor({ timeout: 10000 });
     assert.equal((await page.getByLabel("No-edit accuracy").innerText()).trim(), "No-edit accuracy: 67% (2/3)");
 
@@ -269,10 +232,17 @@ await test("Voice resilience: 'kg chawal gupta ji ko bhejdo', inline card Update
     assert.equal(await micBtn.isDisabled(), false);
     await micBtn.click();
 
-    const alertBox = page.locator('[role="alert"]', { hasText: "Whisper ASR" });
+    const alertBox = page.locator('[role="alert"]', { hasText: "Whisper fallback" });
     await alertBox.waitFor({ timeout: 5000 });
     const alertText = await alertBox.innerText();
-    assert.ok(alertText.includes("Whisper ASR") && alertText.includes("type karein"), `Unexpected fallback alert: ${alertText}`);
+    assert.ok(
+      alertText.includes("Whisper fallback") &&
+        alertText.includes("type karke entry banayein") &&
+        !alertText.includes("API key") &&
+        !alertText.includes("Settings mein AI key") &&
+        !alertText.includes("Setup mein"),
+      `Unexpected fallback alert: ${alertText}`,
+    );
 
     // Counter stays responsive and typed fallback works right after speech error
     await page.locator("#typed").fill("5 kg chawal Verma store ko bhej do");

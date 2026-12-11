@@ -101,7 +101,7 @@ await check(`PUT then GET /api/store round-trips shop=${preflightShop}`, async (
     }),
   });
   assert(putRes.ok, `PUT HTTP ${putRes.status}`);
-  const getRes = await fetch(`${base}/api/store?shop=${preflightShop}`);
+  const getRes = await fetch(`${base}/api/store?shop=${preflightShop}&fresh=1`);
   assert(getRes.ok, `GET HTTP ${getRes.status}`);
   const snap = await getRes.json();
   assert(snap.snapshot?.shopId === preflightShop, `shopId=${snap.snapshot?.shopId}`);

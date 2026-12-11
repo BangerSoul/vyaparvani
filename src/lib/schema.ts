@@ -79,7 +79,14 @@ export function coerceParsedResponse(raw: unknown): { entries: ParsedEntry[] } {
   const precleanedEntries = rawEntries.map((entry) => {
     if (!entry || typeof entry !== "object") return entry;
     const rec = entry as Record<string, unknown>;
-    if (rec.intent === "query" || !Array.isArray(rec.items)) return rec;
+    if (!Array.isArray(rec.items)) return rec;
+
+    if (rec.intent === "query") {
+      const cleanedQueryItems = rec.items.filter((item) =>
+        Boolean(item && typeof item === "object" && isValidModelProduct((item as { product?: unknown }).product)),
+      );
+      return cleanedQueryItems.length === rec.items.length ? rec : { ...rec, items: cleanedQueryItems };
+    }
 
     let dropped = false;
     const cleanedItems = rec.items.filter((item) => {

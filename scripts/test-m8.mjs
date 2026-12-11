@@ -113,6 +113,29 @@ async function runApiAndPwaChecks() {
   assert(!share.href.includes(shopToken), "share URL must not contain the write token");
   const validRead = await fetch(`${base}/api/store?shop=${encodeURIComponent(shopId)}&view=${encodeURIComponent(share.searchParams.get("view"))}`);
   assert(validRead.ok, `signed read should work (${validRead.status})`);
+  assert(
+    validRead.headers.get("cache-control")?.includes("no-cache"),
+    "Short-TTL <=30s read must keep private, no-cache so immediate expiry checks never stall",
+  );
+  const longShareRes = await fetch(shareUrl, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-shop-token": shopToken },
+    body: JSON.stringify({ shopId }),
+  });
+  assert(longShareRes.ok, "7-day signed share should succeed");
+  const longShareUrl = new URL((await longShareRes.json()).url);
+  const longRead = await fetch(
+    `${base}/api/store?shop=${encodeURIComponent(shopId)}&view=${encodeURIComponent(longShareUrl.searchParams.get("view"))}`,
+  );
+  assert(longRead.ok && longRead.headers.get("cache-control")?.includes("s-maxage=3"), "7-day audience reads must enable Edge CDN s-maxage=3 coalescing");
+  const freshRead = await fetch(`${base}/api/store?shop=${encodeURIComponent(shopId)}&fresh=1`);
+  assert(freshRead.ok && freshRead.headers.get("cache-control")?.includes("no-cache"), "?fresh=1 must bypass CDN cache");
+  const validEtag = validRead.headers.get("etag");
+  assert(Boolean(validEtag), "GET /api/store must return an ETag header");
+  const notModified = await fetch(`${base}/api/store?shop=${encodeURIComponent(shopId)}&view=${encodeURIComponent(share.searchParams.get("view"))}`, {
+    headers: { "If-None-Match": validEtag },
+  });
+  assert(notModified.status === 304, `Matching If-None-Match should return 304, got ${notModified.status}`);
   const readOnlyWrite = await fetch(`${base}/api/store`, {
     method: "PUT", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ shopId, shopName: "Changed by viewer", entries: [], stock: [] }),
@@ -121,8 +144,10 @@ async function runApiAndPwaChecks() {
   const invalidRead = await fetch(`${base}/api/store?shop=${encodeURIComponent(shopId)}&view=invalid`);
   assert(invalidRead.status === 401, `invalid capability should be rejected (${invalidRead.status})`);
   await new Promise((resolve) => setTimeout(resolve, 1200));
-  const expiredRead = await fetch(`${base}/api/store?shop=${encodeURIComponent(shopId)}&view=${encodeURIComponent(share.searchParams.get("view"))}`);
-  assert(expiredRead.status === 410, `expired capability should return 410 (${expiredRead.status})`);
+  const expiredRead = await fetch(`${base}/api/store?shop=${encodeURIComponent(shopId)}&view=${encodeURIComponent(share.searchParams.get("view"))}`, {
+    headers: { "If-None-Match": validEtag },
+  });
+  assert(expiredRead.status === 410, `expired capability should return 410 even with ETag (${expiredRead.status})`);
   const legacyRead = await fetch(`${base}/api/store?shop=${encodeURIComponent(shopId)}`);
   assert(legacyRead.ok, "legacy public shop-only read remains compatible");
   console.log("PASS  Store auth, expiring read-only share, expiry, and legacy link compatibility");
@@ -135,6 +160,25 @@ async function runLiveSyncUiCheck() {
   const judgePage = await context.newPage();
 
   try {
+    // Verify Share Live View reflects /api/health storeBackend BEFORE any PUT /api/store runs
+    const healthCtx = await browser.newContext({ viewport: { width: 1280, height: 860 } });
+    const healthPage = await healthCtx.newPage();
+    await healthPage.route("**/api/health", async (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ ok: true, status: "healthy", mode: "demo", provider: "demo", storeBackend: "upstash" }),
+      }),
+    );
+    await healthPage.goto(base, { waitUntil: "networkidle" });
+    await healthPage.getByRole("button", { name: "Share Live View" }).click();
+    await healthPage
+      .getByRole("dialog", { name: "Live Counter QR Sync" })
+      .getByText("Read-only view (upstash).", { exact: false })
+      .waitFor({ state: "visible", timeout: 5000 });
+    await healthCtx.close();
+    console.log("PASS  Share Live View initializes storeBackend from /api/health before first write");
+
     await page.goto(base, { waitUntil: "networkidle" });
 
     // Open Setup drawer & edit shop name cleanly

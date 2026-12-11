@@ -27,16 +27,16 @@ try {
     }
   });
 
-  // Pre-check: Advanced settings hold offline parser setup, empty #api-key, and initial KPI
+  // Pre-check: Diagnostics hold fallback status, zero BYOK inputs, and initial KPI
   await page.goto(base, { waitUntil: "networkidle" });
   await page.getByRole("button", { name: "Settings" }).click();
-  await page.getByText("Advanced AI setup and diagnostics").click();
-  await page.getByText("API key set nahi hai", { exact: false }).waitFor({ timeout: 10000 });
-  assert.equal(await page.locator("#api-key").inputValue(), "");
+  await page.getByText("Voice & counter diagnostics").click();
+  await page.getByText("Offline fallback status").waitFor({ timeout: 10000 });
+  assert.equal(await page.locator("#api-key").count(), 0);
   const kpi = page.getByLabel("No-edit accuracy");
   await kpi.waitFor({ timeout: 10000 });
   assert.equal((await kpi.innerText()).trim(), "No-edit accuracy: —");
-  console.log("PASS  Pre-check: Offline banner, empty #api-key, No-edit accuracy: —");
+  console.log("PASS  Pre-check: Offline fallback status, zero BYOK inputs, No-edit accuracy: —");
 
   const input = page.locator("#typed");
   const submitBtn = page.getByRole("button", { name: "Bhejiye" });
@@ -115,7 +115,7 @@ try {
   await page.reload({ waitUntil: "networkidle" });
   await page.getByLabel("Low stock alert").getByText("Low stock: surf (1 packet bacha)", { exact: true }).waitFor({ timeout: 10000 });
   await page.getByRole("button", { name: "Settings" }).click();
-  await page.getByText("Advanced AI setup and diagnostics").click();
+  await page.getByText("Voice & counter diagnostics").click();
   assert.equal((await page.getByLabel("No-edit accuracy").innerText()).trim(), "No-edit accuracy: 100% (2/2)");
   await page.getByRole("tab", { name: /Stock & Galla/i }).click();
   await chawalTile.getByText("20 kg", { exact: true }).waitFor({ timeout: 5000 });

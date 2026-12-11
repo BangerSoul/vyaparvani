@@ -126,7 +126,7 @@ async function run() {
       beforeCount,
     );
     await page.getByRole("button", { name: "Settings" }).click();
-    await page.getByText("Advanced AI setup and diagnostics").click();
+    await page.getByText("Voice & counter diagnostics").click();
     await page.getByLabel(/Last parse latency \d+ms/).waitFor({ state: "visible" });
     await page.locator("article").first().getByText(/⚡ \d+ms/).waitFor({ state: "visible" });
 
@@ -164,7 +164,7 @@ async function run() {
     await page.locator("article", { hasText: "2 kilo chini" }).waitFor({ state: "visible" });
     await page.getByRole("button", { name: "Sab", exact: true }).click();
     assert((await page.locator("article").count()) === countAll, "Sab filter must restore all entries");
-    console.log("PASS  Udhaar / Wasooli subfilter includes credit orders & latency pill visible without Setup");
+    console.log("PASS  Udhaar / Wasooli subfilter includes credit orders & latency pill inside Settings diagnostics");
 
     await page.getByRole("tab", { name: /Stock & Galla/i }).click();
     await page.getByText("17 kg", { exact: false }).first().waitFor({ state: "visible" });

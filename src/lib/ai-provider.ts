@@ -16,15 +16,34 @@ export type ResolvedProvider = {
   transcribeModel: string;
 };
 
+/** Redacts API keys or bearer tokens from upstream error text before logging or returning. */
+export function sanitizeSecretText(raw: string): string {
+  if (!raw) return "";
+  let out = raw
+    .replace(/\b(gsk_|AIza|sk-)[A-Za-z0-9_-]{3,}/g, "[REDACTED]")
+    .replace(/(Bearer\s+)[A-Za-z0-9._-]+/gi, "$1[REDACTED]");
+  for (const envKey of [
+    process.env.GROQ_API_KEY,
+    process.env.GEMINI_API_KEY,
+    process.env.OPENAI_API_KEY,
+  ]) {
+    const trimmed = envKey?.trim();
+    if (trimmed && trimmed.length >= 4 && out.includes(trimmed)) {
+      out = out.split(trimmed).join("[REDACTED]");
+    }
+  }
+  return out;
+}
+
 export class ProviderHttpError extends Error {
   statusCode: number;
   responseBody: string;
 
   constructor(statusCode: number, message: string, responseBody = "") {
-    super(message);
+    super(sanitizeSecretText(message));
     this.name = "ProviderHttpError";
     this.statusCode = statusCode;
-    this.responseBody = responseBody;
+    this.responseBody = sanitizeSecretText(responseBody);
   }
 }
 
@@ -400,10 +419,10 @@ export async function transcribeWithProvider(opts: {
   });
 
   if (!upstream.ok) {
-    const detail = await upstream.text().catch(() => "");
+    const detail = sanitizeSecretText(await upstream.text().catch(() => ""));
     throw new ProviderHttpError(
       upstream.status,
-      `${providerDisplayName(resolved.provider)} transcription failed (${upstream.status})`,
+      `Speech transcription failed (${upstream.status})`,
       detail,
     );
   }

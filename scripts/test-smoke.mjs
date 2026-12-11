@@ -47,6 +47,24 @@ try {
   await page.reload({ waitUntil: "networkidle" });
   const mobile = await page.evaluate(() => ({ width: innerWidth, scrollWidth: document.documentElement.scrollWidth }));
   assert(mobile.scrollWidth <= mobile.width, `mobile layout overflows horizontally: ${JSON.stringify(mobile)}`);
+  const smallTargets = await page.evaluate(() => {
+    const out = [];
+    for (const el of document.querySelectorAll("button, a, input:not([type='checkbox']), select, summary, [role='tab']")) {
+      const style = getComputedStyle(el);
+      if (style.display === "none" || style.visibility === "hidden") continue;
+      const rect = el.getBoundingClientRect();
+      if (rect.width === 0 && rect.height === 0) continue;
+      if (rect.height < 44 || parseFloat(style.fontSize) < 14) {
+        out.push({
+          text: (el.getAttribute("aria-label") || el.textContent || el.id || el.tagName).trim().slice(0, 40),
+          h: Math.round(rect.height),
+          fs: Math.round(parseFloat(style.fontSize)),
+        });
+      }
+    }
+    return out;
+  });
+  assert.deepEqual(smallTargets, [], `mobile touch/text targets below 44px/14px: ${JSON.stringify(smallTargets)}`);
   await page.getByRole("tab", { name: /Stock & Galla/i }).focus();
   await page.keyboard.press("ArrowLeft");
   assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("data-counter-tab")), "khata");
