@@ -5,8 +5,8 @@
 // shop id were a plain name, whoever sent the first PUT could install their own
 // token and lock the real shop out. Binding the id to a hash of the token means
 // a shop can only be created under an id that belongs to the creating token.
-// The tag is one-way, so publishing the id (QR, /live link) never leaks the
-// token, and no other token can produce it.
+// The tag is one-way, so the shop ID never reveals the token, and no other
+// token can produce it. The ID is only an internal persistence key.
 //
 // SHA-256 is written out here because crypto.subtle is missing on plain-http
 // LAN origins, which is how the counter is demoed.

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Disposable local-shop smoke across counter, Khata, stock, sharing, and mobile.
+// Disposable local-shop smoke across counter, Khata, stock, and mobile.
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
 
@@ -16,7 +16,7 @@ page.on("response", (response) => { if (response.status() >= 400) badResponses.p
 try {
   await page.goto(base, { waitUntil: "networkidle" });
   await page.getByRole("button", { name: "Settings" }).click();
-  await page.getByLabel("Shop name").fill("Disposable Smoke Shop");
+  await page.getByLabel("Business name").fill("Disposable Smoke Shop");
   await page.getByRole("button", { name: "Settings" }).click();
 
   await page.locator("#typed").fill("2 kg dal Gupta store ko udhaar pe bhej do");
@@ -32,16 +32,7 @@ try {
   await page.getByRole("tab", { name: /Aaj ka Hisaab/i }).click();
   await page.getByRole("status", { name: "Store synchronization status" }).getByText(/Saved on this device/).waitFor();
 
-  await page.getByRole("button", { name: "Share Live View" }).click();
-  const modal = page.getByRole("dialog", { name: "Live Counter QR Sync" });
-  await modal.getByText(/party names, entry status, original command text/).waitFor();
-  await modal.getByRole("button", { name: /Generate 7-day read-only link and QR/ }).click();
-  await modal.getByRole("img", { name: /Expiring read-only Live View QR code/ }).waitFor({ timeout: 8000 });
-  const href = await modal.getByRole("link", { name: "Open Shared View" }).getAttribute("href");
-  const shareUrl = new URL(href || "#", base);
-  assert(shareUrl.pathname === "/live", `unexpected shared path: ${shareUrl.pathname}`);
-  assert(shareUrl.searchParams.has("view"), "read-only share link must contain a view capability");
-  await modal.getByRole("button", { name: "Close Live QR" }).click();
+  assert.equal(await page.getByRole("button", { name: /Share Live View/i }).count(), 0, "public sharing controls must be absent");
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.reload({ waitUntil: "networkidle" });
@@ -72,7 +63,7 @@ try {
   assert.deepEqual(pageErrors, [], `uncaught browser exceptions: ${pageErrors.join("; ")}`);
   assert.deepEqual(consoleErrors, [], `browser console errors: ${consoleErrors.join("; ")}`);
   assert.deepEqual(badResponses, [], `HTTP 4xx/5xx responses: ${badResponses.join("; ")}`);
-  console.log("PASS disposable-shop smoke: counter, Khata, stock, local sync status, WhatsApp, expiring Live View, mobile, keyboard, console, HTTP");
+  console.log("PASS disposable-shop smoke: counter, Khata, stock, local sync status, WhatsApp, disabled sharing, mobile, keyboard, console, HTTP");
 } finally {
   await browser.close();
 }
