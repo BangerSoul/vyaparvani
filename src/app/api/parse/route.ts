@@ -126,7 +126,7 @@ export async function POST(req: NextRequest) {
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       return NextResponse.json(
-        { error: "Demo parsing failed", detail: msg },
+        { error: "Local parsing failed", detail: msg },
         { status: 422 },
       );
     }
@@ -241,7 +241,7 @@ export async function POST(req: NextRequest) {
           return NextResponse.json(
             {
               error:
-                `${label} API key galat hai — sahi key daaliye ya key hatakar Demo parser chalayein.`,
+                `${label} API key galat hai — sahi key daaliye ya key hatakar local offline parser chalayein.`,
             },
             { status: 401 },
           );

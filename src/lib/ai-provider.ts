@@ -50,7 +50,7 @@ export function providerDisplayName(provider: AiProvider | "demo"): string {
     case "openai":
       return "OpenAI";
     default:
-      return "Demo (₹0)";
+      return "Local Mode";
   }
 }
 
@@ -185,7 +185,10 @@ export async function parseWithProvider(opts: {
     });
     return {
       entries: coerceParsedResponse({ entries: res.object.entries }).entries,
-      usage: res.usage,
+      usage: {
+        promptTokens: res.usage.inputTokens,
+        completionTokens: res.usage.outputTokens,
+      },
     };
   }
 

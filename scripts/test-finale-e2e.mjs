@@ -27,7 +27,7 @@ try {
     }
   });
 
-  // Pre-check: Setup drawer holds Demo banner, empty #api-key, initial No-edit accuracy KPI
+  // Pre-check: Setup drawer holds Offline parser banner, empty #api-key, initial No-edit accuracy KPI
   await page.goto(base, { waitUntil: "networkidle" });
   await page.getByRole("button", { name: /Setup/i }).click();
   await page.getByText("API key set nahi hai", { exact: false }).waitFor({ timeout: 10000 });
@@ -35,7 +35,7 @@ try {
   const kpi = page.getByLabel("No-edit accuracy");
   await kpi.waitFor({ timeout: 10000 });
   assert.equal((await kpi.innerText()).trim(), "No-edit accuracy: —");
-  console.log("PASS  Pre-check: Demo banner, empty #api-key, No-edit accuracy: —");
+  console.log("PASS  Pre-check: Offline banner, empty #api-key, No-edit accuracy: —");
 
   const input = page.locator("#typed");
   const submitBtn = page.getByRole("button", { name: "Bhejiye" });
@@ -62,9 +62,8 @@ try {
   console.log("PASS  Beat 1: Mixed order + udhaar confirmed, 100% (1/1), low-stock surf pulse");
 
   // Beat 2: Incomplete utterance -> inline "Clarify kijiye" patch in place -> confirm
-  await page.getByRole("button", { name: /Voice & Samples/i }).click();
-  const chipContainer = page.getByLabel("Sample Hinglish commands");
-  await chipContainer.getByRole("button", { name: "chawal bhej do", exact: true }).click();
+  await input.fill("chawal bhej do");
+  await submitBtn.click();
   const draftCard = page.locator("article", { hasText: "Ye entry pakki nahi hai" }).first();
   await draftCard.waitFor({ timeout: 10000 });
   assert.equal(await page.locator("article").count(), 2);
@@ -170,7 +169,7 @@ try {
 
   assert.deepEqual(pageErrors, [], `Unexpected pageerror(s): ${pageErrors.join("; ")}`);
   assert.deepEqual(serverErrors, [], `Unexpected >=500 response(s): ${serverErrors.join("; ")}`);
-  console.log("\nAll 4-beat finale E2E checks passed with 0 pageerrors and 0 server 5xx responses!");
+  console.log("\nAll 4-beat counter E2E checks passed with 0 pageerrors and 0 server 5xx responses!");
 } finally {
   await browser.close();
 }

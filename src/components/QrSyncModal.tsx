@@ -70,14 +70,14 @@ export default function QrSyncModal({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Live Judge QR Sync"
+      aria-label="Live Counter QR Sync"
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
     >
       <div className="max-h-[92vh] w-full max-w-md overflow-auto rounded-card border border-line bg-white p-5 shadow-xl">
         <div className="flex items-start justify-between border-b border-line pb-3">
           <div>
             <p className="text-[11px] font-bold uppercase tracking-wider text-saffronDeep">
-              Live Judge Counter View
+              Live Counter View
             </p>
             <h3 className="mt-0.5 text-lg font-extrabold text-ink">{shopName}</h3>
             <p className="text-xs text-inkSoft">

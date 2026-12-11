@@ -164,7 +164,7 @@ await test("POST /api/parse handles mila, clear, dena/lena price-orders, and Hin
   assert.equal(rProductFirstRestock.data.entries[0].items[0].quantity, 10);
 });
 
-// 3. Playwright M3 Demo-mode UI verification
+// 3. Playwright M3 UI verification
 await test("Playwright M3 UI flows: Wispr/Hands-free defaults, stock deduction, Khata, WhatsApp, CSV", async () => {
   const browser = await launchBrowser();
   try {
@@ -172,8 +172,8 @@ await test("Playwright M3 UI flows: Wispr/Hands-free defaults, stock deduction, 
     const page = await context.newPage();
     await page.goto(base, { waitUntil: "networkidle" });
 
-    // Expand Voice & Samples panel to test Wispr/Hands-free defaults and dictionary
-    await page.getByRole("button", { name: /Voice & Samples/i }).click();
+    // Expand Voice Settings panel to test Wispr/Hands-free defaults and dictionary
+    await page.getByRole("button", { name: /Voice Settings/i }).click();
     const wisprToggle = page.getByLabel(/Wispr Flow Dictation Mode/i);
     const handsFreeToggle = page.getByLabel(/Hands-free mode/i);
     await wisprToggle.waitFor({ timeout: 10000 });

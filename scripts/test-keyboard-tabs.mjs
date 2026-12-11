@@ -7,7 +7,7 @@ const browser = await chromium.launch({ headless: true });
 const page = await browser.newPage();
 
 try {
-  await page.goto(`${base}/?demo=1`, { waitUntil: "networkidle" });
+  await page.goto(base, { waitUntil: "networkidle" });
   const tabs = page.getByRole("tab");
   assert.equal(await tabs.count(), 3, "counter should expose three tabs");
 

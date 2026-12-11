@@ -8,7 +8,6 @@ import BillModal from "@/components/BillModal";
 import QrSyncModal from "@/components/QrSyncModal";
 import TranscriptDisplay, { type TranscriptDisplayHandle } from "@/components/TranscriptDisplay";
 import {
-  buildSeededDemoData,
   buildWasooliEntry,
   computePartyBalances,
   loadEntries,
@@ -53,8 +52,6 @@ import {
   type LanguageId,
 } from "@/lib/languages";
 import {
-  DEMO_VOICE_PHRASES,
-  DemoVoiceAdapter,
   WebSpeechAdapter,
   WhisperApiAdapter,
   type SpeechInputAdapter,
@@ -92,13 +89,6 @@ const WISPR_SNIPPETS = [
   "Sharma kirana se 300 wasooli",
 ];
 
-const SAMPLE_CHIPS = [
-  "5 kg chawal Gupta store ko bhej do",
-  "Sharma kirana se 300 wasooli",
-  "chawal bhej do",
-  "Shyam Trader ko 5 peti tel aur Suresh ka 500 udhaar",
-] as const;
-
 function getEntryIstDate(createdAt: string): string {
   const d = new Date(createdAt);
   if (Number.isNaN(d.getTime())) return "";
@@ -131,7 +121,6 @@ export default function Home() {
   const [shopCode, setShopCode] = useState(DEFAULT_SHOP_CODE);
   const [shopName, setShopName] = useState("Apni Dukaan");
   const [writeToken, setWriteToken] = useState("");
-  const [isSeedDemo, setIsSeedDemo] = useState(false);
   const [syncStatus, setSyncStatus] = useState<StoreSyncStatus>("idle");
   const [syncDetail, setSyncDetail] = useState("");
   const [syncRetry, setSyncRetry] = useState(0);
@@ -159,8 +148,6 @@ export default function Home() {
   const [handsFree, setHandsFree] = useState(false);
   const [showDictionary, setShowDictionary] = useState(false);
   const [useWhisperFallback, setUseWhisperFallback] = useState(false);
-  const [demoVoiceMode, setDemoVoiceMode] = useState(false);
-  const [demoPhraseIdx, setDemoPhraseIdx] = useState(0);
   const [autoStartMicKey, setAutoStartMicKey] = useState(0);
   const [wisprPending, setWisprPending] = useState(false);
   const [selectedLangId, setSelectedLangId] = useState<LanguageId>("hinglish");
@@ -223,25 +210,6 @@ export default function Home() {
     [entries, clarifyingEntryId],
   );
 
-  const demoVoicePhrase = useMemo(() => {
-    if (clarifyingEntry) {
-      if (clarifyingEntry.missing.includes("quantity") && clarifyingEntry.party) {
-        return "5 kg";
-      }
-      if (clarifyingEntry.type === "ledger" && clarifyingEntry.missing.includes("amount")) {
-        return "500 rupaye";
-      }
-      if (clarifyingEntry.missing.includes("party")) {
-        return "Verma store";
-      }
-      return "5 kg Verma store";
-    }
-    return DEMO_VOICE_PHRASES[demoPhraseIdx % DEMO_VOICE_PHRASES.length];
-  }, [clarifyingEntry, demoPhraseIdx]);
-
-  const demoVoicePhraseRef = useRef(demoVoicePhrase);
-  demoVoicePhraseRef.current = demoVoicePhrase;
-
   useEffect(() => {
     setMounted(true);
     try {
@@ -279,14 +247,10 @@ export default function Home() {
         getLanguage: () => selectedLangIdRef.current,
       });
     }
-    if (mounted && !keyReady && (demoVoiceMode || !webSpeechSupported)) {
-      return new DemoVoiceAdapter(() => demoVoicePhraseRef.current);
-    }
     return new WebSpeechAdapter(selectedLang.speechLang);
-  }, [mounted, keyReady, webSpeechSupported, useWhisperFallback, demoVoiceMode, selectedLang.speechLang]);
+  }, [mounted, keyReady, webSpeechSupported, useWhisperFallback, selectedLang.speechLang]);
 
   const usingWhisper = mounted && keyReady && (!webSpeechSupported || useWhisperFallback);
-  const usingDemoVoice = mounted && !keyReady && (demoVoiceMode || !webSpeechSupported);
 
   useEffect(() => {
     if (wisprMode) {
@@ -310,7 +274,7 @@ export default function Home() {
     const detected = detectProviderFromKey(key);
     if (!detected) {
       const msg =
-        "Galat API key — Groq ('gsk_...'), Gemini ('AIza...'), ya OpenAI ('sk-...') key daaliye (demo ke liye key zaroori nahi hai).";
+        "Galat API key — Groq ('gsk_...'), Gemini ('AIza...'), ya OpenAI ('sk-...') key daaliye (bina key ke bhi local parser chalta hai).";
       setKeyError(msg);
       setToast(msg);
       return;
@@ -334,24 +298,12 @@ export default function Home() {
     }
     setApiKey("");
     setKeyError("");
-    setToast("API key hatadi — demo parser wapas chal raha hai.");
+    setToast("API key hatadi — local offline parser chalu hai.");
   }
 
   useEffect(() => {
-    const search =
-      typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null;
-    const explicitDemo = search?.get("demo") === "1";
-
-    if (explicitDemo) {
-      const seeded = buildSeededDemoData();
-      setIsSeedDemo(true);
-      setEntries(seeded.entries);
-      setStock(seeded.stock);
-      setShopName(seeded.shopName);
-    } else {
-      setEntries(loadEntries());
-      setStock(loadStock());
-    }
+    setEntries(loadEntries());
+    setStock(loadStock());
     setHydrated(true);
     setStockHydrated(true);
     try {
@@ -361,10 +313,8 @@ export default function Home() {
       }
       setMuted(localStorage.getItem("vv.muted") === "true");
 
-      if (!explicitDemo) {
-        const savedName = localStorage.getItem("vyaparvani.shopName.v1");
-        if (savedName && savedName.trim()) setShopName(savedName.trim());
-      }
+      const savedName = localStorage.getItem("vyaparvani.shopName.v1");
+      if (savedName && savedName.trim()) setShopName(savedName.trim());
 
       const savedToken = localStorage.getItem("vyaparvani.writeToken.v1");
       const finalToken = (savedToken && savedToken.trim()) || generateWriteToken();
@@ -1426,7 +1376,7 @@ export default function Home() {
               <span>
                 {keyReady && activeProvider !== "demo"
                   ? providerDisplayName(activeProvider)
-                  : "Demo ₹0 mode"}
+                  : "Local offline mode"}
               </span>
               {lastParseMs !== null && (
                 <>
@@ -1444,23 +1394,6 @@ export default function Home() {
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-          {isSeedDemo && (
-            <button
-              type="button"
-              onClick={() => {
-                const seeded = buildSeededDemoData();
-                setEntries(seeded.entries);
-                setStock(seeded.stock);
-                setShopName(seeded.shopName);
-                setClarifyingEntryId(null);
-                setLastDraftMeta(null);
-                setToast("Demo store reset ho gaya.");
-              }}
-              className="rounded-xl border border-saffron/40 bg-[#FBF1E3] px-2.5 py-1.5 text-xs font-bold text-saffronDeep hover:bg-[#F5E1C7]"
-            >
-              Reset demo
-            </button>
-          )}
           <button
             type="button"
             aria-pressed={muted}
@@ -1504,7 +1437,7 @@ export default function Home() {
         </div>
       </header>
 
-      {/* Collapsible Shop, API Key & Judge Telemetry Drawer */}
+      {/* Collapsible Shop, API Key & Counter Telemetry Drawer */}
       {showSetup && (
         <section
           aria-label="Counter setup and AI key"
@@ -1542,10 +1475,10 @@ export default function Home() {
               className="rounded-xl border border-[#E4C88A] bg-[#FBF3DF] p-3.5"
             >
               <p className="text-xs font-bold text-[#7A5A12] sm:text-sm">
-                API key set nahi hai — abhi demo parser chal raha hai.
+                API key set nahi hai — abhi local offline parser chal raha hai.
               </p>
               <p className="mt-0.5 text-xs text-[#8A6B22]">
-                Bina kisi API key ke saare demo features chal rahe hain. (Optional: Groq{" "}
+                Bina key ke bhi basic offline entries chalengi — natural Hinglish AI aur Whisper ASR ke liye API key daalein. (Groq{" "}
                 <code className="font-mono">gsk_...</code>, Gemini{" "}
                 <code className="font-mono">AIza...</code>, ya OpenAI{" "}
                 <code className="font-mono">sk-...</code> — sirf is session mein rehti hai.)
@@ -1610,7 +1543,7 @@ export default function Home() {
               adapter={speechAdapter}
               speechLang={selectedLang.speechLang}
               autoStartKey={autoStartMicKey}
-              autoStopSilence={!wisprMode && !usingDemoVoice}
+              autoStopSilence={!wisprMode}
               muted={muted}
               onStart={() => {
                 setStatus("listening");
@@ -1619,9 +1552,6 @@ export default function Home() {
               onStop={() => setStatus((s) => (s === "listening" ? "idle" : s))}
               onResult={(final, interim) => transcriptBoxRef.current?.set((final + interim).trim())}
               onSessionEnd={(finalText) => {
-                if (usingDemoVoice && !clarifyingEntry && finalText.trim()) {
-                  setDemoPhraseIdx((idx) => (idx + 1) % DEMO_VOICE_PHRASES.length);
-                }
                 if ((handsFreeRef.current || !wisprMode) && finalText.trim()) {
                   void parseAndAdd(finalText);
                 }
@@ -1635,21 +1565,26 @@ export default function Home() {
                   m === "speech-recognition-unsupported" ||
                   (!keyReady && m === "not-allowed");
                 if (browserMicUnavailable) {
-                  setErrorMsg("");
-                  setStatus("idle");
                   if (m === "language-not-supported" || !webSpeechSupported) {
                     setLangMicHint(
                       `${selectedLang.label} (${selectedLang.speechLang}) ka browser mic support nahi hai — neeche type karein ya Wispr Flow / Whisper ASR use karein.`,
                     );
                   }
                   if (keyReady) {
+                    setErrorMsg("");
+                    setStatus("idle");
                     setUseWhisperFallback(true);
                     setAutoStartMicKey((k) => k + 1);
                     setToast("Browser cloud speech blocked — Whisper ASR chalu ho raha hai.");
                   } else {
-                    setDemoVoiceMode(true);
-                    setAutoStartMicKey((k) => k + 1);
-                    setToast(`Browser mic unavailable (${m}) — Demo Voice Mic chalu ho raha hai.`);
+                    setErrorMsg(
+                      m === "not-allowed"
+                        ? "Mic ki permission nahi mili — browser allow karein ya neeche type karein"
+                        : m === "language-not-supported"
+                          ? `${selectedLang.label} (${selectedLang.speechLang}) ka browser mic support nahi hai — neeche type karein ya Setup mein AI key daalein`
+                          : `Browser speech (${m}) uplabdh nahi hai — neeche type karein ya Setup mein AI key daalkar Whisper ASR chalayein`,
+                    );
+                    setStatus("error");
                   }
                   return;
                 }
@@ -1813,7 +1748,7 @@ export default function Home() {
               onClick={() => setShowVoiceOptions((v) => !v)}
               className="shrink-0 rounded-xl border border-line bg-surface px-3 py-2 text-xs font-bold text-inkSoft hover:bg-[#F3EDE0] hover:text-ink"
             >
-              ⚙️ Voice &amp; Samples {showVoiceOptions ? "▴" : "▾"}
+              ⚙️ Voice Settings {showVoiceOptions ? "▴" : "▾"}
             </button>
           </div>
 
@@ -1855,27 +1790,6 @@ export default function Home() {
                   Kirana dictionary (Wispr Flow)
                 </button>
 
-                {mounted && !keyReady && (
-                  <button
-                    type="button"
-                    aria-pressed={usingDemoVoice}
-                    onClick={() => {
-                      setErrorMsg("");
-                      setStatus("idle");
-                      setDemoVoiceMode((v) => !v);
-                    }}
-                    disabled={!webSpeechSupported}
-                    className={[
-                      "rounded-full border px-2.5 py-1 font-semibold transition-colors",
-                      usingDemoVoice
-                        ? "border-saffron bg-[#FBF1E3] text-saffronDeep"
-                        : "border-line bg-white text-inkSoft hover:text-ink",
-                    ].join(" ")}
-                  >
-                    {usingDemoVoice ? "Demo Voice Mic ON" : "Demo Voice Mic"}
-                  </button>
-                )}
-
                 {mounted && keyReady && (
                   <button
                     type="button"
@@ -1893,24 +1807,6 @@ export default function Home() {
                   </button>
                 )}
               </div>
-
-              {usingDemoVoice && (
-                <div className="rounded-lg border border-line bg-white px-2.5 py-2 text-xs text-inkSoft">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-semibold text-ink">Demo Voice phrase:</span>
-                    <button
-                      type="button"
-                      onClick={() => setDemoPhraseIdx((i) => (i + 1) % DEMO_VOICE_PHRASES.length)}
-                      className="font-semibold text-saffronDeep underline hover:opacity-80"
-                    >
-                      Next phrase
-                    </button>
-                  </div>
-                  <p className="mt-0.5 truncate text-ink" title={demoVoicePhrase}>
-                    “{demoVoicePhrase}”
-                  </p>
-                </div>
-              )}
 
               {showDictionary && (
                 <div className="rounded-lg border border-line bg-white p-2.5">
@@ -1960,27 +1856,6 @@ export default function Home() {
                   </div>
                 </div>
               )}
-
-              <div className="flex flex-wrap items-center gap-1.5" aria-label="Sample Hinglish commands">
-                <span className="font-semibold text-inkSoft">Try sample:</span>
-                {SAMPLE_CHIPS.map((sample) => (
-                  <button
-                    key={sample}
-                    type="button"
-                    disabled={!mounted || status === "parsing"}
-                    onClick={() => {
-                      clearWisprTimer();
-                      if (textRef.current) {
-                        textRef.current.value = sample;
-                      }
-                      void parseAndAdd(sample, { resetClarify: true });
-                    }}
-                    className="rounded-full border border-line bg-white px-2.5 py-1 font-medium text-ink hover:border-saffron hover:bg-[#FBF1E3] disabled:opacity-40"
-                  >
-                    {sample}
-                  </button>
-                ))}
-              </div>
             </div>
           )}
         </form>
@@ -1991,19 +1866,6 @@ export default function Home() {
             className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#D8A49A] bg-[#F8E9E5] p-3 text-xs font-medium text-[#A03325] sm:text-sm"
           >
             <span>{errorMsg} — dobara koshish kijiye.</span>
-            {!keyReady && !usingDemoVoice && (
-              <button
-                type="button"
-                onClick={() => {
-                  setErrorMsg("");
-                  setStatus("idle");
-                  setDemoVoiceMode(true);
-                }}
-                className="rounded-lg border border-[#A03325]/30 bg-white px-2.5 py-1 text-xs font-semibold text-[#A03325] hover:bg-[#FAF0ED]"
-              >
-                Use Demo Voice Mic
-              </button>
-            )}
           </div>
         )}
       </section>
