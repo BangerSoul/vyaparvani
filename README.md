@@ -72,6 +72,7 @@ GROQ_API_KEY=gsk_...
 # Optional cloud store for /live sync across separate serverless instances (e.g. Vercel):
 # UPSTASH_REDIS_REST_URL=...
 # UPSTASH_REDIS_REST_TOKEN=...
+# LIVE_VIEW_SIGNING_SECRET=... # 32+ bytes; generate with: openssl rand -base64 32
 # (or TURSO_DATABASE_URL=... + TURSO_AUTH_TOKEN=...)
 ```
 
@@ -214,7 +215,7 @@ vyaparvani/
 ## Known Limitations
 
 - **Real phone audio WER pending field recording:** `eval/audio/` currently includes 6 synthetic WAV placeholders (`--transcripts` passes `6/6` in CI); replace/append real counter recordings to measure live Whisper WER.
-- **Live `/api/store` write guard without user accounts:** the device's `writeToken` stays in localStorage and is only sent in the `x-shop-token` header — never in the `/live` URL or QR. A shop id is `CODE-<hash tag of the token>` (`src/lib/shop-identity.ts`), so `/live?shop=...` and its QR stay public for audience viewing while `PUT /api/store` needs the matching token (`403` otherwise), and a first PUT can only create the id derived from its own token, so a guessed or published shop id cannot be hijacked.
+- **Live View access:** new QR links are signed, read-only capabilities that expire after 7 days; `LIVE_VIEW_SIGNING_SECRET` must be set to a private random value of at least 32 bytes. The preview warns that party names, commands, item details, and amounts are visible. Existing `/live?shop=...` links remain public for compatibility and should be replaced with a newly generated link.
 - **Serverless persistence without Redis/Turso:** On Vercel without `UPSTASH_REDIS_REST_*` or `TURSO_*` env vars, `/api/store` stores snapshots in ephemeral container `/tmp` (`local-json`); local `docker compose up` persists in the container filesystem.
 - **Browser Web Speech availability:** Chrome on desktop supports `hi-IN` best; for regional languages (`kn-IN`, `ta-IN`, `te-IN`, `mr-IN`) or Safari/Firefox, VyaparVani surfaces an inline Hinglish fallback hint and routes seamlessly via typed input, Wispr Flow Dictation Mode, or Groq/Gemini/OpenAI Whisper ASR.
 

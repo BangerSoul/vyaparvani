@@ -32,7 +32,7 @@ export default function BillModal({ entry, bill, shopName, onClose }: Props) {
         <div className="flex items-start justify-between border-b border-dashed border-line pb-3">
           <div>
             <p className="text-[11px] font-bold uppercase tracking-wider text-saffronDeep">
-              Kaccha Bill / Estimate Parchi
+              Kaccha Bill / Estimate Parchi — not a tax invoice
             </p>
             <h3 className="mt-0.5 text-lg font-extrabold text-ink">{shopName}</h3>
             <p className="text-xs text-inkSoft">
@@ -92,17 +92,24 @@ export default function BillModal({ entry, bill, shopName, onClose }: Props) {
 
         <div className="mt-3 space-y-1 border-t border-dashed border-line pt-3 text-sm">
           <div className="flex items-center justify-between font-bold text-ink">
-            <span>Estimated Bill Total</span>
+            <span>SKU rate-card estimate</span>
             <span className="font-mono text-base">
               {bill.total > 0 ? `₹${bill.total}` : "Rate pending"}
             </span>
           </div>
+          <p className="text-[11px] text-inkSoft">
+            Estimate uses the shop&apos;s current SKU rates. This Kaccha Bill is not a tax invoice.
+          </p>
           {entry.amount !== null && entry.amount > 0 && (
             <div className="flex items-center justify-between text-xs text-inkSoft">
               <span>
                 {entry.ledgerAction === "payment_received"
-                  ? "Jama / Wasooli Recorded"
-                  : "Udhaar Added to Khata"}
+                  ? "Wasooli / payment amount entered"
+                  : entry.ledgerAction === "credit_given"
+                    ? entry.amountOrigin === "catalog"
+                      ? "Khata / udhaar amount from SKU estimate"
+                      : "Khata / udhaar amount entered"
+                    : "Cash amount entered"}
               </span>
               <span className="font-mono font-semibold text-ink">₹{entry.amount}</span>
             </div>

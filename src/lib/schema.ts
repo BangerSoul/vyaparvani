@@ -211,6 +211,7 @@ export const storedEntrySchema = z.object({
     },
     z.number().nullable().default(null),
   ),
+  amountOrigin: z.enum(["entered", "catalog"]).optional(),
   confidence: z.preprocess((v) => {
     const n = finiteOrUndefined(v);
     return n === undefined ? 0.5 : Math.min(1, Math.max(0, n));

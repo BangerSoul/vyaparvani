@@ -3,12 +3,14 @@
 import { useEffect, useMemo, useState } from "react";
 import { generateQrSvgPath } from "@/lib/qr";
 import { sanitizeShopCode } from "@/lib/shop-identity";
+import type { Entry } from "@/lib/store";
 
 type Props = {
   shopCode: string;
   shopName: string;
-  liveUrl: string;
   backendLabel: string;
+  entries: Entry[];
+  onGenerateShare: () => Promise<{ url: string; expiresAt: string }>;
   onChangeShopCode: (nextShopCode: string) => void;
   onClose: () => void;
 };
@@ -16,20 +18,53 @@ type Props = {
 export default function QrSyncModal({
   shopCode,
   shopName,
-  liveUrl,
   backendLabel,
+  entries,
+  onGenerateShare,
   onChangeShopCode,
   onClose,
 }: Props) {
   const [draftCode, setDraftCode] = useState(shopCode);
   const [codeError, setCodeError] = useState("");
   const [copied, setCopied] = useState(false);
+  const [liveUrl, setLiveUrl] = useState("");
+  const [expiresAt, setExpiresAt] = useState("");
+  const [shareError, setShareError] = useState("");
+  const [generating, setGenerating] = useState(false);
 
   useEffect(() => {
     setDraftCode(shopCode);
+    setLiveUrl("");
+    setExpiresAt("");
+    setShareError("");
   }, [shopCode]);
 
-  const qr = useMemo(() => generateQrSvgPath(liveUrl), [liveUrl]);
+  const qr = useMemo(() => liveUrl ? generateQrSvgPath(liveUrl) : null, [liveUrl]);
+
+  async function generateShareLink() {
+    setGenerating(true);
+    setShareError("");
+    try {
+      const share = await onGenerateShare();
+      setLiveUrl(share.url);
+      setExpiresAt(share.expiresAt);
+    } catch (error) {
+      setShareError(error instanceof Error ? error.message : "Could not create the read-only link.");
+    } finally {
+      setGenerating(false);
+    }
+  }
+
+  async function copyLiveLink() {
+    if (!liveUrl) return;
+    try {
+      await navigator.clipboard?.writeText(liveUrl);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setShareError("Clipboard access is unavailable. Select and copy the link text instead.");
+    }
+  }
 
   return (
     <div
@@ -38,7 +73,7 @@ export default function QrSyncModal({
       aria-label="Live Judge QR Sync"
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
     >
-      <div className="w-full max-w-md rounded-card border border-line bg-white p-5 shadow-xl">
+      <div className="max-h-[92vh] w-full max-w-md overflow-auto rounded-card border border-line bg-white p-5 shadow-xl">
         <div className="flex items-start justify-between border-b border-line pb-3">
           <div>
             <p className="text-[11px] font-bold uppercase tracking-wider text-saffronDeep">
@@ -46,7 +81,7 @@ export default function QrSyncModal({
             </p>
             <h3 className="mt-0.5 text-lg font-extrabold text-ink">{shopName}</h3>
             <p className="text-xs text-inkSoft">
-              Phone camera se scan karke live orders &amp; Khata dekhein ({backendLabel})
+              Read-only view ({backendLabel}). The link never contains the shop write token.
             </p>
           </div>
           <button
@@ -59,21 +94,64 @@ export default function QrSyncModal({
           </button>
         </div>
 
-        <div className="mt-4 flex flex-col items-center rounded-card border border-line bg-[#FAF6EE] p-4">
-          <div className="rounded-lg border border-line bg-white p-3 shadow-sm">
-            <svg
-              role="img"
-              aria-label={`QR code for ${liveUrl}`}
-              viewBox={`0 0 ${qr.size} ${qr.size}`}
-              className="h-44 w-44"
-              shapeRendering="crispEdges"
-            >
-              <rect width={qr.size} height={qr.size} fill="#FFFFFF" />
-              <path d={qr.path} fill="#1F1A14" />
-            </svg>
+        <section aria-label="Live View privacy and preview" className="mt-4 rounded-card border border-saffron/50 bg-[#FBF1E3] p-3 text-xs text-saffronDeep">
+          <p className="font-bold">Review before sharing</p>
+          <p className="mt-1">
+            Anyone with the new link can read party names, entry status, original command text,
+            items, amounts, daily totals, Khata balances, and low-stock alerts. It is read-only
+            and expires after 7 days.
+          </p>
+          <p className="mt-1 font-semibold">
+            Existing shop-only links remain public and do not expire for compatibility. Share a newly generated link for expiry.
+          </p>
+          <details className="mt-2 rounded-lg border border-saffron/30 bg-white p-2 text-ink">
+            <summary className="cursor-pointer font-semibold">Preview {entries.length} current entries</summary>
+            <div className="mt-2 max-h-40 space-y-2 overflow-auto">
+              {entries.length === 0 ? (
+                <p>No entries yet. The live view will show new entries as they sync.</p>
+              ) : entries.map((entry) => (
+                <article key={entry.id} className="border-t border-line pt-2">
+                  <p className="font-semibold">{entry.status === "confirmed" ? "Confirmed" : "Draft"} · {entry.party || "No party"}</p>
+                  {entry.items.length > 0 && <p>{entry.items.map((item) => `${item.quantity} ${item.unit} ${item.product}`).join(", ")}</p>}
+                  {entry.amount !== null && <p>Amount: ₹{entry.amount}</p>}
+                  <p className="italic text-inkSoft">“{entry.source}”</p>
+                </article>
+              ))}
+            </div>
+          </details>
+        </section>
+
+        {shareError && <p role="alert" className="mt-2 text-xs font-semibold text-[#A03325]">{shareError}</p>}
+
+        {!liveUrl ? (
+          <button
+            type="button"
+            disabled={generating}
+            onClick={() => void generateShareLink()}
+            className="mt-3 w-full rounded-card bg-ink px-3 py-2 text-xs font-bold text-white disabled:opacity-50"
+          >
+            {generating ? "Generating read-only link…" : "Generate 7-day read-only link and QR"}
+          </button>
+        ) : (
+          <div className="mt-4 flex flex-col items-center rounded-card border border-line bg-[#FAF6EE] p-4">
+            {qr && (
+              <div className="rounded-lg border border-line bg-white p-3 shadow-sm">
+                <svg
+                  role="img"
+                  aria-label="Expiring read-only Live View QR code"
+                  viewBox={`0 0 ${qr.size} ${qr.size}`}
+                  className="h-44 w-44"
+                  shapeRendering="crispEdges"
+                >
+                  <rect width={qr.size} height={qr.size} fill="#FFFFFF" />
+                  <path d={qr.path} fill="#1F1A14" />
+                </svg>
+              </div>
+            )}
+            <p className="mt-2 max-w-full break-all font-mono text-[11px] text-inkSoft">{liveUrl}</p>
+            <p className="mt-1 text-xs text-inkSoft">Expires {new Date(expiresAt).toLocaleString("en-IN")}</p>
           </div>
-          <p className="mt-2 max-w-full truncate font-mono text-[11px] text-inkSoft">{liveUrl}</p>
-        </div>
+        )}
 
         <form
           onSubmit={(e) => {
@@ -121,22 +199,21 @@ export default function QrSyncModal({
         <div className="mt-4 flex flex-wrap gap-2">
           <button
             type="button"
-            onClick={() => {
-              navigator.clipboard?.writeText(liveUrl);
-              setCopied(true);
-              setTimeout(() => setCopied(false), 2000);
-            }}
-            className="flex-1 rounded-card border border-line bg-surface px-3 py-2 text-xs font-bold text-ink hover:bg-[#F3EDE0]"
+            disabled={!liveUrl}
+            onClick={() => void copyLiveLink()}
+            className="flex-1 rounded-card border border-line bg-surface px-3 py-2 text-xs font-bold text-ink hover:bg-[#F3EDE0] disabled:opacity-50"
           >
-            {copied ? "Link Copied!" : "Copy Live Link"}
+            {copied ? "Link Copied!" : "Copy Expiring Link"}
           </button>
           <a
-            href={liveUrl}
+            href={liveUrl || "#"}
             target="_blank"
             rel="noopener noreferrer"
-            className="flex-1 rounded-card bg-ink px-3 py-2 text-center text-xs font-bold text-white hover:opacity-90"
+            aria-disabled={!liveUrl}
+            onClick={(event) => { if (!liveUrl) event.preventDefault(); }}
+            className="flex-1 rounded-card bg-ink px-3 py-2 text-center text-xs font-bold text-white hover:opacity-90 aria-disabled:opacity-50"
           >
-            Open Live View
+            Open Shared View
           </a>
         </div>
       </div>

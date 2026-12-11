@@ -3,7 +3,6 @@
 // Usage: node scripts/test-m8.mjs [baseUrl]
 
 import { createRequire } from "node:module";
-import fs from "node:fs";
 import { deriveShopId } from "../src/lib/shop-identity.ts";
 
 const require = createRequire(import.meta.url);
@@ -15,15 +14,7 @@ function assert(cond, msg) {
 
 async function launchBrowser() {
   const { chromium } = require("playwright");
-  try {
-    return await chromium.launch({ headless: true });
-  } catch (err) {
-    const sysChrome = "/usr/bin/google-chrome";
-    if (fs.existsSync(sysChrome)) {
-      return await chromium.launch({ executablePath: sysChrome, headless: true });
-    }
-    throw err;
-  }
+  return await chromium.launch({ headless: true });
 }
 
 async function runApiAndPwaChecks() {
@@ -59,6 +50,8 @@ async function runApiAndPwaChecks() {
     }),
   });
   assert(putRes.ok, `PUT /api/store failed (${putRes.status})`);
+  const putBody = await putRes.json();
+  assert(putBody.durableSync === false && putBody.localBackup?.stored === true, "local-json PUT metadata must not claim durable cloud sync");
 
   // Missing/wrong writeToken must be rejected with 403 while GET stays public & omits writeToken
   const badPut = await fetch(`${base}/api/store`, {
@@ -98,9 +91,41 @@ async function runApiAndPwaChecks() {
   const getRes = await fetch(`${base}/api/store?shop=${shopId}`);
   assert(getRes.ok, `GET /api/store failed (${getRes.status})`);
   const snapBody = await getRes.json();
+  assert(snapBody.backend === "local-json" && snapBody.source === "local-json" && snapBody.durableSync === false, "GET backend metadata should report local-only source");
   assert(snapBody.snapshot?.shopName === "Test Kirana Hub", "store snapshot roundtrip mismatch");
   assert(snapBody.snapshot?.writeToken === undefined, "GET /api/store must strip writeToken");
-  console.log("PASS  /api/store PUT write-token guard (403 on mismatch) + open GET");
+
+  const shareUrl = `${base}/api/store/share`;
+  const unauthorizedShare = await fetch(shareUrl, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ shopId }),
+  });
+  assert(unauthorizedShare.status === 401, `Expected share auth 401, got ${unauthorizedShare.status}`);
+  const shareResponse = await fetch(shareUrl, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-shop-token": shopToken },
+    body: JSON.stringify({ shopId, expiresInSeconds: 1 }),
+  });
+  assert(shareResponse.ok, `Expected authorized share link, got ${shareResponse.status}`);
+  const shareBody = await shareResponse.json();
+  const share = new URL(shareBody.url);
+  assert(share.pathname === "/live" && share.searchParams.get("shop") === shopId, "share URL should target the shop Live View");
+  assert(Boolean(share.searchParams.get("view")), "share URL must contain a signed read capability");
+  assert(!share.href.includes(shopToken), "share URL must not contain the write token");
+  const validRead = await fetch(`${base}/api/store?shop=${encodeURIComponent(shopId)}&view=${encodeURIComponent(share.searchParams.get("view"))}`);
+  assert(validRead.ok, `signed read should work (${validRead.status})`);
+  const readOnlyWrite = await fetch(`${base}/api/store`, {
+    method: "PUT", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ shopId, shopName: "Changed by viewer", entries: [], stock: [] }),
+  });
+  assert(readOnlyWrite.status === 403, `viewer write should be rejected (${readOnlyWrite.status})`);
+  const invalidRead = await fetch(`${base}/api/store?shop=${encodeURIComponent(shopId)}&view=invalid`);
+  assert(invalidRead.status === 401, `invalid capability should be rejected (${invalidRead.status})`);
+  await new Promise((resolve) => setTimeout(resolve, 1200));
+  const expiredRead = await fetch(`${base}/api/store?shop=${encodeURIComponent(shopId)}&view=${encodeURIComponent(share.searchParams.get("view"))}`);
+  assert(expiredRead.status === 410, `expired capability should return 410 (${expiredRead.status})`);
+  const legacyRead = await fetch(`${base}/api/store?shop=${encodeURIComponent(shopId)}`);
+  assert(legacyRead.ok, "legacy public shop-only read remains compatible");
+  console.log("PASS  Store auth, expiring read-only share, expiry, and legacy link compatibility");
 }
 
 async function runLiveSyncUiCheck() {
@@ -128,17 +153,20 @@ async function runLiveSyncUiCheck() {
     await guptaCard.getByText("✓ Saved", { exact: false }).waitFor({ state: "visible" });
 
     // Wait for debounced store sync indicator
-    await page.getByText("Synced (", { exact: false }).waitFor({ state: "visible", timeout: 5000 });
-    console.log("PASS  Main counter synced to /api/store");
+    await page.getByText("Saved locally; cloud storage is not configured.", { exact: false }).waitFor({ state: "visible", timeout: 5000 });
+    console.log("PASS  Main counter reports local persistence without claiming cloud durability");
 
     // Open QR Modal
     await page.getByRole("button", { name: "Live View QR" }).click();
     const modal = page.getByRole("dialog", { name: "Live Judge QR Sync" });
     await modal.waitFor({ state: "visible" });
+    await modal.getByText(/party names, entry status, original command text/).waitFor();
+    await modal.getByRole("button", { name: /Generate 7-day read-only link and QR/ }).click();
     const pathD = await modal.locator("svg path").getAttribute("d");
     assert(pathD && pathD.startsWith("M") && pathD.length > 100, "QR SVG path missing/invalid");
-
-    const liveHref = await modal.getByRole("link", { name: "Open Live View" }).getAttribute("href");
+    const liveLink = modal.getByRole("link", { name: "Open Shared View" });
+    await liveLink.waitFor({ state: "visible" });
+    const liveHref = await liveLink.getAttribute("href");
     assert(liveHref && liveHref.includes("/live?shop="), `Invalid liveHref: ${liveHref}`);
     assert(!/[?&]token=/.test(liveHref), `Live URL must never carry the write token: ${liveHref}`);
 
@@ -149,9 +177,12 @@ async function runLiveSyncUiCheck() {
     await modal.getByRole("alert").waitFor({ state: "visible" });
     await codeInput.fill("PATEL--1");
     await modal.getByRole("button", { name: "Update" }).click();
-    await modal.locator('a[href*="?shop=PATEL-1-"]').waitFor({ state: "visible" });
     assert((await codeInput.inputValue()) === "PATEL-1", `Expected normalized PATEL-1, got ${await codeInput.inputValue()}`);
-    const updatedLiveHref = await modal.getByRole("link", { name: "Open Live View" }).getAttribute("href");
+    // Shop identity changes and is first persisted under its new id by the debounced store PUT.
+    await page.waitForTimeout(800);
+    await modal.getByRole("button", { name: /Generate 7-day read-only link and QR/ }).click();
+    await modal.locator('a[href*="shop=PATEL-1-"]').waitFor({ state: "visible" });
+    const updatedLiveHref = await modal.getByRole("link", { name: "Open Shared View" }).getAttribute("href");
     assert(updatedLiveHref && updatedLiveHref.includes("?shop=PATEL-1-"), `Expected updated shop=PATEL-1-*, got ${updatedLiveHref}`);
 
     await modal.getByRole("button", { name: "Close Live QR" }).click();

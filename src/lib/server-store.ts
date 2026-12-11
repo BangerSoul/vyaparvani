@@ -9,11 +9,27 @@ import type { Entry } from "./store";
 export type StoreBackend = "upstash" | "turso" | "local-json";
 
 export class StoreBackendWriteError extends Error {
-  constructor(readonly backend: StoreBackend, options?: ErrorOptions) {
+  constructor(
+    readonly backend: StoreBackend,
+    readonly localBackup: LocalBackupResult,
+    options?: ErrorOptions,
+  ) {
     super(`Failed to write shop snapshot to ${backend}`, options);
     this.name = "StoreBackendWriteError";
   }
 }
+
+export class StaleSnapshotWriteError extends Error {
+  constructor(readonly currentRevision: number) {
+    super("A newer shop snapshot is already stored");
+    this.name = "StaleSnapshotWriteError";
+  }
+}
+
+export type LocalBackupResult = {
+  stored: boolean;
+  mode: "file" | "memory" | "unavailable";
+};
 
 export type ShopSnapshot = {
   shopId: string;
@@ -22,6 +38,7 @@ export type ShopSnapshot = {
   entries: Entry[];
   stock: StockItem[];
   updatedAt: string;
+  revision: number;
   /** Per-shop write token stored on server & validated on PUT only; stripped from GET responses. */
   writeToken?: string;
 };
@@ -67,6 +84,7 @@ export function createDefaultSnapshot(shopId: string): ShopSnapshot {
     entries: [],
     stock: DEFAULT_STOCK.map((s) => ({ ...s })),
     updatedAt: new Date().toISOString(),
+    revision: 0,
   };
 }
 
@@ -125,6 +143,10 @@ function normalizeSnapshot(raw: unknown, fallbackShopId: string): ShopSnapshot {
     typeof rec.updatedAt === "string" && rec.updatedAt.trim()
       ? rec.updatedAt
       : new Date().toISOString();
+  const revision =
+    typeof rec.revision === "number" && Number.isSafeInteger(rec.revision) && rec.revision >= 0
+      ? rec.revision
+      : 0;
   return {
     shopId,
     shopName,
@@ -132,6 +154,7 @@ function normalizeSnapshot(raw: unknown, fallbackShopId: string): ShopSnapshot {
     entries,
     stock,
     updatedAt,
+    revision,
     ...(writeToken ? { writeToken } : {}),
   };
 }
@@ -165,10 +188,27 @@ async function readUpstash(shopId: string): Promise<ShopSnapshot | null> {
 
 async function writeUpstash(snapshot: ShopSnapshot): Promise<void> {
   const redis = getRedis();
-  if (!redis) return;
-  await redis.set(`vyaparvani:shop:${snapshot.shopId}`, snapshot, {
-    ex: 60 * 60 * 24 * 14,
-  });
+  if (!redis) throw new Error("Upstash is configured but the Redis client is unavailable");
+  const key = `vyaparvani:shop:${snapshot.shopId}`;
+  const script = `
+    local current = redis.call('GET', KEYS[1])
+    if current then
+      local ok, decoded = pcall(cjson.decode, current)
+      local currentRevision = 0
+      if ok then currentRevision = tonumber(decoded.revision) or 0 end
+      if tonumber(ARGV[1]) <= currentRevision then return currentRevision end
+    end
+    redis.call('SET', KEYS[1], ARGV[2], 'EX', ARGV[3])
+    return tonumber(ARGV[1])
+  `;
+  const writtenRevision: unknown = await redis.eval(script, [key], [
+    String(snapshot.revision),
+    JSON.stringify(snapshot),
+    String(60 * 60 * 24 * 14),
+  ]);
+  if (Number(writtenRevision) !== snapshot.revision) {
+    throw new StaleSnapshotWriteError(Number(writtenRevision) || 0);
+  }
 }
 
 function getTursoHttpUrl(): string {
@@ -203,19 +243,24 @@ async function readTurso(shopId: string): Promise<ShopSnapshot | null> {
     },
     { type: "close" },
   ]);
-  if (!res.ok) return null;
+  if (!res.ok) throw new Error(`Turso read failed with HTTP ${res.status}`);
   const data = (await res.json()) as {
     results?: Array<{
+      type?: string;
+      error?: string;
       response?: { result?: { rows?: Array<Array<{ value?: string }>> } };
     }>;
   };
+  if (data.results?.some((item) => item.type === "error" || item.error)) {
+    throw new Error("Turso read was rejected by the database");
+  }
   const payload = data.results?.[1]?.response?.result?.rows?.[0]?.[0]?.value;
   if (!payload) return null;
   return normalizeSnapshot(JSON.parse(payload), shopId);
 }
 
 async function writeTurso(snapshot: ShopSnapshot): Promise<void> {
-  await tursoPipeline([
+  const res = await tursoPipeline([
     {
       type: "execute",
       stmt: {
@@ -225,7 +270,10 @@ async function writeTurso(snapshot: ShopSnapshot): Promise<void> {
     {
       type: "execute",
       stmt: {
-        sql: "INSERT OR REPLACE INTO shop_snapshots (shop_id, payload, updated_at) VALUES (?, ?, ?)",
+        sql: `INSERT INTO shop_snapshots (shop_id, payload, updated_at) VALUES (?, ?, ?)
+          ON CONFLICT(shop_id) DO UPDATE SET payload = excluded.payload, updated_at = excluded.updated_at
+          WHERE COALESCE(CAST(json_extract(excluded.payload, '$.revision') AS INTEGER), 0) >
+            COALESCE(CAST(json_extract(shop_snapshots.payload, '$.revision') AS INTEGER), 0)`,
         args: [
           { type: "text", value: snapshot.shopId },
           { type: "text", value: JSON.stringify(snapshot) },
@@ -233,54 +281,106 @@ async function writeTurso(snapshot: ShopSnapshot): Promise<void> {
         ],
       },
     },
+    {
+      type: "execute",
+      stmt: {
+        sql: "SELECT payload FROM shop_snapshots WHERE shop_id = ?",
+        args: [{ type: "text", value: snapshot.shopId }],
+      },
+    },
     { type: "close" },
   ]);
+  if (!res.ok) throw new Error(`Turso write failed with HTTP ${res.status}`);
+  const body = (await res.json()) as {
+    results?: Array<{
+      type?: string;
+      error?: string;
+      response?: { result?: { rows?: Array<Array<{ value?: string }>> } };
+    }>;
+  };
+  const failed = body.results?.find((result) => result.type === "error" || result.error);
+  if (failed) throw new Error("Turso write was rejected by the database");
+  const currentPayload = body.results?.[2]?.response?.result?.rows?.[0]?.[0]?.value;
+  if (currentPayload) {
+    const current = normalizeSnapshot(JSON.parse(currentPayload), snapshot.shopId);
+    if (current.revision !== snapshot.revision) throw new StaleSnapshotWriteError(current.revision);
+  }
 }
 
 async function readLocalJson(shopId: string): Promise<ShopSnapshot | null> {
   const filePath = path.join(STORE_DIR, `${shopId}.json`);
+  const memorySnapshot = getMemStore().get(shopId) ?? null;
   try {
     const raw = await fs.readFile(filePath, "utf8");
     const snap = normalizeSnapshot(JSON.parse(raw), shopId);
-    getMemStore().set(shopId, snap);
-    return snap;
+    const freshest = memorySnapshot && memorySnapshot.revision > snap.revision ? memorySnapshot : snap;
+    getMemStore().set(shopId, freshest);
+    return freshest;
   } catch {
-    return getMemStore().get(shopId) ?? null;
+    return memorySnapshot;
   }
 }
 
-async function writeLocalJson(snapshot: ShopSnapshot): Promise<void> {
-  getMemStore().set(snapshot.shopId, snapshot);
+const localWriteTails = new Map<string, Promise<void>>();
+
+async function writeLocalJson(snapshot: ShopSnapshot): Promise<LocalBackupResult> {
+  const previous = localWriteTails.get(snapshot.shopId) ?? Promise.resolve();
+  let result: LocalBackupResult = { stored: false, mode: "unavailable" };
+  const task = previous.then(async () => {
+    const current = await readLocalJson(snapshot.shopId);
+    if (current && current.revision > snapshot.revision) {
+      result = { stored: true, mode: "file" };
+      return;
+    }
+    getMemStore().set(snapshot.shopId, snapshot);
+    try {
+      await fs.mkdir(STORE_DIR, { recursive: true });
+      const filePath = path.join(STORE_DIR, `${snapshot.shopId}.json`);
+      await fs.writeFile(filePath, JSON.stringify(snapshot), "utf8");
+      result = { stored: true, mode: "file" };
+    } catch {
+      result = { stored: true, mode: "memory" };
+    }
+  });
+  const tail = task.then(() => undefined, () => undefined);
+  localWriteTails.set(snapshot.shopId, tail);
   try {
-    await fs.mkdir(STORE_DIR, { recursive: true });
-    const filePath = path.join(STORE_DIR, `${snapshot.shopId}.json`);
-    await fs.writeFile(filePath, JSON.stringify(snapshot), "utf8");
-  } catch {
-    // fallback safely to in-memory map if filesystem is read-only
+    await task;
+    return result;
+  } finally {
+    if (localWriteTails.get(snapshot.shopId) === tail) localWriteTails.delete(snapshot.shopId);
   }
 }
 
 export async function loadShopSnapshot(rawShopId: string | null | undefined): Promise<{
   backend: StoreBackend;
   snapshot: ShopSnapshot;
+  source: "upstash" | "turso" | "local-json" | "local-fallback" | "default";
+  cloudReadFailed: boolean;
 }> {
   const shopId = sanitizeShopId(rawShopId);
   const backend = getStoreBackendName();
+  let cloudReadFailed = false;
 
   try {
     if (backend === "upstash") {
       const snap = await readUpstash(shopId);
-      if (snap) return { backend, snapshot: snap };
+      if (snap) return { backend, snapshot: snap, source: "upstash", cloudReadFailed: false };
     } else if (backend === "turso") {
       const snap = await readTurso(shopId);
-      if (snap) return { backend, snapshot: snap };
+      if (snap) return { backend, snapshot: snap, source: "turso", cloudReadFailed: false };
     }
   } catch {
-    // fall through cleanly to local fallback
+    cloudReadFailed = backend !== "local-json";
   }
 
   const local = await readLocalJson(shopId);
-  return { backend, snapshot: local ?? createDefaultSnapshot(shopId) };
+  return {
+    backend,
+    snapshot: local ?? createDefaultSnapshot(shopId),
+    source: local ? (cloudReadFailed ? "local-fallback" : "local-json") : "default",
+    cloudReadFailed,
+  };
 }
 
 export async function saveShopSnapshot(input: {
@@ -288,13 +388,23 @@ export async function saveShopSnapshot(input: {
   shopName?: string;
   language?: string;
   writeToken?: string;
+  revision?: number;
   entries?: Entry[];
   stock?: StockItem[];
-}): Promise<{ backend: StoreBackend; snapshot: ShopSnapshot }> {
+}): Promise<{
+  backend: StoreBackend;
+  snapshot: ShopSnapshot;
+  durableSync: boolean;
+  localBackup: LocalBackupResult;
+}> {
   const snapshot = normalizeSnapshot(
     {
       ...input,
       updatedAt: new Date().toISOString(),
+      revision:
+        typeof input.revision === "number" && Number.isSafeInteger(input.revision) && input.revision > 0
+          ? input.revision
+          : Date.now(),
     },
     sanitizeShopId(input.shopId),
   );
@@ -313,6 +423,7 @@ export async function saveShopSnapshot(input: {
   }
   const backend = getStoreBackendName();
 
+  let localBackup: LocalBackupResult;
   try {
     if (backend === "upstash") {
       await writeUpstash(snapshot);
@@ -320,10 +431,11 @@ export async function saveShopSnapshot(input: {
       await writeTurso(snapshot);
     }
   } catch (error) {
+    if (error instanceof StaleSnapshotWriteError) throw error;
     // Keep a local backup, but never report a failed cloud write as a success.
-    await writeLocalJson(snapshot);
-    throw new StoreBackendWriteError(backend, { cause: error });
+    localBackup = await writeLocalJson(snapshot);
+    throw new StoreBackendWriteError(backend, localBackup, { cause: error });
   }
-  await writeLocalJson(snapshot);
-  return { backend, snapshot };
+  localBackup = await writeLocalJson(snapshot);
+  return { backend, snapshot, durableSync: backend !== "local-json", localBackup };
 }

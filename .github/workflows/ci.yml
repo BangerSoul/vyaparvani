@@ -32,11 +32,14 @@ jobs:
       - name: Start server in Demo mode and run eval + P0 tests
         run: |
           set -euo pipefail
+          TEST_DATA_DIR="$(mktemp -d)"
+          export VYAPARVANI_DATA_DIR="$TEST_DATA_DIR"
+          export LIVE_VIEW_SIGNING_SECRET="$(node -e 'process.stdout.write(require("crypto").randomBytes(32).toString("base64url"))')"
           cp -r .next/static .next/standalone/.next/static
           if [ -d public ]; then cp -r public .next/standalone/public; fi
           HOSTNAME=127.0.0.1 PORT=3000 node .next/standalone/server.js > server.log 2>&1 &
           SERVER_PID=$!
-          trap 'kill "$SERVER_PID" 2>/dev/null || true; wait "$SERVER_PID" 2>/dev/null || true' EXIT
+          trap 'kill "$SERVER_PID" 2>/dev/null || true; wait "$SERVER_PID" 2>/dev/null || true; rm -rf "$TEST_DATA_DIR"' EXIT
 
           ready=0
           for i in $(seq 1 30); do
@@ -63,16 +66,10 @@ jobs:
           node scripts/preflight.mjs http://127.0.0.1:3000
           node scripts/test-p0.mjs http://127.0.0.1:3000
 
-          npm install --no-save playwright
-          npx playwright install --with-deps chromium || (npx playwright install chromium && sudo apt-get update -qq && sudo apt-get install -y -qq libnss3 libnspr4 libatk1.0-0t64 libatk-bridge2.0-0t64 libcups2t64 libdrm2 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 libasound2t64)
+          npm run test:browser:install -- --with-deps
           node scripts/capture-ui.mjs http://127.0.0.1:3000 decks/assets/ui-screenshot.png
-          node scripts/test-m3.mjs http://127.0.0.1:3000
-          node scripts/test-p3.mjs http://127.0.0.1:3000
-          node scripts/test-finale-e2e.mjs http://127.0.0.1:3000
           node scripts/test-providers.mjs http://127.0.0.1:3000
-          node scripts/test-m6.mjs http://127.0.0.1:3000
-          node scripts/test-m7.mjs http://127.0.0.1:3000
-          node scripts/test-m8.mjs http://127.0.0.1:3000
+          npm run test:browser -- http://127.0.0.1:3000
           node scripts/bench-latency.mjs http://127.0.0.1:3000
           node scripts/eval-audio.mjs --transcripts http://127.0.0.1:3000
 

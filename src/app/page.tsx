@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 import MicControl from "@/components/MicControl";
 import EntryCard from "@/components/EntryCard";
 import BillModal from "@/components/BillModal";
@@ -67,6 +68,9 @@ import {
 } from "@/lib/shop-identity";
 
 type Status = "idle" | "listening" | "parsing" | "error";
+type CounterTab = "all" | "khata" | "stock";
+type StoreSyncStatus = "idle" | "syncing" | "synced" | "pending" | "offline";
+const COUNTER_TABS: CounterTab[] = ["all", "khata", "stock"];
 
 const KIRANA_DICTIONARY_TERMS = [
   "drib",
@@ -128,7 +132,9 @@ export default function Home() {
   const [shopName, setShopName] = useState("Apni Dukaan");
   const [writeToken, setWriteToken] = useState("");
   const [isSeedDemo, setIsSeedDemo] = useState(false);
-  const [syncStatus, setSyncStatus] = useState<"idle" | "syncing" | "synced" | "offline">("idle");
+  const [syncStatus, setSyncStatus] = useState<StoreSyncStatus>("idle");
+  const [syncDetail, setSyncDetail] = useState("");
+  const [syncRetry, setSyncRetry] = useState(0);
   const [storeBackend, setStoreBackend] = useState("local-json");
   const [showQrModal, setShowQrModal] = useState(false);
   const [billEntryId, setBillEntryId] = useState<string | null>(null);
@@ -172,6 +178,11 @@ export default function Home() {
     [shopCode, writeToken],
   );
   const textRef = useRef<HTMLInputElement>(null);
+  const counterTabRefs = useRef<Record<CounterTab, HTMLButtonElement | null>>({
+    all: null,
+    khata: null,
+    stock: null,
+  });
   const voicesRef = useRef<SpeechSynthesisVoice[]>([]);
   const mutedRef = useRef(muted);
   mutedRef.current = muted;
@@ -179,6 +190,8 @@ export default function Home() {
   const parsingLockRef = useRef(false);
   const hasSyncedStoreRef = useRef(false);
   const lastSyncedStoreKeyRef = useRef<string | null>(null);
+  const syncAttemptRef = useRef(0);
+  const syncRevisionRef = useRef(0);
   const transcriptBoxRef = useRef<TranscriptDisplayHandle>(null);
   const entriesRef = useRef(entries);
   entriesRef.current = entries;
@@ -450,7 +463,16 @@ export default function Home() {
     }
 
     const ctrl = new AbortController();
+    const attempt = ++syncAttemptRef.current;
+    const revision = Math.max(Date.now(), syncRevisionRef.current + 1);
+    syncRevisionRef.current = revision;
+    let timedOut = false;
+    const timeout = window.setTimeout(() => {
+      timedOut = true;
+      ctrl.abort();
+    }, 10_000);
     setSyncStatus("syncing");
+    setSyncDetail("Syncing entries and stock…");
     const timer = setTimeout(() => {
       void fetch("/api/store", {
         method: "PUT",
@@ -463,30 +485,80 @@ export default function Home() {
           shopName,
           language: selectedLangId,
           ...(writeToken ? { writeToken } : {}),
+          revision,
           entries,
           stock,
         }),
         signal: ctrl.signal,
       })
         .then(async (res) => {
-          if (!res.ok) throw new Error("sync failed");
-          const data = (await res.json()) as { backend?: string };
-          if (ctrl.signal.aborted) return;
-          hasSyncedStoreRef.current = true;
-          lastSyncedStoreKeyRef.current = syncKey;
+          const data = (await res.json().catch(() => ({}))) as {
+            ok?: boolean;
+            backend?: string;
+            durableSync?: boolean;
+            localBackup?: { stored?: boolean; mode?: string };
+            stale?: boolean;
+            currentRevision?: number;
+            error?: string;
+          };
+          if (ctrl.signal.aborted || attempt !== syncAttemptRef.current) return;
           if (data.backend) setStoreBackend(data.backend);
-          setSyncStatus("synced");
+          if (res.status === 409 && data.stale) {
+            if (typeof data.currentRevision === "number") {
+              syncRevisionRef.current = Math.max(syncRevisionRef.current, data.currentRevision);
+            }
+            setSyncStatus("pending");
+            setSyncDetail("A newer cloud snapshot exists. Retry to sync these local entries and stock.");
+            return;
+          }
+          if (!res.ok || !data.ok) {
+            if (data.localBackup?.stored) {
+              setSyncStatus("pending");
+              setSyncDetail(
+                data.backend === "upstash"
+                  ? "Entries and stock saved locally; Upstash sync is pending."
+                  : "Entries and stock saved locally; cloud sync is pending.",
+              );
+            } else {
+              setSyncStatus("offline");
+              setSyncDetail(data.error || "Sync failed; the local browser backup remains available.");
+            }
+            return;
+          }
+          lastSyncedStoreKeyRef.current = syncKey;
+          if (data.durableSync) {
+            hasSyncedStoreRef.current = true;
+            setSyncStatus("synced");
+            setSyncDetail(`Entries and stock confirmed in ${data.backend ?? "cloud"}.`);
+          } else {
+            setSyncStatus("pending");
+            setSyncDetail(
+              data.localBackup?.stored
+                ? "Saved locally; cloud storage is not configured."
+                : "Cloud storage is unavailable; browser backup is retained.",
+            );
+          }
         })
-        .catch((err) => {
-          if (ctrl.signal.aborted || (err instanceof Error && err.name === "AbortError")) return;
+        .catch(() => {
+          if (attempt !== syncAttemptRef.current) return;
           setSyncStatus("offline");
+          setSyncDetail(
+            timedOut
+              ? "Entries and stock sync timed out; browser backup is saved locally."
+              : "Entries and stock sync failed or are offline; browser backup is saved locally.",
+          );
+        })
+        .finally(() => {
+          window.clearTimeout(timeout);
         });
     }, 300);
     return () => {
       clearTimeout(timer);
+      window.clearTimeout(timeout);
+      syncAttemptRef.current += 1;
       ctrl.abort();
     };
-  }, [entries, stock, shopId, shopCode, shopName, selectedLangId, writeToken, hydrated, stockHydrated, mounted]);
+  }, [entries, stock, shopId, shopCode, shopName, selectedLangId, writeToken, hydrated, stockHydrated, mounted, syncRetry]);
 
   useEffect(() => {
     if (hydrated) saveEntries(entries);
@@ -933,6 +1005,11 @@ export default function Home() {
                   party: patched.party,
                   dueDate: patched.dueDate,
                   amount: mergedBillAmount,
+                  ...(patched.amount !== null
+                    ? { amountOrigin: "entered" as const }
+                    : activeTarget?.billToKhata || patched.billToKhata
+                      ? { amountOrigin: "catalog" as const }
+                      : { amountOrigin: undefined }),
                   confidence: patched.confidence,
                   missing: Array.isArray(patched.missing) ? patched.missing : [],
                   clarification: patched.clarification,
@@ -988,6 +1065,7 @@ export default function Home() {
             return {
               ...withTiming,
               amount: bill.total,
+              amountOrigin: "catalog" as const,
               ledgerAction: "credit_given" as const,
               billToKhata: true,
             };
@@ -1083,6 +1161,7 @@ export default function Home() {
         ? {
             ...e,
             amount: billTotal,
+            amountOrigin: "catalog" as const,
             ledgerAction: "credit_given" as const,
             billToKhata: true,
           }
@@ -1233,6 +1312,23 @@ export default function Home() {
   const handleClarifyEntry = useCallback((entry: Entry) => clarifyRef.current(entry), []);
   const handleOpenBill = useCallback((entry: Entry) => setBillEntryId(entry.id), []);
   const handleSpeakEntry = useCallback((entry: Entry) => speakEntryRef.current(entry), []);
+  const generateLiveShare = useCallback(async () => {
+    if (!writeToken || !shopId) throw new Error("Wait for the shop write authorization to load.");
+    const response = await fetch("/api/store/share", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-shop-token": writeToken },
+      body: JSON.stringify({ shopId }),
+    });
+    const data = (await response.json().catch(() => ({}))) as {
+      url?: string;
+      expiresAt?: string;
+      error?: string;
+    };
+    if (!response.ok || !data.url || !data.expiresAt) {
+      throw new Error(data.error || "Could not generate the read-only link.");
+    }
+    return { url: data.url, expiresAt: data.expiresAt };
+  }, [shopId, writeToken]);
   const handleQuickClarify = useCallback(
     (target: Entry, reply: string) => void parseAndAddRef.current(reply, { targetClarifyEntry: target }),
     [],
@@ -1241,6 +1337,20 @@ export default function Home() {
     (text: string) => void parseAndAddRef.current(text),
     [],
   );
+
+  function handleCounterTabKeyDown(event: ReactKeyboardEvent<HTMLButtonElement>, current: CounterTab) {
+    const index = COUNTER_TABS.indexOf(current);
+    let nextIndex: number | null = null;
+    if (event.key === "ArrowRight") nextIndex = (index + 1) % COUNTER_TABS.length;
+    if (event.key === "ArrowLeft") nextIndex = (index + COUNTER_TABS.length - 1) % COUNTER_TABS.length;
+    if (event.key === "Home") nextIndex = 0;
+    if (event.key === "End") nextIndex = COUNTER_TABS.length - 1;
+    if (nextIndex === null) return;
+    event.preventDefault();
+    const next = COUNTER_TABS[nextIndex];
+    setFilter(next);
+    counterTabRefs.current[next]?.focus();
+  }
 
   const listening = status === "listening";
   const langPopoverRef = useRef<HTMLDivElement>(null);
@@ -1290,12 +1400,28 @@ export default function Home() {
                         : "bg-saffron",
                   ].join(" ")}
                 />
-                {syncStatus === "synced"
-                  ? `Synced (${shopId || "…"})`
-                  : syncStatus === "offline"
-                    ? "Offline mode"
-                    : `Live (${shopId || "…"})`}
+                <span role="status" aria-live="polite" aria-label="Store synchronization status">
+                  {syncStatus === "syncing"
+                    ? "Syncing entries and stock…"
+                    : syncStatus === "synced"
+                      ? `Synced to ${storeBackend === "upstash" ? "Upstash" : storeBackend} (${shopId || "…"})`
+                      : syncStatus === "pending"
+                        ? syncDetail || "Saved locally; cloud sync pending."
+                        : syncStatus === "offline"
+                          ? syncDetail || "Sync failed; local backup retained."
+                          : `Local backup ready (${shopId || "…"})`}
+                </span>
               </span>
+              {(syncStatus === "offline" ||
+                (syncStatus === "pending" && !syncDetail.toLowerCase().includes("cloud storage is not configured"))) && (
+                <button
+                  type="button"
+                  onClick={() => setSyncRetry((value) => value + 1)}
+                  className="rounded-full border border-saffron/50 bg-[#FBF1E3] px-2 py-0.5 text-[11px] font-bold text-saffronDeep hover:bg-[#F5E1C7]"
+                >
+                  Retry sync
+                </button>
+              )}
               <span>·</span>
               <span>
                 {keyReady && activeProvider !== "demo"
@@ -1993,8 +2119,14 @@ export default function Home() {
       >
         <button
           type="button"
+          ref={(element) => { counterTabRefs.current.all = element; }}
+          id="counter-tab-all"
+          data-counter-tab="all"
           role="tab"
+          aria-controls="counter-tabpanel"
           aria-selected={filter === "all"}
+          tabIndex={filter === "all" ? 0 : -1}
+          onKeyDown={(event) => handleCounterTabKeyDown(event, "all")}
           onClick={() => setFilter("all")}
           className={[
             "rounded-xl px-2 py-2 text-center text-xs font-bold transition-all sm:text-sm",
@@ -2007,8 +2139,14 @@ export default function Home() {
         </button>
         <button
           type="button"
+          ref={(element) => { counterTabRefs.current.khata = element; }}
+          id="counter-tab-khata"
+          data-counter-tab="khata"
           role="tab"
+          aria-controls="counter-tabpanel"
           aria-selected={filter === "khata"}
+          tabIndex={filter === "khata" ? 0 : -1}
+          onKeyDown={(event) => handleCounterTabKeyDown(event, "khata")}
           onClick={() => setFilter("khata")}
           className={[
             "rounded-xl px-2 py-2 text-center text-xs font-bold transition-all sm:text-sm",
@@ -2021,8 +2159,14 @@ export default function Home() {
         </button>
         <button
           type="button"
+          ref={(element) => { counterTabRefs.current.stock = element; }}
+          id="counter-tab-stock"
+          data-counter-tab="stock"
           role="tab"
+          aria-controls="counter-tabpanel"
           aria-selected={filter === "stock"}
+          tabIndex={filter === "stock" ? 0 : -1}
+          onKeyDown={(event) => handleCounterTabKeyDown(event, "stock")}
           onClick={() => setFilter("stock")}
           className={[
             "rounded-xl px-2 py-2 text-center text-xs font-bold transition-all sm:text-sm",
@@ -2036,7 +2180,14 @@ export default function Home() {
       </nav>
 
       {/* Active Tab Content */}
-      <section aria-label="Entries" className="mt-4">
+      <section
+        id="counter-tabpanel"
+        role="tabpanel"
+        tabIndex={0}
+        aria-labelledby={`counter-tab-${filter}`}
+        aria-label="Counter tab content"
+        className="mt-4"
+      >
         {filter === "all" && (entries.length > 0 || selectedPartyKey) && (
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <h2 className="sr-only">Entries</h2>
@@ -2556,8 +2707,9 @@ export default function Home() {
         <QrSyncModal
           shopCode={shopCode}
           shopName={shopName}
-          liveUrl={`${typeof window !== "undefined" ? window.location.origin : "https://vyaparvani-iota.vercel.app"}/live?shop=${encodeURIComponent(shopId)}`}
           backendLabel={storeBackend}
+          entries={entries}
+          onGenerateShare={generateLiveShare}
           onChangeShopCode={(nextCode) => setShopCode(sanitizeShopCode(stripOwnTag(nextCode, shopId)))}
           onClose={() => setShowQrModal(false)}
         />

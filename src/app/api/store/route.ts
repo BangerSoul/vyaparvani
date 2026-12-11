@@ -4,9 +4,11 @@ import {
   saveShopSnapshot,
   sanitizeShopId,
   StoreBackendWriteError,
+  StaleSnapshotWriteError,
   toPublicSnapshot,
 } from "@/lib/server-store";
 import { verifyShopClaim } from "@/lib/shop-identity";
+import { verifyLiveViewToken } from "@/lib/live-view-token";
 import type { Entry } from "@/lib/store";
 import type { StockItem } from "@/lib/inventory";
 
@@ -15,13 +17,26 @@ export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
   const shopId = sanitizeShopId(req.nextUrl.searchParams.get("shop"));
-  const { backend, snapshot } = await loadShopSnapshot(shopId);
-  // Reads stay unauthenticated so judges/audiences can watch /live via QR code;
-  // writeToken is stripped so viewers cannot forge PUT updates.
+  const viewToken = req.nextUrl.searchParams.get("view");
+  if (viewToken) {
+    const check = verifyLiveViewToken(shopId, viewToken);
+    if (!check.valid) {
+      const status = check.reason === "expired" ? 410 : check.reason === "unconfigured" ? 503 : 401;
+      return NextResponse.json(
+        { ok: false, error: check.reason === "expired" ? "Live View link expired" : "Invalid Live View link" },
+        { status, headers: { "Cache-Control": "no-store" } },
+      );
+    }
+  }
+  const { backend, snapshot, source, cloudReadFailed } = await loadShopSnapshot(shopId);
   return NextResponse.json(
     {
       ok: true,
       backend,
+      source,
+      cloudReadFailed,
+      durableSync: source === backend && backend !== "local-json",
+      legacyPublicRead: !viewToken,
       snapshot: toPublicSnapshot(snapshot),
     },
     {
@@ -48,6 +63,7 @@ export async function PUT(req: NextRequest) {
     shopName?: string;
     language?: string;
     writeToken?: string;
+    revision?: number;
     entries?: Entry[];
     stock?: StockItem[];
   };
@@ -68,7 +84,7 @@ export async function PUT(req: NextRequest) {
 
   // Check per-shop write token on PUT only: once a shop initializes with a writeToken,
   // subsequent PUTs must match that token (GET remains public for /live watchers).
-  const { snapshot: existing } = await loadShopSnapshot(shopId);
+  const { backend, snapshot: existing } = await loadShopSnapshot(shopId);
   if (existing.writeToken) {
     if (incomingToken !== existing.writeToken) {
       return NextResponse.json(
@@ -93,16 +109,30 @@ export async function PUT(req: NextRequest) {
       shopName: body.shopName,
       language: body.language,
       writeToken: existing.writeToken || incomingToken || undefined,
+      revision: body.revision,
       entries: body.entries?.slice(0, 500),
       stock: body.stock?.slice(0, 200),
     });
   } catch (error) {
+    if (error instanceof StaleSnapshotWriteError) {
+      return NextResponse.json(
+        {
+          ok: false,
+          stale: true,
+          backend,
+          currentRevision: error.currentRevision,
+          error: "A newer snapshot already reached the cloud. Retry to sync this local version.",
+        },
+        { status: 409, headers: { "Cache-Control": "no-store" } },
+      );
+    }
     if (!(error instanceof StoreBackendWriteError)) throw error;
     return NextResponse.json(
       {
         ok: false,
         backend: error.backend,
         durableSync: false,
+        localBackup: error.localBackup,
         error: "Cloud store write failed; a local backup was kept where available.",
       },
       { status: 503, headers: { "Cache-Control": "no-store" } },
@@ -113,7 +143,8 @@ export async function PUT(req: NextRequest) {
     {
       ok: true,
       backend: result.backend,
-      durableSync: result.backend !== "local-json",
+      durableSync: result.durableSync,
+      localBackup: result.localBackup,
       snapshot: toPublicSnapshot(result.snapshot),
     },
     {

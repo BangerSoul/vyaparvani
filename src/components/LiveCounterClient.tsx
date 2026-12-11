@@ -12,6 +12,10 @@ type Props = {
   initialShopId: string;
   initialSnapshot: Omit<ShopSnapshot, "writeToken">;
   initialBackend: string;
+  initialSource: string;
+  initialCloudReadFailed: boolean;
+  viewToken: string;
+  viewExpiresAt: string;
 };
 
 function snapshotContentKey(s: Omit<ShopSnapshot, "writeToken">): string {
@@ -30,10 +34,16 @@ export default function LiveCounterClient({
   initialShopId,
   initialSnapshot,
   initialBackend,
+  initialSource,
+  initialCloudReadFailed,
+  viewToken,
+  viewExpiresAt,
 }: Props) {
   const [shopId, setShopId] = useState(initialShopId);
   const [snapshot, setSnapshot] = useState<Omit<ShopSnapshot, "writeToken">>(initialSnapshot);
   const [backend, setBackend] = useState<string>(initialBackend);
+  const [source, setSource] = useState<string>(initialSource);
+  const [cloudReadFailed, setCloudReadFailed] = useState(initialCloudReadFailed);
   const [paused, setPaused] = useState(false);
   const [visible, setVisible] = useState(true);
   const [error, setError] = useState("");
@@ -43,6 +53,7 @@ export default function LiveCounterClient({
   const hasSyncedOnceRef = useRef(false);
   const backendRef = useRef(initialBackend);
   const errorRef = useRef("");
+  const accessExpiredRef = useRef(false);
   const snapshotMetaRef = useRef({
     updatedAt: initialSnapshot.updatedAt,
     shopId: initialSnapshot.shopId,
@@ -73,18 +84,29 @@ export default function LiveCounterClient({
 
   const fetchSnapshot = useCallback(
     async (targetShop: string, opts?: { forceTimestamp?: boolean }) => {
+      if (accessExpiredRef.current) return;
       activeControllerRef.current?.abort();
       const ctrl = new AbortController();
       activeControllerRef.current = ctrl;
       try {
-        const res = await fetch(`/api/store?shop=${encodeURIComponent(targetShop)}`, {
+        const params = new URLSearchParams({ shop: targetShop });
+        if (viewToken) params.set("view", viewToken);
+        const res = await fetch(`/api/store?${params.toString()}`, {
           cache: "no-store",
           signal: ctrl.signal,
         });
+        if (res.status === 410 || res.status === 401) {
+          accessExpiredRef.current = true;
+          setSnapshot((current) => ({ ...current, entries: [], stock: [] }));
+          setError(res.status === 410 ? "This read-only link has expired." : "This read-only link is invalid.");
+          return;
+        }
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = (await res.json()) as {
           snapshot: Omit<ShopSnapshot, "writeToken">;
           backend?: string;
+          source?: string;
+          cloudReadFailed?: boolean;
         };
         if (ctrl.signal.aborted) return;
 
@@ -111,6 +133,8 @@ export default function LiveCounterClient({
           backendRef.current = data.backend;
           setBackend(data.backend);
         }
+        if (data.source) setSource(data.source);
+        setCloudReadFailed(Boolean(data.cloudReadFailed));
         if (changed || opts?.forceTimestamp || !hasSyncedOnceRef.current) {
           hasSyncedOnceRef.current = true;
           setLastSyncAt(formatSyncTime());
@@ -134,7 +158,7 @@ export default function LiveCounterClient({
         }
       }
     },
-    [],
+    [viewToken],
   );
 
   useEffect(() => {
@@ -189,7 +213,12 @@ export default function LiveCounterClient({
               {paused ? "Paused" : "Live sync (2s)"}
             </span>
             <span className="rounded-full bg-surface px-2.5 py-0.5 font-mono text-xs text-inkSoft">
-              Shop: {shopId} ({backend})
+              Shop: {shopId} ({source === "local-fallback" ? "local fallback" : backend})
+            </span>
+            <span className="rounded-full bg-[#FBF1E3] px-2.5 py-0.5 text-xs font-semibold text-saffronDeep">
+              {viewToken
+                ? `Read-only · expires ${viewExpiresAt ? new Date(viewExpiresAt).toLocaleDateString("en-IN") : "soon"}`
+                : "Legacy public link · no expiry"}
             </span>
             <span className="rounded-full bg-[#FBF1E3] px-2.5 py-0.5 text-xs font-semibold text-saffronDeep">
               {getLanguageSpec(snapshot?.language).label}
@@ -227,6 +256,12 @@ export default function LiveCounterClient({
       {error && (
         <p role="alert" className="mt-3 rounded-card border border-[#D8A49A] bg-[#F8E9E5] p-3 text-xs text-[#A03325]">
           Sync warning: {error}
+        </p>
+      )}
+
+      {(cloudReadFailed || source === "local-fallback") && (
+        <p role="status" className="mt-3 rounded-card border border-saffron bg-[#FBF1E3] p-3 text-xs text-saffronDeep">
+          Cloud read is unavailable. This view is showing this server&apos;s local backup and may be stale.
         </p>
       )}
 

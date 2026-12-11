@@ -1,17 +1,10 @@
 #!/usr/bin/env node
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { randomBytes } from "node:crypto";
 import { chromium } from "playwright";
 
 async function launchBrowser() {
-  try {
-    return await chromium.launch({ headless: true });
-  } catch (err) {
-    if (existsSync("/usr/bin/google-chrome")) {
-      return await chromium.launch({ executablePath: "/usr/bin/google-chrome", headless: true });
-    }
-    throw err;
-  }
+  return chromium.launch({ headless: true });
 }
 
 const base = process.argv[2] || "http://127.0.0.1:3000";
@@ -68,14 +61,15 @@ await test("REC-13: html[lang='hi-Latn'], saveKey sk- validation + Enter submit,
     assert.equal(await page.evaluate(() => sessionStorage.getItem("vyaparvani.key")), null);
 
     // Typing valid key clears inline error; Enter submits form
-    await apiKeyInput.fill("sk-validtestkey123");
+    const ephemeralProviderKey = `sk-test-${randomBytes(16).toString("hex")}`;
+    await apiKeyInput.fill(ephemeralProviderKey);
     assert.equal(await page.locator("#api-key-error").count(), 0);
     await apiKeyInput.press("Enter");
     await page.getByRole("button", { name: "Key hatayein" }).waitFor({ timeout: 5000 });
     await page.locator("p", { hasText: "API key set — ab real model se parsing hogi." }).waitFor({ timeout: 5000 });
     assert.equal(
       await page.evaluate(() => sessionStorage.getItem("vyaparvani.key")),
-      "sk-validtestkey123",
+      ephemeralProviderKey,
     );
 
     // Key hatayein restores Demo mode
@@ -107,7 +101,7 @@ await test("REC-13: html[lang='hi-Latn'], saveKey sk- validation + Enter submit,
     await draftCard.getByText("Ye entry pakki nahi hai", { exact: false }).waitFor({ timeout: 5000 });
 
     // 4. Toast position: fixed + zIndex: 50 + dismiss button
-    const toast = page.locator('[role="status"][aria-live="polite"]');
+    const toast = page.locator('div[role="status"][aria-live="polite"]');
     await toast.waitFor({ timeout: 5000 });
     const toastStyle = await toast.evaluate((el) => {
       const cs = getComputedStyle(el);
@@ -450,7 +444,7 @@ await test("Live-audit fixes: mobile lang popover fit, cash-order labels & Whats
     await page.getByRole("button", { name: "Bhejiye" }).click();
     const cashPriceCard = page.locator("article", { hasText: "Gupta Store" }).first();
     await cashPriceCard.waitFor({ state: "visible" });
-    await cashPriceCard.getByText("Cash order amount: ₹50", { exact: false }).waitFor({ state: "visible" });
+    await cashPriceCard.getByText("Cash amount entered: ₹50", { exact: false }).waitFor({ state: "visible" });
     assert.equal(await cashPriceCard.getByText("Ledger udhaar", { exact: false }).count(), 0);
     await cashPriceCard.getByRole("button", { name: "Delete" }).click();
 
@@ -466,14 +460,14 @@ await test("Live-audit fixes: mobile lang popover fit, cash-order labels & Whats
     );
     await noisyCard.getByRole("button", { name: "Delete" }).click();
 
-    // Confirmed cash order quick WhatsApp link includes computed Total Bill: ₹290
+    // Confirmed cash order quick WhatsApp link labels the catalog estimate correctly.
     await page.locator("#typed").fill("5 kg chawal Gupta Store ko bhej do");
     await page.getByRole("button", { name: "Bhejiye" }).click();
     const orderCard = page.locator("article", { hasText: "Gupta Store" }).first();
     await orderCard.getByRole("button", { name: "Confirm & save" }).click();
     const waHref = await orderCard.getByRole("link", { name: "WhatsApp pe bhejein" }).getAttribute("href");
     const decoded = decodeURIComponent(waHref || "");
-    assert.ok(decoded.includes("Gupta Store") && decoded.includes("Total Bill: ₹290"), `Expected Total Bill ₹290 in ${decoded}`);
+    assert.ok(decoded.includes("Gupta Store") && decoded.includes("SKU rate-card estimate: ₹290") && decoded.includes("not a tax invoice"), `Expected estimate/non-tax language in ${decoded}`);
   } finally {
     await browser.close();
   }

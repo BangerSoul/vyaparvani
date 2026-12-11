@@ -3,7 +3,6 @@
 // Usage: node scripts/test-m6.mjs [baseUrl]
 
 import { createRequire } from "node:module";
-import fs from "node:fs";
 
 const require = createRequire(import.meta.url);
 const base = (process.argv[2] || "http://localhost:3000").replace(/\/$/, "");
@@ -80,15 +79,7 @@ async function runApiChecks() {
 
 async function launchBrowser() {
   const { chromium } = require("playwright");
-  try {
-    return await chromium.launch({ headless: true });
-  } catch (err) {
-    const sysChrome = "/usr/bin/google-chrome";
-    if (fs.existsSync(sysChrome)) {
-      return await chromium.launch({ executablePath: sysChrome, headless: true });
-    }
-    throw err;
-  }
+  return chromium.launch({ headless: true });
 }
 
 async function runUiChecks() {

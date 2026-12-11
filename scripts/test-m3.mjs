@@ -1,17 +1,9 @@
 #!/usr/bin/env node
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
 import { chromium } from "playwright";
 
 async function launchBrowser() {
-  try {
-    return await chromium.launch({ headless: true });
-  } catch (err) {
-    if (existsSync("/usr/bin/google-chrome")) {
-      return await chromium.launch({ executablePath: "/usr/bin/google-chrome", headless: true });
-    }
-    throw err;
-  }
+  return chromium.launch({ headless: true });
 }
 
 const base = process.argv[2] || "http://127.0.0.1:3000";
