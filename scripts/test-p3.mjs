@@ -16,14 +16,7 @@ async function test(name, fn) {
   console.log(`PASS  ${name}`);
 }
 
-const SAMPLE_CHIPS = [
-  "5 kg chawal Gupta store ko bhej do",
-  "Sharma kirana se 300 wasooli",
-  "chawal bhej do",
-  "Shyam Trader ko 5 peti tel aur Suresh ka 500 udhaar",
-];
-
-await test("REC-13: html[lang='hi-Latn'], saveKey sk- validation + Enter submit, chips + resetClarify, fixed toast + dismiss, Aaj/Pichhle din", async () => {
+await test("REC-13: html[lang='hi-Latn'], saveKey sk- validation + Enter submit, Voice Settings + clarify cancel, fixed toast + dismiss, Aaj/Pichhle din", async () => {
   const browser = await launchBrowser();
   try {
     const context = await browser.newContext({ viewport: { width: 1024, height: 900 } });
@@ -72,31 +65,30 @@ await test("REC-13: html[lang='hi-Latn'], saveKey sk- validation + Enter submit,
       ephemeralProviderKey,
     );
 
-    // Key hatayein restores Demo mode
+    // Key hatayein restores local offline parser mode
     await page.getByRole("button", { name: "Key hatayein" }).click();
     await page.getByText("API key set nahi hai", { exact: false }).waitFor({ timeout: 5000 });
     assert.equal(await page.evaluate(() => sessionStorage.getItem("vyaparvani.key")), null);
 
-    // 3. 4 clickable Hinglish sample chips inside Voice & Samples + resetClarify
-    await page.getByRole("button", { name: /Voice & Samples/i }).click();
-    const chipContainer = page.getByLabel("Sample Hinglish commands");
-    for (const chip of SAMPLE_CHIPS) {
-      await chipContainer.getByRole("button", { name: chip, exact: true }).waitFor({ timeout: 5000 });
-    }
+    // 3. Voice Settings panel + ambiguous draft Clarify/Cancel + mixed order/udhaar entry
+    await page.getByRole("button", { name: /Voice Settings/i }).click();
+    await page.getByLabel(/Wispr Flow Dictation Mode/i).waitFor({ timeout: 5000 });
 
-    // Click ambiguous chip -> activate Clarify -> click mixed chip (must NOT merge into draft)
-    await chipContainer.getByRole("button", { name: "chawal bhej do", exact: true }).click();
+    const input = page.locator("#typed");
+    const submitBtn = page.getByRole("button", { name: "Bhejiye" });
+    await input.fill("chawal bhej do");
+    await submitBtn.click();
     const draftCard = page.locator("article", { hasText: "Ye entry pakki nahi hai" }).first();
     await draftCard.waitFor({ timeout: 10000 });
     await draftCard.getByRole("button", { name: "Clarify kijiye" }).click();
     await page.getByText("Clarifying draft:", { exact: false }).waitFor({ timeout: 5000 });
+    await page.getByRole("button", { name: "Cancel" }).click();
+    assert.equal(await page.getByText("Clarifying draft:", { exact: false }).count(), 0);
 
-    await chipContainer
-      .getByRole("button", { name: "Shyam Trader ko 5 peti tel aur Suresh ka 500 udhaar", exact: true })
-      .click();
+    await input.fill("Shyam Trader ko 5 peti tel aur Suresh ka 500 udhaar");
+    await submitBtn.click();
     await page.locator("article", { hasText: "Shyam Trader" }).first().waitFor({ timeout: 10000 });
     await page.locator("article", { hasText: "Suresh" }).first().waitFor({ timeout: 10000 });
-    assert.equal(await page.getByText("Clarifying draft:", { exact: false }).count(), 0);
     // Original ambiguous draft must remain unmerged with missing items/party
     await draftCard.getByText("Ye entry pakki nahi hai", { exact: false }).waitFor({ timeout: 5000 });
 
@@ -162,13 +154,12 @@ await test("REC-13: edited?: boolean & No-edit accuracy KPI pill (clarify stays 
     await kpi.waitFor({ timeout: 10000 });
     assert.equal((await kpi.innerText()).trim(), "No-edit accuracy: —");
 
-    await page.getByRole("button", { name: /Voice & Samples/i }).click();
-    const chipContainer = page.getByLabel("Sample Hinglish commands");
+    const input = page.locator("#typed");
+    const submitBtn = page.getByRole("button", { name: "Bhejiye" });
 
-    // 1st entry: sample chip confirmed without edit -> 100% (1/1)
-    await chipContainer
-      .getByRole("button", { name: "5 kg chawal Gupta store ko bhej do", exact: true })
-      .click();
+    // 1st entry: typed entry confirmed without edit -> 100% (1/1)
+    await input.fill("5 kg chawal Gupta store ko bhej do");
+    await submitBtn.click();
     const guptaCard = page.locator("article", { hasText: "Gupta Store" }).first();
     await guptaCard.waitFor({ timeout: 10000 });
     await guptaCard.getByRole("button", { name: "Confirm & save" }).click();
@@ -176,12 +167,13 @@ await test("REC-13: edited?: boolean & No-edit accuracy KPI pill (clarify stays 
     assert.equal((await kpi.innerText()).trim(), "No-edit accuracy: 100% (1/1)");
 
     // 2nd entry: guided inline clarification + confirm must NOT count as edited -> 100% (2/2)
-    await chipContainer.getByRole("button", { name: "chawal bhej do", exact: true }).click();
+    await input.fill("chawal bhej do");
+    await submitBtn.click();
     const clarifyCard = page.locator("article", { hasText: "Ye entry pakki nahi hai" }).first();
     await clarifyCard.waitFor({ timeout: 10000 });
     await clarifyCard.getByRole("button", { name: "Clarify kijiye" }).click();
-    await page.locator("#typed").fill("2 kg Verma store");
-    await page.getByRole("button", { name: "Bhejiye" }).click();
+    await input.fill("2 kg Verma store");
+    await submitBtn.click();
     const vermaCard = page.locator("article", { hasText: "Verma Store" }).first();
     await vermaCard.waitFor({ timeout: 10000 });
     await vermaCard.getByRole("button", { name: "Confirm & save" }).click();
@@ -189,9 +181,8 @@ await test("REC-13: edited?: boolean & No-edit accuracy KPI pill (clarify stays 
     assert.equal((await kpi.innerText()).trim(), "No-edit accuracy: 100% (2/2)");
 
     // 3rd entry: manual Edit -> Save edits -> Confirm -> edited: true -> 67% (2/3)
-    await chipContainer
-      .getByRole("button", { name: "Sharma kirana se 300 wasooli", exact: true })
-      .click();
+    await input.fill("Sharma kirana se 300 wasooli");
+    await submitBtn.click();
     const sharmaCard = page.locator("article", { hasText: "Sharma Kirana" }).first();
     await sharmaCard.waitFor({ timeout: 10000 });
     await sharmaCard.getByRole("button", { name: "Edit" }).click();
@@ -224,7 +215,7 @@ await test("REC-13: edited?: boolean & No-edit accuracy KPI pill (clarify stays 
   }
 });
 
-await test("Demo resilience: 'kg chawal gupta ji ko bhejdo', inline card Update, and Demo Voice Mic in unsupported browser", async () => {
+await test("Voice resilience: 'kg chawal gupta ji ko bhejdo', inline card Update, Voice Settings & blocked-speech recovery", async () => {
   const browser = await launchBrowser();
   try {
     const context = await browser.newContext({ viewport: { width: 1024, height: 900 } });
@@ -244,23 +235,13 @@ await test("Demo resilience: 'kg chawal gupta ji ko bhejdo', inline card Update,
     await guptaCard.getByRole("button", { name: "Update" }).click();
     await guptaCard.getByText("5 kg chawal (rice)", { exact: false }).first().waitFor({ timeout: 5000 });
 
-    // 2. Demo Voice Mic pill + Hands-free auto-submit inside Voice & Samples
-    await page.getByRole("button", { name: /Voice & Samples/i }).click();
-    await page.getByLabel(/Hands-free mode/i).check();
-    const demoMicToggle = page.getByRole("button", { name: "Demo Voice Mic", exact: true });
-    await demoMicToggle.click();
-    await page.getByRole("button", { name: "Demo Voice Mic ON", exact: true }).waitFor({ timeout: 5000 });
+    // 2. Voice Settings toggles (Hands-free)
+    await page.getByRole("button", { name: /Voice Settings/i }).click();
+    const handsFreeToggle = page.getByLabel(/Hands-free mode/i);
+    await handsFreeToggle.check();
+    assert.equal(await handsFreeToggle.isChecked(), true);
 
-    const micBtn = page.getByRole("button", { name: "Start recording" });
-    assert.equal(await micBtn.isDisabled(), false);
-    await micBtn.click();
-
-    // Default first Demo Voice phrase creates Gupta Store 3 packet surf + 200 udhaar
-    const streamedCard = page.locator("article", { hasText: "Gupta Store" }).first();
-    await streamedCard.waitFor({ timeout: 15000 });
-    await streamedCard.getByText("3 packet surf", { exact: false }).first().waitFor({ timeout: 5000 });
-
-    // 3. Simulate Brave cloud speech 'network' error -> 1-click auto-fallback to Demo Voice Mic
+    // 3. Simulate blocked cloud WebSpeech ('network') without API key -> clean recovery alert + working typed input
     await page.evaluate(() => {
       class FakeBlockedSpeechRecognition {
         lang = "hi-IN";
@@ -281,15 +262,19 @@ await test("Demo resilience: 'kg chawal gupta ji ko bhejdo', inline card Update,
       window.SpeechRecognition = FakeBlockedSpeechRecognition;
       window.webkitSpeechRecognition = FakeBlockedSpeechRecognition;
     });
-    // Switch Demo Voice Mic back off to return to Browser Speech adapter, then click Mic
-    await page.getByRole("button", { name: "Demo Voice Mic ON", exact: true }).click();
-    await page.getByRole("button", { name: "Demo Voice Mic", exact: true }).waitFor({ timeout: 5000 });
-    await page.getByRole("button", { name: "Start recording" }).click();
+    const micBtn = page.getByRole("button", { name: "Start recording" });
+    assert.equal(await micBtn.isDisabled(), false);
+    await micBtn.click();
 
-    // Auto-fallback runs phrase #2 ("5 kg chawal Verma store ko bhej do") without any red error box
-    const fallbackCard = page.locator("article", { hasText: "Verma Store" }).first();
-    await fallbackCard.waitFor({ timeout: 15000 });
-    assert.equal(await page.locator('[role="alert"]').filter({ hasText: "Mic error" }).count(), 0);
+    const alertBox = page.locator('[role="alert"]', { hasText: "Whisper ASR" });
+    await alertBox.waitFor({ timeout: 5000 });
+    const alertText = await alertBox.innerText();
+    assert.ok(alertText.includes("Whisper ASR") && alertText.includes("type karein"), `Unexpected fallback alert: ${alertText}`);
+
+    // Counter stays responsive and typed fallback works right after speech error
+    await page.locator("#typed").fill("5 kg chawal Verma store ko bhej do");
+    await page.getByRole("button", { name: "Bhejiye" }).click();
+    await page.locator("article", { hasText: "Verma Store" }).first().waitFor({ timeout: 10000 });
   } finally {
     await browser.close();
   }

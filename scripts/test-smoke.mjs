@@ -33,7 +33,7 @@ try {
   await page.getByRole("status", { name: "Store synchronization status" }).getByText(/Saved locally/).waitFor();
 
   await page.getByRole("button", { name: "Live View QR" }).click();
-  const modal = page.getByRole("dialog", { name: "Live Judge QR Sync" });
+  const modal = page.getByRole("dialog", { name: "Live Counter QR Sync" });
   await modal.getByText(/party names, entry status, original command text/).waitFor();
   await modal.getByRole("button", { name: /Generate 7-day read-only link and QR/ }).click();
   await modal.getByRole("img", { name: /Expiring read-only Live View QR code/ }).waitFor({ timeout: 8000 });
