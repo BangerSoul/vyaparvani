@@ -2,201 +2,141 @@
 
 ## One-line story
 
-VyaparVani is a voice-first kirana counter that turns a shopkeeper's natural Hinglish or regional-language sentence into a reviewed draft, confirmed sale, Khata entry, stock update, bill, and live read-only view.
+VyaparVani is a **voice-first kirana counter OS** that turns a shopkeeper's natural Hinglish or regional-language speech into a reviewable order/Khata draft, confirmed daily ledger, deducted inventory, and a **business-branded digital Kaccha Bill** (shareable as a PNG image, printed receipt, or WhatsApp message) — with zero client API keys and private-only counter data.
 
-**Live app:** https://vyaparvani-iota.vercel.app
-**Verified release:** `3bc5101b35817d9346a6d6bf098f23af07bb12ad`
-**Repository:** https://github.com/BangerSoul/vyaparvani
+- **Live app:** https://vyaparvani-iota.vercel.app
+- **Verified production commit:** `01cea69d8a3de69508a5379a4577ebb758ac7abc` (PR #4 merged on `master`)
+- **Repository:** https://github.com/BangerSoul/vyaparvani
+
+---
 
 ## The problem
 
-Neighborhood kirana shops manage fast counter conversations, credit, inventory, and bills at the same time. Most digital tools require a shopkeeper to stop, navigate forms, and enter fields one by one. A simpler interface is not enough; the system must understand the shopkeeper's language and let them review uncertain details before saving.
+India's neighborhood kirana stores manage rapid over-the-counter speech, credit ledgers (Khata), fluctuating stock, and informal billing at the same time. Form-heavy POS screens force the shopkeeper to stop mid-conversation and tap fields one by one — while unreviewed voice automation risks saving wrong amounts or customer names.
 
 ## The solution
 
 VyaparVani combines:
 
-- Voice or typed entry in Hinglish and supported regional languages
-- Server-side Groq parsing and Whisper speech fallback
-- A deterministic offline parser when the network or AI budget is unavailable
-- Editable draft cards instead of direct, irreversible data entry
-- Sales, Khata, stock, cash, and credit views
-- Kaccha Bill and WhatsApp sharing
-- A signed, read-only, expiring Live View QR
-- Senior-friendly text, spacing, touch targets, keyboard navigation, and mobile layouts
+- **Voice-first default microphone:** One tap captures shopkeeper speech (with Voice Activity Detection auto-stop, chime feedback, and TTS barge-in) and creates a **reviewable draft** right on the counter — even when optional Wispr Flow dictation is active.
+- **Server-side Groq + Whisper ASR + Offline Backup:** Natural-language parsing (`openai/gpt-oss-20b`, ~458 ms live) and speech fallback (`whisper-large-v3-turbo`, ~195 ms live) run server-side via `GROQ_API_KEY` with zero browser API keys, backed seamlessly by the `96/96` deterministic local parser.
+- **Editable Business Name & Branded Digital Bill Image:** Shopkeepers customize their **Business name** in `Settings` (persisted across reloads) and generate a print-friendly digital **Kaccha Bill** showing the Business Name as sender, itemized quantities/rates/totals, explicit estimate vs. entered-amount labels, *"not a tax invoice"* clarity, **1-click 1520 px PNG image export/share**, `Print Receipt`, and **WhatsApp Bill** sharing.
+- **Private-only counter sync:** Authenticated owner cloud writes (`PUT /api/store` → Upstash Redis with per-shop token verification) stay protected, while public QR sharing and `/live` views are disabled (`410` with `no-store` headers) so customer balances never leak publicly.
+- **Senior-friendly UI:** `>= 44 px` touch targets, `>= 14 px` readable control text, roving keyboard tab navigation, clean saffron/cream/green palette, and three uncluttered sections (**Aaj ka Hisaab**, **Customers (Khata)**, **Stock & Galla**).
 
-## What we built
+---
 
-| Area | Working capability |
-|---|---|
-| Counter entry | Speech, text, language selection, clarifying drafts, confirm/edit/delete |
-| Daily Hisaab | Billed sales, Udhaar, Wasooli, and total outstanding |
-| Customers | Party credit, payments received, balances, and WhatsApp sharing |
-| Stock & Galla | SKU quantities, rate card, low-stock alerts, restock, and CSV export |
-| Billing | SKU estimate, entered cash or Khata amount, Kaccha Bill, and WhatsApp |
-| Live View | Read-only signed QR links that expire after seven days |
-| Sync | Local browser copy, cloud confirmation, retry, timeout, and stale-write protection |
-| Accessibility | Large controls, roving keyboard tabs, mobile fit, and reduced-motion support |
+## Real UI Walkthrough & Screenshots
 
-## Real UI walkthrough
+### End-to-End Live Production Walkthrough
 
-The live capture below shows the counter experience through the main daily workflow:
+![VyaparVani live production walkthrough](docs/assets/prod-walkthrough.gif)
 
-![VyaparVani live counter walkthrough](docs/hero.gif)
+### Counter Walkthrough (Standalone Showcase)
 
-### 1. Start from the counter
+![VyaparVani standalone counter walkthrough](docs/hero.gif)
 
-The first screen keeps the microphone, text entry, language control, and primary counter sections visible. The primary sections are:
+| Desktop Voice-First Counter | Branded Digital Kaccha Bill & PNG Export | Mobile Counter (`390×844`) |
+|---|---|---|
+| ![Desktop Counter](docs/assets/counter-desktop.png) | ![Branded Digital Bill](docs/assets/branded-bill-modal.png) | ![Mobile Counter](docs/assets/counter-mobile.png) |
 
-- **Aaj ka Hisaab**
-- **Customers (Khata)**
-- **Stock & Galla**
+### 1. Start from the voice-first counter
 
-Secondary controls such as readback and advanced provider status are moved out of the way in Settings and voice options.
+The home screen prioritizes the saffron microphone button, live transcript box, language selector (`Hinglish`, `हिन्दी`, `ಕನ್ನಡ`, `தமிழ்`, `తెలుగు`, `मराठी`, `English`), and the three primary tabs (**Aaj ka Hisaab**, **Customers (Khata)**, **Stock & Galla**). `Settings` holds **Business name**, **Read answers aloud** mute toggle, and **Voice & counter diagnostics**. No public sharing or API-key clutter appears on the counter.
 
-### 2. Speak or type a shop sentence
+### 2. Speak or type naturally
 
 Example:
 
 ```text
-5 kilo chawal Gupta store ko udhaar pe bhej do
+3 packet surf Rohan Mart ko udhaar pe bhej do
 ```
 
-VyaparVani turns this into a draft with party, quantity, product, transaction type, and an estimated or entered amount. Ambiguous drafts are highlighted for clarification instead of being silently saved.
+VyaparVani parses items, quantities, units, party names, and credit (`Udhaar`) vs. payment (`Wasooli`) vs. cash orders into an editable draft card. Uncertain commands (e.g., `"chawal bhej do"`) enter inline **Clarify kijiye** review instead of silently saving bad ledger data. If microphone access is denied, the UI provides clear browser recovery steps while typed entry and device dictation keep working.
 
-### 3. Review before confirming
+### 3. Confirm, inspect Khata, and track Stock & Galla
 
-The shopkeeper can:
+Confirming an entry updates **Aaj ka Hisaab** (`Aaj Billed`, `Aaj Udhaar`, `Aaj Wasooli`, `Kul Baki`), adds party balances under **Customers (Khata)**, deducts inventory under **Stock & Galla** (with low-stock alerts and WhatsApp distributor reorder / Day Close CSV export), and freezes the SKU rate snapshot on the bill. Deleting a confirmed order cleanly rolls back deducted stock.
 
-- Confirm the draft
-- Edit a party or item
-- Clarify missing quantity or party information
-- Choose cash or Khata behavior
-- Delete an unwanted entry
+### 4. Share a Business-Branded Digital Kaccha Bill
 
-This keeps voice input fast without making voice transcription authoritative.
+Tapping **Kaccha Bill** (or **Parchi**) opens the branded receipt modal displaying the configured **Business name** as sender, itemized Qty/Rate/Amount rows, explicit basis labels (*SKU rate-card estimate* vs. entered amount), and *"This Kaccha Bill is not a tax invoice"*. From there, the shopkeeper can:
+- **Share / download bill image:** Renders a crisp `1520 px`-wide PNG (`kaccha-bill-<id>.png`) ready for Web Share or messaging attachment.
+- **WhatsApp Bill Bhejein:** Opens a prefilled Hinglish itemized parchi message.
+- **Print Receipt:** Prints cleanly via `window.print()`.
 
-### 4. View the daily picture
+---
 
-**Aaj ka Hisaab** shows the daily billed value, credit given, payments received, and outstanding balance. A low-stock strip can lead directly to reorder or stock management.
+## Tools & Architecture
 
-### 5. Share a Kaccha Bill
+| Layer | Tool | Purpose |
+|---|---|---|
+| Framework | Next.js 15 + React 19 + TypeScript | App Router, API routes, production standalone build |
+| Styling | Tailwind CSS | High-contrast saffron/cream/green palette with `>=44 px` touch targets |
+| Cloud NL & Speech | Groq (`openai/gpt-oss-20b`, `whisper-large-v3-turbo`) | Server-side parsing and Whisper ASR fallback (`0` client keys) |
+| Offline Backup & Contract | Zod + `demo-parser.ts` | Deterministic `96/96` rule parser, pan-India glossary, Voice Q&A |
+| Digital Bill Export | Inline SVG → Canvas PNG (`BillModal.tsx`) | Zero-dependency `1520 px` print-quality bill PNG + `@media print` |
+| Private Owner Persistence | Upstash Redis + `localStorage` | Per-shop token-verified `PUT /api/store`; public `/live` disabled (`410`) |
+| Verification & CI | Playwright + GitHub Actions + Vercel | 11 browser suites, 96-case golden eval, preflight, audio eval, Docker build |
 
-The bill clearly distinguishes:
+---
 
-- A SKU/rate-card estimate
-- An amount entered by the shopkeeper
-- A non-tax Kaccha Bill rather than a formal tax invoice
+## How We Built It
 
-The WhatsApp action opens a prewritten share message for the party.
+Development progressed in focused, verifiable stages tracked in Git history and Pull Requests:
 
-### 6. Share a read-only Live View
+1. **Deterministic Pan-India Core:** Built the rule-based parser (`96/96` exact match across 7 language/script variants + Voice Q&A + continuations) and Zod contract.
+2. **Counter Workflows:** Added draft review/clarify-in-place, party Khata net balances, editable SKU rate card, stock deductions with rollback, WhatsApp slips, and Day Close CSV export.
+3. **Zero-BYOK Cloud Upgrade:** Wired server-managed Groq (`openai/gpt-oss-20b`) + Whisper fallback (`whisper-large-v3-turbo`) with instant fallback timeouts (`2400 ms`) and removed browser API-key forms.
+4. **Senior-Friendly Redesign:** Simplified top-level navigation to three tabs and ensured `>= 44 px` touch targets and `>= 14 px` text across desktop and mobile (`390×844`).
+5. **Voice-First Mic, Business Branding & Privacy Lockdown (`01cea69`):** Fixed mic/dictation interaction so direct mic capture always creates reviewable drafts, added editable **Business name** + `1520 px` digital bill PNG export, and disabled all public QR / `/live` sharing endpoints (`410` with `no-store` headers).
 
-**Share Live View** opens the QR preview and explains what is visible before the link is created. New links are signed, read-only, and expire after seven days. Existing public legacy links remain public and do not expire.
+---
 
-> For a judge demonstration, use a fictional shop and fictional party names. The  Live View link should be treated as sensitive because it exposes party names and transaction details.
+## Target Users
 
-## Tools and technology
+- Neighborhood kirana and provision stores
+- Counter staff and older shopkeepers who need big readable buttons and minimal typing
+- Multi-lingual counters speaking Hinglish, Hindi, Kannada, Tamil, Telugu, Marathi, or English
+- Credit/Khata-heavy local retailers who want clean party balances and shareable Kaccha Bills without losing control of private shop books
 
-| Tool | Use |
-|---|---|
-| Next.js 15 | App, server routes, and production build |
-| React 19 | Counter workspace and live UI |
-| TypeScript | Shared application types and validation |
-| Tailwind CSS | Simple, consistent visual system |
-| Groq | Server-managed natural-language parsing and Whisper ASR |
-| Zod | Response and input schema validation |
-| Upstash Redis | Free-tier shop snapshot persistence |
-| Vercel Edge | CDN caching and read coalescing for Live View |
-| Vercel | Production and Preview deployments |
-| Playwright | Desktop, mobile, keyboard, voice, sync, and Live View E2E tests |
-| GitHub Actions | Build and automated verification |
-| PWA APIs | Offline manifest, icons, service worker, and app-like behavior |
+---
 
-## How we built it
+## Verified Results (`01cea69`)
 
-The product was built in stages:
+- **Local (`TZ=UTC` standalone server):**
+  - `npm run typecheck` & `npm run build`: **PASS**
+  - Parser golden eval (`eval/golden.json`): **96/96 (100%)**, `p50=3ms`, `p95=6ms`
+  - Standalone preflight (`scripts/preflight.mjs`): **7/7**
+  - `scripts/test-p0.mjs`: **16/16** | `scripts/test-providers.mjs`: **6/6**
+  - Audio transcript eval (`--transcripts`): **6/6 (100%)**, `p50=4ms`, `p95=64ms`
+  - All **11 Playwright browser suites** (`npm run test:browser`): **PASS** (including voice-first draft creation, permission-denial recovery, Business Name persistence, 1520 px bill PNG export, print fallback, and `410` public store denial)
+  - `npm audit`: **0 vulnerabilities** across 152 dependencies (`git diff --check` clean)
+- **Live Vercel Production (`https://vyaparvani-iota.vercel.app`, `01cea69`):**
+  - `GET /api/health`: **200** (`mode="model"`, `provider="groq"`, `storeBackend="upstash"`)
+  - Live Groq NL parse: **200** (`458ms`) | Live Groq Whisper ASR: **200** (`195ms`)
+  - `GET /api/store?shop=DEMO` & `POST /api/store/share`: **410 Gone** (`no-store`), `/live?shop=DEMO` renders `"Live View unavailable"` with zero shop data
+  - Desktop (`1280×860`) & Mobile (`390×844`) end-to-end flows: **12/12 checks PASS**, `0` console/page errors, `0` 5xx responses
 
-1. Start with a deterministic parser for common Hindi, Hinglish, regional-language, and shop-counter patterns.
-2. Add structured drafts so uncertain transcription is visible and editable.
-3. Build Khata, stock, SKU rates, estimates, bills, and WhatsApp sharing around the same entry model.
-4. Add server-side Groq and Whisper with no browser API-key requirement.
-5. Add cloud sync and signed Live View links.
-6. Simplify the interface for older shopkeepers with larger controls and a three-section navigation model.
-7. Find production failures through live browser and deployment testing, including IST hydration and signed-link configuration.
-8. Validate with local, preview, and production checks before the event.
+---
 
-The exact delivery timeline is tracked through git history and the pull-request/CI record. For a judge answer, describe the work as an iterative build with parser hardening, product flows, accessibility, live deployment, and production verification in successive phases.
+## Quick Demo Script (60 Seconds)
 
-## Verification at final release
+Use fictional names only (`Neha Kirana Demo`, `Asha Kirana`, `Rohan Mart`):
 
-The verified final commit is `3bc5101b35817d9346a6d6bf098f23af07bb12ad`.
+1. Open **Settings → Business name**, enter `Neha Kirana Demo`, and close Settings.
+2. Tap the **Microphone** (or type) `3 packet surf Rohan Mart ko udhaar pe bhej do` → point out the structured draft, SKU rate estimate, and `Udhaar` tag.
+3. Show `"chawal bhej do"` → **Clarify kijiye** to prove ambiguous speech never auto-confirms silently.
+4. Confirm the entry → check updated totals in **Aaj ka Hisaab**, party balance in **Customers (Khata)**, and low-stock alert in **Stock & Galla**.
+5. Tap **Kaccha Bill** → show `Neha Kirana Demo` at the top, point out *"not a tax invoice"*, click **Share / download bill image** to export the crisp PNG, and show **WhatsApp Bill Bhejein** / **Print Receipt**.
 
-- Parser golden eval: 96/96 exact matches
-- Standalone preflight: 7/7
-- P0 checks: 16/16
-- Provider checks: 6/6
-- Audio transcript eval: 6/6
-- Browser suites: all 11 passed
-- Desktop/mobile touch and font audit: 22/22
-- `npm run typecheck`: passed
-- `npm run build`: passed
-- `npm audit`: 0 reported vulnerabilities
-- GitHub Actions: master and feature branch runs passed
-- Live Groq parsing and Whisper: passed
-- Live Upstash sync and Edge caching: passed
-- Hydration and browser console smoke: zero reported errors
+---
 
-These results apply to the documented verification environment. Real field accuracy should still be measured with the shopkeeper's actual microphone, noise level, language, and vocabulary.
-
-## Target users
-
-- Small grocery and provision shops
-- Kirana and general stores
-- Party/Khata-led shops
-- Counter staff with limited typing experience
-- Hindi, Hinglish, Kannada, Tamil, Telugu, Marathi, and English-speaking shopkeepers
-- Shop owners who need a quick daily picture, low-stock alert, or Live View monitor
-
-## Judging-safe demo script
-
-Use the live app and a fictional shop. Do not enter real customer, payment, or order data.
-
-### 20-second opening
-
-> VyaparVani replaces form-heavy counter entry with a natural shop conversation. A shopkeeper can speak or type an order, review it, confirm the bill or Khata, update stock, and share a read-only live counter.
-
-### 60-second walkthrough
-
-1. Open the live app.
-2. Say or type: `5 kilo chawal Gupta Store ko udhaar pe bhej do`
-3. Show the draft, clarify the amount or party if needed, and confirm.
-4. Open **Aaj ka Hisaab** and point out billed, Udhaar, Wasooli, and outstanding values.
-5. Open **Customers (Khata)** and show the party balance.
-6. Open **Stock & Galla** and show stock deduction and low-stock behavior.
-7. Open **Kaccha Bill** and WhatsApp sharing, explaining that it is not a tax invoice.
-8. Open **Share Live View** and show the privacy preview and expiring QR.
-
-### Questions to prepare for
-
-- **Does it work offline?** Basic deterministic parsing and local browser storage work without a cloud AI key.
-- **Why not only a POS form?** Voice reduces counter interruption and is more natural for existing shop vocabulary.
-- **Is it recording payments?** Khata entries, sales entries, and payments are separate, with confirm/edit review.
-- **Is Live View private?** New links are signed, read-only, and expire after seven days. Legacy public links remain public for compatibility.
-- **Is the bill a tax invoice?** No. A Kaccha Bill is a lightweight estimate or entered amount, not a tax invoice.
-- **What is the cost structure?** The demo uses Vercel, Groq, and Upstash free-tier configurations. Scale should be monitored against provider and database quotas.
-
-## Run locally
+## Run Locally
 
 ```bash
 npm ci
 npm run dev
 ```
 
-Open http://localhost:3000.
-
-For a full production-style environment, configure the server-managed Groq, Upstash, and Live View signing values outside the browser. Never paste credentials into chat, documentation, or screenshots.
-
-## Production link
-
-https://vyaparvani-iota.vercel.app
+Open `http://localhost:3000` (works immediately offline with zero keys; optionally configure `GROQ_API_KEY` and Upstash Redis env vars on the server).
