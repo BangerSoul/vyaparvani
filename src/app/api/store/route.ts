@@ -8,59 +8,23 @@ import {
   toPublicSnapshot,
 } from "@/lib/server-store";
 import { verifyShopClaim } from "@/lib/shop-identity";
-import { verifyLiveViewToken } from "@/lib/live-view-token";
 import type { Entry } from "@/lib/store";
 import type { StockItem } from "@/lib/inventory";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export async function GET(req: NextRequest) {
-  const shopId = sanitizeShopId(req.nextUrl.searchParams.get("shop"));
-  const viewToken = req.nextUrl.searchParams.get("view");
-  let remainingTtlSeconds = Number.POSITIVE_INFINITY;
-  if (viewToken) {
-    const check = verifyLiveViewToken(shopId, viewToken);
-    if (!check.valid) {
-      const status = check.reason === "expired" ? 410 : check.reason === "unconfigured" ? 503 : 401;
-      return NextResponse.json(
-        { ok: false, error: check.reason === "expired" ? "Live View link expired" : "Invalid Live View link" },
-        { status, headers: { "Cache-Control": "no-store" } },
-      );
-    }
-    remainingTtlSeconds = Math.floor((Date.parse(check.expiresAt) - Date.now()) / 1000);
-  }
-  const forceFresh = req.nextUrl.searchParams.get("fresh") === "1";
-  const { backend, snapshot, source, cloudReadFailed } = await loadShopSnapshot(shopId, {
-    bypassCache: forceFresh,
-  });
-  const etag = `W/"${shopId}-${snapshot.revision}-${cloudReadFailed ? 1 : 0}"`;
-  // Coalesce audience polling at the Vercel Edge CDN (3s TTL + 5s SWR) so thousands
-  // of /live viewers share one free-tier Upstash read; short-TTL & explicit ?fresh=1 bypass.
-  const cacheControl =
-    forceFresh || cloudReadFailed || remainingTtlSeconds <= 30
-      ? "private, no-cache"
-      : "public, max-age=0, s-maxage=3, stale-while-revalidate=5";
-  const headers = {
-    "Cache-Control": cacheControl,
-    ETag: etag,
-  };
-  if (req.headers.get("if-none-match") === etag) {
-    return new NextResponse(null, { status: 304, headers });
-  }
+export async function GET() {
   return NextResponse.json(
+    { ok: false, error: "Public Live View access has been disabled." },
     {
-      ok: true,
-      backend,
-      source,
-      cloudReadFailed,
-      durableSync: source === backend && backend !== "local-json",
-      legacyPublicRead: !viewToken,
-      snapshot: toPublicSnapshot(snapshot),
-    },
-    {
-      status: 200,
-      headers,
+      status: 410,
+      headers: {
+        "Cache-Control": "no-store, max-age=0",
+        "CDN-Cache-Control": "no-store",
+        "Vercel-CDN-Cache-Control": "no-store",
+        Pragma: "no-cache",
+      },
     },
   );
 }
@@ -102,7 +66,7 @@ export async function PUT(req: NextRequest) {
   ).trim();
 
   // Check per-shop write token on PUT only: once a shop initializes with a writeToken,
-  // subsequent PUTs must match that token (GET remains public for /live watchers).
+  // subsequent writes must match it. Public reads are disabled by GET above.
   const { backend, snapshot: existing } = await loadShopSnapshot(shopId, { bypassCache: true });
   if (existing.writeToken) {
     if (incomingToken !== existing.writeToken) {
@@ -113,8 +77,7 @@ export async function PUT(req: NextRequest) {
     }
   } else if (!verifyShopClaim(shopId, incomingToken)) {
     // Creating a shop requires the id to be derived from the caller's own token
-    // (CODE-<hash tag>). A first PUT can therefore never install its token on a
-    // shop id somebody else picked, guessed or published in a /live link.
+    // (CODE-<hash tag>), so a first PUT cannot claim someone else's shop id.
     return NextResponse.json(
       { error: "New shop ids must be derived from your own write token" },
       { status: 403 },

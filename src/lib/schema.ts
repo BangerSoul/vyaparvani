@@ -121,10 +121,10 @@ export function coerceParsedResponse(raw: unknown): { entries: ParsedEntry[] } {
   return parsedResponseSchema.parse({ entries: precleanedEntries });
 }
 
-// Shapes persisted by /api/store and rendered by /live.
+// Shapes persisted by /api/store and rendered by the counter.
 // Deliberately tolerant of legacy rows (nulls, missing optional flags) but
 // strict about container types: an entry whose `items` was a string used to
-// reach the live renderer and 500 the judge view.
+// reach the counter and crash a view.
 const MAX_STORED_ITEMS = 50;
 const MAX_STORED_MISSING = 10;
 

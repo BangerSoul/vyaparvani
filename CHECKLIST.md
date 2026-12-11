@@ -5,6 +5,8 @@
 - **Next Resumable Step**: None — ready for final Round 2 submission (`feat/round2-submission` green in CI)
 - **Repository Branch**: `feat/round2-submission` (branched from `master` @ `42448d4`)
 
+> **Current product behavior:** QR sharing and all public Live View access have since been disabled. Historical milestone items below record what shipped at that time; they are not current user instructions.
+
 ---
 
 ## M0 — Bootstrap, Resumable Checklist & CI Foundation

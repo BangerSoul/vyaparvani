@@ -37,7 +37,6 @@ jobs:
           set -euo pipefail
           TEST_DATA_DIR="$(mktemp -d)"
           export VYAPARVANI_DATA_DIR="$TEST_DATA_DIR"
-          export LIVE_VIEW_SIGNING_SECRET="$(node -e 'process.stdout.write(require("crypto").randomBytes(32).toString("base64url"))')"
           cp -r .next/static .next/standalone/.next/static
           if [ -d public ]; then cp -r public .next/standalone/public; fi
           HOSTNAME=127.0.0.1 PORT=3000 node .next/standalone/server.js > server.log 2>&1 &
