@@ -15,9 +15,9 @@ page.on("response", (response) => { if (response.status() >= 400) badResponses.p
 
 try {
   await page.goto(base, { waitUntil: "networkidle" });
-  await page.getByRole("button", { name: /Setup/i }).click();
+  await page.getByRole("button", { name: "Settings" }).click();
   await page.getByLabel("Shop name").fill("Disposable Smoke Shop");
-  await page.getByRole("button", { name: /Setup/i }).click();
+  await page.getByRole("button", { name: "Settings" }).click();
 
   await page.locator("#typed").fill("2 kg dal Gupta store ko udhaar pe bhej do");
   await page.getByRole("button", { name: "Bhejiye" }).click();
@@ -30,9 +30,9 @@ try {
   await page.getByRole("tab", { name: /Stock & Galla/i }).click();
   await page.getByLabel("Rate chawal").waitFor();
   await page.getByRole("tab", { name: /Aaj ka Hisaab/i }).click();
-  await page.getByRole("status", { name: "Store synchronization status" }).getByText(/Saved locally/).waitFor();
+  await page.getByRole("status", { name: "Store synchronization status" }).getByText(/Saved on this device/).waitFor();
 
-  await page.getByRole("button", { name: "Live View QR" }).click();
+  await page.getByRole("button", { name: "Share Live View" }).click();
   const modal = page.getByRole("dialog", { name: "Live Counter QR Sync" });
   await modal.getByText(/party names, entry status, original command text/).waitFor();
   await modal.getByRole("button", { name: /Generate 7-day read-only link and QR/ }).click();

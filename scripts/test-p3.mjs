@@ -16,7 +16,7 @@ async function test(name, fn) {
   console.log(`PASS  ${name}`);
 }
 
-await test("REC-13: html[lang='hi-Latn'], saveKey sk- validation + Enter submit, Voice Settings + clarify cancel, fixed toast + dismiss, Aaj/Pichhle din", async () => {
+await test("REC-13: html[lang='hi-Latn'], saveKey sk- validation + Enter submit, voice options + clarify cancel, fixed toast + dismiss, Aaj/Pichhle din", async () => {
   const browser = await launchBrowser();
   try {
     const context = await browser.newContext({ viewport: { width: 1024, height: 900 } });
@@ -27,8 +27,9 @@ await test("REC-13: html[lang='hi-Latn'], saveKey sk- validation + Enter submit,
     const lang = await page.locator("html").getAttribute("lang");
     assert.equal(lang, "hi-Latn");
 
-    // 2. saveKey validation + <button type="submit"> + Key hatayein inside Setup drawer
-    await page.getByRole("button", { name: /Setup/i }).click();
+    // 2. saveKey validation + <button type="submit"> + Key hatayein inside Settings
+    await page.getByRole("button", { name: "Settings" }).click();
+    await page.getByText("Advanced AI setup and diagnostics").click();
     await page.getByText("API key set nahi hai", { exact: false }).waitFor({ timeout: 10000 });
     const apiKeyInput = page.locator("#api-key");
     const saveKeyBtn = page.getByRole("button", { name: "Key save kijiye" });
@@ -70,8 +71,8 @@ await test("REC-13: html[lang='hi-Latn'], saveKey sk- validation + Enter submit,
     await page.getByText("API key set nahi hai", { exact: false }).waitFor({ timeout: 5000 });
     assert.equal(await page.evaluate(() => sessionStorage.getItem("vyaparvani.key")), null);
 
-    // 3. Voice Settings panel + ambiguous draft Clarify/Cancel + mixed order/udhaar entry
-    await page.getByRole("button", { name: /Voice Settings/i }).click();
+    // 3. Optional voice controls + ambiguous draft Clarify/Cancel + mixed order/udhaar entry
+    await page.getByRole("button", { name: "More voice options" }).click();
     await page.getByLabel(/Wispr Flow Dictation Mode/i).waitFor({ timeout: 5000 });
 
     const input = page.locator("#typed");
@@ -149,7 +150,8 @@ await test("REC-13: edited?: boolean & No-edit accuracy KPI pill (clarify stays 
     const page = await context.newPage();
     await page.goto(base, { waitUntil: "networkidle" });
 
-    await page.getByRole("button", { name: /Setup/i }).click();
+    await page.getByRole("button", { name: "Settings" }).click();
+    await page.getByText("Advanced AI setup and diagnostics").click();
     const kpi = page.getByLabel("No-edit accuracy");
     await kpi.waitFor({ timeout: 10000 });
     assert.equal((await kpi.innerText()).trim(), "No-edit accuracy: —");
@@ -197,7 +199,8 @@ await test("REC-13: edited?: boolean & No-edit accuracy KPI pill (clarify stays 
 
     // Reload and verify edited?: boolean & KPI persist via normalizeEntry()
     await page.reload({ waitUntil: "networkidle" });
-    await page.getByRole("button", { name: /Setup/i }).click();
+    await page.getByRole("button", { name: "Settings" }).click();
+    await page.getByText("Advanced AI setup and diagnostics").click();
     await page.getByLabel("No-edit accuracy").waitFor({ timeout: 10000 });
     assert.equal((await page.getByLabel("No-edit accuracy").innerText()).trim(), "No-edit accuracy: 67% (2/3)");
 
@@ -215,7 +218,7 @@ await test("REC-13: edited?: boolean & No-edit accuracy KPI pill (clarify stays 
   }
 });
 
-await test("Voice resilience: 'kg chawal gupta ji ko bhejdo', inline card Update, Voice Settings & blocked-speech recovery", async () => {
+await test("Voice resilience: 'kg chawal gupta ji ko bhejdo', inline card Update, optional voice settings & blocked-speech recovery", async () => {
   const browser = await launchBrowser();
   try {
     const context = await browser.newContext({ viewport: { width: 1024, height: 900 } });
@@ -235,8 +238,8 @@ await test("Voice resilience: 'kg chawal gupta ji ko bhejdo', inline card Update
     await guptaCard.getByRole("button", { name: "Update" }).click();
     await guptaCard.getByText("5 kg chawal (rice)", { exact: false }).first().waitFor({ timeout: 5000 });
 
-    // 2. Voice Settings toggles (Hands-free)
-    await page.getByRole("button", { name: /Voice Settings/i }).click();
+    // 2. Optional voice controls (Hands-free)
+    await page.getByRole("button", { name: "More voice options" }).click();
     const handsFreeToggle = page.getByLabel(/Hands-free mode/i);
     await handsFreeToggle.check();
     assert.equal(await handsFreeToggle.isChecked(), true);
@@ -363,6 +366,7 @@ await test("P0-3: Mute toggle persists vv.muted, confirm speaks summary once, Su
     });
 
     await page.goto(base, { waitUntil: "networkidle" });
+    await page.getByRole("button", { name: "Settings" }).click();
     const muteBtn = page.getByRole("button", { name: "Mute sound" });
     await muteBtn.waitFor({ timeout: 5000 });
     assert.equal(await muteBtn.getAttribute("aria-pressed"), "false");
@@ -388,6 +392,7 @@ await test("P0-3: Mute toggle persists vv.muted, confirm speaks summary once, Su
     assert.equal(await page.evaluate(() => localStorage.getItem("vv.muted")), "true");
 
     await page.reload({ waitUntil: "networkidle" });
+    await page.getByRole("button", { name: "Settings" }).click();
     await page.getByRole("button", { name: "Unmute sound" }).waitFor({ timeout: 5000 });
     await page.evaluate(() => {
       window.__spoken = [];

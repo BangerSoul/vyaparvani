@@ -138,10 +138,10 @@ async function runLiveSyncUiCheck() {
     await page.goto(base, { waitUntil: "networkidle" });
 
     // Open Setup drawer & edit shop name cleanly
-    await page.getByRole("button", { name: /Setup/i }).click();
+    await page.getByRole("button", { name: "Settings" }).click();
     const shopInput = page.getByLabel("Shop name");
     await shopInput.fill("Patel Super Store");
-    await page.getByRole("button", { name: /Setup/i }).click();
+    await page.getByRole("button", { name: "Settings" }).click();
 
     // Log and confirm an entry
     const input = page.locator("#typed");
@@ -153,11 +153,11 @@ async function runLiveSyncUiCheck() {
     await guptaCard.getByText("✓ Saved", { exact: false }).waitFor({ state: "visible" });
 
     // Wait for debounced store sync indicator
-    await page.getByText("Saved locally; cloud storage is not configured.", { exact: false }).waitFor({ state: "visible", timeout: 5000 });
+    await page.getByRole("status", { name: "Store synchronization status" }).getByText("Saved on this device; cloud sync not set up.").waitFor({ state: "visible", timeout: 5000 });
     console.log("PASS  Main counter reports local persistence without claiming cloud durability");
 
     // Open QR Modal
-    await page.getByRole("button", { name: "Live View QR" }).click();
+    await page.getByRole("button", { name: "Share Live View" }).click();
     const modal = page.getByRole("dialog", { name: "Live Counter QR Sync" });
     await modal.waitFor({ state: "visible" });
     await modal.getByText(/party names, entry status, original command text/).waitFor();

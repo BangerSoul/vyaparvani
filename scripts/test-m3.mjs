@@ -172,8 +172,8 @@ await test("Playwright M3 UI flows: Wispr/Hands-free defaults, stock deduction, 
     const page = await context.newPage();
     await page.goto(base, { waitUntil: "networkidle" });
 
-    // Expand Voice Settings panel to test Wispr/Hands-free defaults and dictionary
-    await page.getByRole("button", { name: /Voice Settings/i }).click();
+    // Expand optional voice controls to test Wispr/Hands-free defaults and dictionary
+    await page.getByRole("button", { name: "More voice options" }).click();
     const wisprToggle = page.getByLabel(/Wispr Flow Dictation Mode/i);
     const handsFreeToggle = page.getByLabel(/Hands-free mode/i);
     await wisprToggle.waitFor({ timeout: 10000 });

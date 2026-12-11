@@ -125,6 +125,8 @@ async function run() {
       (n) => document.querySelectorAll("article").length === n + 1,
       beforeCount,
     );
+    await page.getByRole("button", { name: "Settings" }).click();
+    await page.getByText("Advanced AI setup and diagnostics").click();
     await page.getByLabel(/Last parse latency \d+ms/).waitFor({ state: "visible" });
     await page.locator("article").first().getByText(/⚡ \d+ms/).waitFor({ state: "visible" });
 

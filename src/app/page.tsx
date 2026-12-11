@@ -1324,9 +1324,8 @@ export default function Home() {
   }, [showLangMenu]);
 
   return (
-    <main className="mx-auto max-w-3xl px-4 pb-24 pt-5 sm:px-6">
-      {/* Slim Kirana Header */}
-      <header className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-card px-4 py-3 shadow-sm">
+    <main className="mx-auto max-w-4xl px-4 pb-24 pt-5 sm:px-6">
+      <header className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-card px-4 py-4 shadow-sm sm:px-5">
         <div className="flex min-w-0 items-center gap-3">
           <div
             aria-hidden="true"
@@ -1338,8 +1337,8 @@ export default function Home() {
             <h1 className="truncate text-base font-extrabold leading-tight text-ink sm:text-lg">
               {shopName || "Apni Dukaan"}
             </h1>
-            <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-inkSoft">
-              <span className="inline-flex items-center gap-1 font-medium">
+            <div className="mt-1 flex flex-wrap items-center gap-2 text-sm text-inkSoft">
+              <span className="inline-flex items-center gap-2 font-semibold">
                 <span
                   className={[
                     "h-1.5 w-1.5 rounded-full",
@@ -1350,16 +1349,23 @@ export default function Home() {
                         : "bg-saffron",
                   ].join(" ")}
                 />
-                <span role="status" aria-live="polite" aria-label="Store synchronization status">
+                <span
+                  role="status"
+                  aria-live="polite"
+                  aria-label="Store synchronization status"
+                  title={syncDetail || undefined}
+                >
                   {syncStatus === "syncing"
-                    ? "Syncing entries and stock…"
+                    ? "Saving to cloud…"
                     : syncStatus === "synced"
-                      ? `Synced to ${storeBackend === "upstash" ? "Upstash" : storeBackend} (${shopId || "…"})`
+                      ? "Saved to cloud"
                       : syncStatus === "pending"
-                        ? syncDetail || "Saved locally; cloud sync pending."
+                        ? syncDetail.toLowerCase().includes("cloud storage is not configured")
+                          ? "Saved on this device; cloud sync not set up."
+                          : "Saved on this device; cloud sync pending."
                         : syncStatus === "offline"
-                          ? syncDetail || "Sync failed; local backup retained."
-                          : `Local backup ready (${shopId || "…"})`}
+                          ? "Cloud sync failed; saved on this device."
+                          : "Saved on this device"}
                 </span>
               </span>
               {(syncStatus === "offline" ||
@@ -1367,173 +1373,170 @@ export default function Home() {
                 <button
                   type="button"
                   onClick={() => setSyncRetry((value) => value + 1)}
-                  className="rounded-full border border-saffron/50 bg-[#FBF1E3] px-2 py-0.5 text-[11px] font-bold text-saffronDeep hover:bg-[#F5E1C7]"
+                  className="min-h-11 rounded-xl border border-saffron/50 bg-[#FBF1E3] px-3 py-2 text-sm font-bold text-saffronDeep hover:bg-[#F5E1C7]"
                 >
                   Retry sync
                 </button>
-              )}
-              <span>·</span>
-              <span>
-                {keyReady && activeProvider !== "demo"
-                  ? providerDisplayName(activeProvider)
-                  : "Local offline mode"}
-              </span>
-              {lastParseMs !== null && (
-                <>
-                  <span>·</span>
-                  <span
-                    aria-label={`Last parse latency ${lastParseMs}ms`}
-                    className="rounded-full bg-[#EFEAE0] px-2 py-0.5 font-mono text-[11px] font-semibold text-inkSoft"
-                  >
-                    ⚡ {lastParseMs}ms{lastDegraded ? " · fallback" : ""}
-                  </span>
-                </>
               )}
             </div>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            aria-pressed={muted}
-            aria-label={muted ? "Unmute sound" : "Mute sound"}
-            onClick={() => {
-              const next = !muted;
-              setMuted(next);
-              if (next && typeof window !== "undefined" && "speechSynthesis" in window) {
-                try {
-                  window.speechSynthesis.cancel();
-                } catch {
-                  // ignore
-                }
-              }
-            }}
-            className="rounded-xl border border-line bg-surface px-2.5 py-1.5 text-xs font-bold text-ink hover:bg-[#F3EDE0]"
-          >
-            {muted ? "🔇 Muted" : "🔊 Sound"}
-          </button>
-          <button
-            type="button"
-            aria-label="Live View QR"
+            aria-label="Share Live View"
             onClick={() => setShowQrModal(true)}
-            className="rounded-xl bg-ink px-3 py-1.5 text-xs font-bold text-white hover:opacity-90"
+            className="min-h-12 rounded-xl bg-ink px-4 py-2.5 text-sm font-bold text-white hover:opacity-90"
           >
-            📱 QR
+            Share Live View
           </button>
           <button
             type="button"
             aria-expanded={showSetup}
             onClick={() => setShowSetup((v) => !v)}
             className={[
-              "rounded-xl border px-2.5 py-1.5 text-xs font-bold transition-colors",
+              "min-h-12 rounded-xl border px-4 py-2.5 text-sm font-bold transition-colors",
               showSetup
                 ? "border-saffron bg-[#FBF1E3] text-saffronDeep"
                 : "border-line bg-surface text-ink hover:bg-[#F3EDE0]",
             ].join(" ")}
           >
-            ⚙️ Setup{mounted && keyReady ? " · AI" : ""}
+            Settings
           </button>
         </div>
       </header>
 
-      {/* Collapsible Shop, API Key & Counter Telemetry Drawer */}
       {showSetup && (
         <section
-          aria-label="Counter setup and AI key"
+          aria-label="Settings"
           className="mt-3 space-y-3 rounded-2xl border border-line bg-card p-4 shadow-sm"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <label className="flex items-center gap-2 rounded-xl border border-line bg-surface px-3 py-1.5 text-xs">
-              <span className="font-semibold text-inkSoft">Shop:</span>
+            <label className="flex min-h-12 items-center gap-2 rounded-xl border border-line bg-surface px-3 py-2 text-sm">
+              <span className="font-semibold text-inkSoft">Shop name:</span>
               <input
                 type="text"
                 aria-label="Shop name"
                 value={shopName}
                 onChange={(e) => setShopName(e.target.value)}
-                className="w-36 bg-transparent font-bold text-ink focus:outline-none sm:w-44"
+                className="w-40 bg-transparent text-base font-bold text-ink focus:outline-none sm:w-52"
               />
             </label>
             <div className="flex flex-wrap items-center gap-2">
-              {hydrated && (
-                <span
-                  aria-label="No-edit accuracy"
-                  className="rounded-full border border-line bg-surface px-3 py-1 text-xs font-semibold text-inkSoft"
-                >
-                  No-edit accuracy:{" "}
-                  {noEditMetrics.pct !== null
-                    ? `${noEditMetrics.pct}% (${noEditMetrics.unedited}/${noEditMetrics.total})`
-                    : "—"}
-                </span>
-              )}
+              <button
+                type="button"
+                aria-pressed={muted}
+                aria-label={muted ? "Unmute sound" : "Mute sound"}
+                onClick={() => {
+                  const next = !muted;
+                  setMuted(next);
+                  if (next && typeof window !== "undefined" && "speechSynthesis" in window) {
+                    try {
+                      window.speechSynthesis.cancel();
+                    } catch {
+                      // ignore
+                    }
+                  }
+                }}
+                className="min-h-12 rounded-xl border border-line bg-surface px-4 py-2.5 text-sm font-bold text-ink hover:bg-[#F3EDE0]"
+              >
+                {muted ? "Read answers aloud: Off" : "Read answers aloud: On"}
+              </button>
             </div>
           </div>
 
-          {mounted && !keyReady && (
-            <div
-              aria-label="API key setup"
-              className="rounded-xl border border-[#E4C88A] bg-[#FBF3DF] p-3.5"
-            >
-              <p className="text-xs font-bold text-[#7A5A12] sm:text-sm">
-                API key set nahi hai — abhi local offline parser chal raha hai.
-              </p>
-              <p className="mt-0.5 text-xs text-[#8A6B22]">
-                Bina key ke bhi basic offline entries chalengi — natural Hinglish AI aur Whisper ASR ke liye API key daalein. (Groq{" "}
-                <code className="font-mono">gsk_...</code>, Gemini{" "}
-                <code className="font-mono">AIza...</code>, ya OpenAI{" "}
-                <code className="font-mono">sk-...</code> — sirf is session mein rehti hai.)
-              </p>
-              <form className="mt-2.5 flex flex-col gap-2 sm:flex-row" onSubmit={saveKey}>
-                <input
-                  id="api-key"
-                  type="password"
-                  autoComplete="off"
-                  value={keyInput}
-                  aria-invalid={Boolean(keyError)}
-                  aria-describedby={keyError ? "api-key-error" : undefined}
-                  onChange={(e) => {
-                    setKeyInput(e.target.value);
-                    if (keyError) setKeyError("");
-                  }}
-                  placeholder="gsk_... (Groq), AIza... (Gemini), ya sk-... (OpenAI)"
-                  className="w-full rounded-xl border border-[#E4C88A] bg-white px-3 py-2 text-sm text-ink"
-                />
-                <button
-                  type="submit"
-                  className="shrink-0 rounded-xl bg-ink px-4 py-2 text-xs font-bold text-white hover:opacity-90"
+          <details className="rounded-xl border border-line bg-surface">
+            <summary className="min-h-12 cursor-pointer px-4 py-3 text-sm font-bold text-ink">
+              Advanced AI setup and diagnostics
+            </summary>
+            <div className="space-y-3 border-t border-line p-4">
+              <div className="flex flex-wrap items-center gap-3 text-sm text-inkSoft">
+                <span>
+                  Entry mode: {keyReady && activeProvider !== "demo" ? providerDisplayName(activeProvider) : "Local offline"}
+                </span>
+                {lastParseMs !== null && (
+                  <span aria-label={`Last parse latency ${lastParseMs}ms`} className="font-medium">
+                    Last response: {lastParseMs} ms{lastDegraded ? " · fallback used" : ""}
+                  </span>
+                )}
+                {hydrated && (
+                  <span aria-label="No-edit accuracy" className="font-medium">
+                    No-edit accuracy:{" "}
+                    {noEditMetrics.pct !== null
+                      ? `${noEditMetrics.pct}% (${noEditMetrics.unedited}/${noEditMetrics.total})`
+                      : "—"}
+                  </span>
+                )}
+              </div>
+
+              {mounted && !keyReady && (
+                <div
+                  aria-label="API key setup"
+                  className="rounded-xl border border-[#E4C88A] bg-[#FBF3DF] p-3.5"
                 >
-                  Key save kijiye
-                </button>
-              </form>
-              {keyError && (
-                <p id="api-key-error" role="alert" className="mt-1.5 text-xs font-semibold text-[#A03325]">
-                  {keyError}
+                  <p className="text-sm font-bold text-[#7A5A12] sm:text-base">
+                    API key set nahi hai — abhi local offline parser chal raha hai.
+                  </p>
+                  <p className="mt-1 text-sm leading-6 text-[#8A6B22]">
+                    Bina key ke bhi basic offline entries chalengi — natural Hinglish AI aur Whisper ASR ke liye API key daalein. (Groq{" "}
+                    <code className="font-mono">gsk_...</code>, Gemini{" "}
+                    <code className="font-mono">AIza...</code>, ya OpenAI{" "}
+                    <code className="font-mono">sk-...</code> — sirf is session mein rehti hai.)
+                  </p>
+                  <form className="mt-2.5 flex flex-col gap-2 sm:flex-row" onSubmit={saveKey}>
+                    <input
+                      id="api-key"
+                      type="password"
+                      autoComplete="off"
+                      value={keyInput}
+                      aria-invalid={Boolean(keyError)}
+                      aria-describedby={keyError ? "api-key-error" : undefined}
+                      onChange={(e) => {
+                        setKeyInput(e.target.value);
+                        if (keyError) setKeyError("");
+                      }}
+                      placeholder="gsk_... (Groq), AIza... (Gemini), ya sk-... (OpenAI)"
+                      className="min-h-12 w-full rounded-xl border border-[#E4C88A] bg-white px-3 py-2.5 text-base text-ink"
+                    />
+                    <button
+                      type="submit"
+                      className="min-h-12 shrink-0 rounded-xl bg-ink px-5 py-2.5 text-sm font-bold text-white hover:opacity-90"
+                    >
+                      Key save kijiye
+                    </button>
+                  </form>
+                  {keyError && (
+                    <p id="api-key-error" role="alert" className="mt-1.5 text-sm font-semibold text-[#A03325]">
+                      {keyError}
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {mounted && apiKey && !hasServerKey && (
+                <p className="flex items-center justify-between gap-3 rounded-xl border border-[#B9D3B0] bg-[#EFF5EC] p-3 text-sm font-semibold text-[#3C6B2F]">
+                  <span>
+                    API key set — ab real model se parsing hogi. ({providerDisplayName(activeProvider)})
+                  </span>
+                  <button
+                    type="button"
+                    onClick={removeKey}
+                    className="min-h-11 shrink-0 px-2 text-sm font-bold underline hover:opacity-80"
+                  >
+                    Key hatayein
+                  </button>
                 </p>
               )}
             </div>
-          )}
-
-          {mounted && apiKey && !hasServerKey && (
-            <p className="flex items-center justify-between gap-3 rounded-xl border border-[#B9D3B0] bg-[#EFF5EC] p-3 text-xs font-semibold text-[#3C6B2F] sm:text-sm">
-              <span>
-                API key set — ab real model se parsing hogi. ({providerDisplayName(activeProvider)})
-              </span>
-              <button
-                type="button"
-                onClick={removeKey}
-                className="shrink-0 text-xs font-bold underline hover:opacity-80"
-              >
-                Key hatayein
-              </button>
-            </p>
-          )}
+          </details>
         </section>
       )}
 
       {/* Pinned Voice Counter Dock */}
       <section
         aria-label="Voice entry"
-        className="mt-3.5 rounded-2xl border-[1.5px] border-[#EBC194] bg-card p-4 shadow-sm sm:p-5"
+        className="mt-3.5 rounded-2xl border-[1.5px] border-[#EBC194] bg-card p-5 shadow-sm sm:p-6"
       >
         <div className="flex flex-col items-center gap-4 sm:flex-row sm:items-center">
           <div className="flex shrink-0 flex-col items-center">
@@ -1597,7 +1600,7 @@ export default function Home() {
           {/* Spacious Live Transcript Speech Bubble */}
           <div className="w-full min-w-0 flex-1 rounded-2xl border border-[#F2D8B8] bg-[#FFF9F1] p-3.5">
             <div ref={langPopoverRef} className="relative flex flex-wrap items-center justify-between gap-2">
-              <span className="text-[10px] font-bold uppercase tracking-normal text-saffronDeep sm:text-[11px] sm:tracking-wider">
+              <span className="text-sm font-bold text-saffronDeep">
                 {listening
                   ? "Sun raha hoon · Bolke ruk jaiye"
                   : status === "parsing"
@@ -1610,7 +1613,7 @@ export default function Home() {
                   aria-label="Select counter language"
                   aria-expanded={showLangMenu}
                   onClick={() => setShowLangMenu((v) => !v)}
-                  className="inline-flex items-center gap-1 rounded-full border border-line bg-white px-2.5 py-0.5 text-xs font-bold text-ink hover:border-saffron"
+                  className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-line bg-white px-3 py-2 text-sm font-bold text-ink hover:border-saffron"
                 >
                   <span>🌐 {selectedLang.label}</span>
                   <span aria-hidden="true" className="text-[10px]">
@@ -1621,7 +1624,7 @@ export default function Home() {
                   <div
                     role="radiogroup"
                     aria-label="Counter language"
-                    className="absolute right-0 top-full z-30 mt-1.5 w-48 max-w-[calc(100vw-3rem)] space-y-1 rounded-xl border border-line bg-white p-1.5 shadow-lg"
+                    className="absolute right-0 top-full z-30 mt-1.5 w-56 max-w-[calc(100vw-3rem)] space-y-1 rounded-xl border border-line bg-white p-1.5 shadow-lg"
                   >
                     {SUPPORTED_LANGUAGES.map((lang) => {
                       const active = lang.id === selectedLangId;
@@ -1638,7 +1641,7 @@ export default function Home() {
                             setShowLangMenu(false);
                           }}
                           className={[
-                            "flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors",
+                            "flex min-h-11 w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm transition-colors",
                             active
                               ? "bg-[#FBF1E3] font-bold text-saffronDeep"
                               : "font-medium text-ink hover:bg-surface",
@@ -1723,7 +1726,7 @@ export default function Home() {
                     }, delayMs);
                   }
                 }}
-                className="w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm text-ink placeholder:text-inkSoft"
+                className="min-h-12 w-full rounded-xl border border-line bg-surface px-4 py-3 text-base text-ink placeholder:text-inkSoft"
                 placeholder={
                   clarifyingEntry
                     ? "Jawaab likhein (jaise: 5 kg Verma store)..."
@@ -1736,7 +1739,7 @@ export default function Home() {
               <button
                 type="submit"
                 disabled={!mounted || status === "parsing"}
-                className="shrink-0 rounded-xl bg-ink px-4 py-2 text-xs font-bold text-white hover:opacity-90 disabled:opacity-40"
+                className="min-h-12 shrink-0 rounded-xl bg-ink px-5 py-3 text-base font-bold text-white hover:opacity-90 disabled:opacity-40"
               >
                 Bhejiye
               </button>
@@ -1746,9 +1749,9 @@ export default function Home() {
               type="button"
               aria-expanded={showVoiceOptions}
               onClick={() => setShowVoiceOptions((v) => !v)}
-              className="shrink-0 rounded-xl border border-line bg-surface px-3 py-2 text-xs font-bold text-inkSoft hover:bg-[#F3EDE0] hover:text-ink"
+              className="min-h-12 shrink-0 rounded-xl border border-line bg-surface px-4 py-2.5 text-sm font-bold text-ink hover:bg-[#F3EDE0]"
             >
-              ⚙️ Voice Settings {showVoiceOptions ? "▴" : "▾"}
+              {showVoiceOptions ? "Hide voice options" : "More voice options"}
             </button>
           </div>
 
@@ -1759,24 +1762,24 @@ export default function Home() {
           )}
 
           {showVoiceOptions && (
-            <div className="mt-3 space-y-3 rounded-xl border border-line bg-surface p-3 text-xs">
+            <div className="mt-3 space-y-3 rounded-xl border border-line bg-surface p-4 text-sm">
               <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-                <label className="inline-flex cursor-pointer items-center gap-1.5 font-semibold text-ink">
+                <label className="inline-flex min-h-11 cursor-pointer items-center gap-3 font-semibold text-ink">
                   <input
                     type="checkbox"
                     checked={handsFree}
                     onChange={(e) => setHandsFree(e.target.checked)}
-                    className="h-3.5 w-3.5 rounded border-line accent-saffron"
+                    className="h-5 w-5 rounded border-line accent-saffron"
                   />
                   <span>Hands-free mode</span>
                 </label>
 
-                <label className="inline-flex cursor-pointer items-center gap-1.5 font-semibold text-ink">
+                <label className="inline-flex min-h-11 cursor-pointer items-center gap-3 font-semibold text-ink">
                   <input
                     type="checkbox"
                     checked={wisprMode}
                     onChange={(e) => setWisprMode(e.target.checked)}
-                    className="h-3.5 w-3.5 rounded border-line accent-saffron"
+                    className="h-5 w-5 rounded border-line accent-saffron"
                   />
                   <span>Wispr Flow Dictation Mode</span>
                 </label>
@@ -1785,7 +1788,7 @@ export default function Home() {
                   type="button"
                   aria-expanded={showDictionary}
                   onClick={() => setShowDictionary((v) => !v)}
-                  className="rounded-lg border border-line bg-white px-2.5 py-1 font-semibold text-ink hover:bg-[#F3EDE0]"
+                  className="min-h-11 rounded-lg border border-line bg-white px-3 py-2 font-semibold text-ink hover:bg-[#F3EDE0]"
                 >
                   Kirana dictionary (Wispr Flow)
                 </button>
@@ -1797,7 +1800,7 @@ export default function Home() {
                     onClick={() => setUseWhisperFallback((v) => !v)}
                     disabled={!webSpeechSupported}
                     className={[
-                      "rounded-full border px-2.5 py-1 font-semibold transition-colors",
+                      "min-h-11 rounded-xl border px-3 py-2 font-semibold transition-colors",
                       usingWhisper
                         ? "border-saffron bg-[#FBF1E3] text-saffronDeep"
                         : "border-line bg-white text-inkSoft hover:text-ink",
@@ -1914,26 +1917,26 @@ export default function Home() {
       {hydrated && (
         <section
           aria-label="Aaj ka Hisaab"
-          className="mt-4 grid grid-cols-3 gap-2.5"
+          className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3"
         >
-          <div className="rounded-2xl border border-line bg-card px-3.5 py-2.5 shadow-sm">
-            <p className="text-[11px] font-semibold text-inkSoft">Aaj Billed</p>
-            <p className="mt-0.5 font-mono text-lg font-extrabold text-ink sm:text-xl">
+          <div className="rounded-2xl border border-line bg-card px-4 py-3 shadow-sm">
+            <p className="text-sm font-semibold text-inkSoft">Aaj Billed</p>
+            <p className="mt-1 font-mono text-2xl font-extrabold text-ink">
               ₹{dailySummary.salesBilledToday}
             </p>
           </div>
-          <div className="rounded-2xl border border-line bg-card px-3.5 py-2.5 shadow-sm">
-            <p className="text-[11px] font-semibold text-inkSoft">Aaj Udhaar</p>
-            <p className="mt-0.5 font-mono text-lg font-extrabold text-saffronDeep sm:text-xl">
+          <div className="rounded-2xl border border-line bg-card px-4 py-3 shadow-sm">
+            <p className="text-sm font-semibold text-inkSoft">Aaj Udhaar</p>
+            <p className="mt-1 font-mono text-2xl font-extrabold text-saffronDeep">
               ₹{dailySummary.creditToday}
             </p>
-            <p className="text-[11px] font-medium text-inkSoft">
+            <p className="text-sm font-medium text-inkSoft">
               Kul Baki: <span className="font-mono font-bold text-ink">₹{dailySummary.totalOutstanding}</span>
             </p>
           </div>
-          <div className="rounded-2xl border border-line bg-card px-3.5 py-2.5 shadow-sm">
-            <p className="text-[11px] font-semibold text-inkSoft">Aaj Wasooli</p>
-            <p className="mt-0.5 font-mono text-lg font-extrabold text-[#2E6B2E] sm:text-xl">
+          <div className="rounded-2xl border border-line bg-card px-4 py-3 shadow-sm">
+            <p className="text-sm font-semibold text-inkSoft">Aaj Wasooli</p>
+            <p className="mt-1 font-mono text-2xl font-extrabold text-[#2E6B2E]">
               ₹{dailySummary.wasooliToday}
             </p>
           </div>
@@ -1977,7 +1980,7 @@ export default function Home() {
       <nav
         role="tablist"
         aria-label="Filter entries"
-        className="mt-4 grid grid-cols-3 gap-1.5 rounded-2xl border border-line bg-surface p-1.5"
+        className="mt-5 grid grid-cols-1 gap-2 rounded-2xl border border-line bg-surface p-2 sm:grid-cols-3"
       >
         <button
           type="button"
@@ -1991,13 +1994,13 @@ export default function Home() {
           onKeyDown={(event) => handleCounterTabKeyDown(event, "all")}
           onClick={() => setFilter("all")}
           className={[
-            "rounded-xl px-2 py-2 text-center text-xs font-bold transition-all sm:text-sm",
+            "min-h-14 rounded-xl px-3 py-3 text-center text-base font-bold transition-all",
             filter === "all"
               ? "bg-card text-ink shadow-sm"
               : "text-inkSoft hover:text-ink",
           ].join(" ")}
         >
-          🧾 Aaj ka Hisaab{hydrated && entries.length > 0 ? ` (${entries.length})` : ""}
+          Aaj ka Hisaab{hydrated && entries.length > 0 ? ` (${entries.length})` : ""}
         </button>
         <button
           type="button"
@@ -2011,13 +2014,13 @@ export default function Home() {
           onKeyDown={(event) => handleCounterTabKeyDown(event, "khata")}
           onClick={() => setFilter("khata")}
           className={[
-            "rounded-xl px-2 py-2 text-center text-xs font-bold transition-all sm:text-sm",
+            "min-h-14 rounded-xl px-3 py-3 text-center text-base font-bold transition-all",
             filter === "khata"
               ? "bg-card text-ink shadow-sm"
               : "text-inkSoft hover:text-ink",
           ].join(" ")}
         >
-          📒 Customers (Khata)
+          Customers (Khata)
         </button>
         <button
           type="button"
@@ -2031,13 +2034,13 @@ export default function Home() {
           onKeyDown={(event) => handleCounterTabKeyDown(event, "stock")}
           onClick={() => setFilter("stock")}
           className={[
-            "rounded-xl px-2 py-2 text-center text-xs font-bold transition-all sm:text-sm",
+            "min-h-14 rounded-xl px-3 py-3 text-center text-base font-bold transition-all",
             filter === "stock"
               ? "bg-card text-ink shadow-sm"
               : "text-inkSoft hover:text-ink",
           ].join(" ")}
         >
-          📦 Stock &amp; Galla
+          Stock &amp; Galla
         </button>
       </nav>
 
