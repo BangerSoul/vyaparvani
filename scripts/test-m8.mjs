@@ -113,6 +113,23 @@ async function runApiAndPwaChecks() {
   assert(!share.href.includes(shopToken), "share URL must not contain the write token");
   const validRead = await fetch(`${base}/api/store?shop=${encodeURIComponent(shopId)}&view=${encodeURIComponent(share.searchParams.get("view"))}`);
   assert(validRead.ok, `signed read should work (${validRead.status})`);
+  assert(
+    validRead.headers.get("cache-control")?.includes("no-cache"),
+    "Short-TTL <=30s read must keep private, no-cache so immediate expiry checks never stall",
+  );
+  const longShareRes = await fetch(shareUrl, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-shop-token": shopToken },
+    body: JSON.stringify({ shopId }),
+  });
+  assert(longShareRes.ok, "7-day signed share should succeed");
+  const longShareUrl = new URL((await longShareRes.json()).url);
+  const longRead = await fetch(
+    `${base}/api/store?shop=${encodeURIComponent(shopId)}&view=${encodeURIComponent(longShareUrl.searchParams.get("view"))}`,
+  );
+  assert(longRead.ok && longRead.headers.get("cache-control")?.includes("s-maxage=3"), "7-day audience reads must enable Edge CDN s-maxage=3 coalescing");
+  const freshRead = await fetch(`${base}/api/store?shop=${encodeURIComponent(shopId)}&fresh=1`);
+  assert(freshRead.ok && freshRead.headers.get("cache-control")?.includes("no-cache"), "?fresh=1 must bypass CDN cache");
   const validEtag = validRead.headers.get("etag");
   assert(Boolean(validEtag), "GET /api/store must return an ETag header");
   const notModified = await fetch(`${base}/api/store?shop=${encodeURIComponent(shopId)}&view=${encodeURIComponent(share.searchParams.get("view"))}`, {

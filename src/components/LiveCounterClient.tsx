@@ -95,12 +95,13 @@ export default function LiveCounterClient({
       try {
         const params = new URLSearchParams({ shop: targetShop });
         if (viewToken) params.set("view", viewToken);
+        if (opts?.forceTimestamp) params.set("fresh", "1");
         const headers: Record<string, string> = {};
         if (!opts?.forceTimestamp && etagRef.current) {
           headers["If-None-Match"] = etagRef.current;
         }
         const res = await fetch(`/api/store?${params.toString()}`, {
-          cache: "no-store",
+          cache: opts?.forceTimestamp ? "no-store" : "no-cache",
           headers,
           signal: ctrl.signal,
         });

@@ -18,6 +18,7 @@ export const dynamic = "force-dynamic";
 export async function GET(req: NextRequest) {
   const shopId = sanitizeShopId(req.nextUrl.searchParams.get("shop"));
   const viewToken = req.nextUrl.searchParams.get("view");
+  let remainingTtlSeconds = Number.POSITIVE_INFINITY;
   if (viewToken) {
     const check = verifyLiveViewToken(shopId, viewToken);
     if (!check.valid) {
@@ -27,11 +28,21 @@ export async function GET(req: NextRequest) {
         { status, headers: { "Cache-Control": "no-store" } },
       );
     }
+    remainingTtlSeconds = Math.floor((Date.parse(check.expiresAt) - Date.now()) / 1000);
   }
-  const { backend, snapshot, source, cloudReadFailed } = await loadShopSnapshot(shopId);
+  const forceFresh = req.nextUrl.searchParams.get("fresh") === "1";
+  const { backend, snapshot, source, cloudReadFailed } = await loadShopSnapshot(shopId, {
+    bypassCache: forceFresh,
+  });
   const etag = `W/"${shopId}-${snapshot.revision}-${cloudReadFailed ? 1 : 0}"`;
+  // Coalesce audience polling at the Vercel Edge CDN (3s TTL + 5s SWR) so thousands
+  // of /live viewers share one free-tier Upstash read; short-TTL & explicit ?fresh=1 bypass.
+  const cacheControl =
+    forceFresh || cloudReadFailed || remainingTtlSeconds <= 30
+      ? "private, no-cache"
+      : "public, max-age=0, s-maxage=3, stale-while-revalidate=5";
   const headers = {
-    "Cache-Control": "private, no-cache",
+    "Cache-Control": cacheControl,
     ETag: etag,
   };
   if (req.headers.get("if-none-match") === etag) {

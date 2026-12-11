@@ -218,17 +218,28 @@ async function fetchWithTimeout(
   }
 }
 
+export function getRedisKeyPrefix(): string {
+  const explicit = process.env.VYAPARVANI_REDIS_PREFIX?.trim();
+  if (explicit) return explicit;
+  return process.env.VERCEL_ENV === "preview" ? "vyaparvani:preview:shop:" : "vyaparvani:shop:";
+}
+
+function redisShopKey(shopId: string): string {
+  return `${getRedisKeyPrefix()}${shopId}`;
+}
+
 async function readUpstash(shopId: string): Promise<ShopSnapshot | null> {
   const redis = getRedis();
   if (!redis) return null;
-  const snapshot = await redis.get<unknown>(`vyaparvani:shop:${shopId}`);
+  const snapshot = await redis.get<unknown>(redisShopKey(shopId));
   return snapshot ? normalizeSnapshot(snapshot, shopId) : null;
 }
 
 async function writeUpstash(snapshot: ShopSnapshot): Promise<void> {
   const redis = getRedis();
   if (!redis) throw new Error("Upstash is configured but the Redis client is unavailable");
-  const key = `vyaparvani:shop:${snapshot.shopId}`;
+  const key = redisShopKey(snapshot.shopId);
+  const ttlSeconds = process.env.VERCEL_ENV === "preview" ? 60 * 60 * 24 : 60 * 60 * 24 * 14;
   const script = `
     local current = redis.call('GET', KEYS[1])
     if current then
@@ -243,7 +254,7 @@ async function writeUpstash(snapshot: ShopSnapshot): Promise<void> {
   const writtenRevision: unknown = await redis.eval(script, [key], [
     String(snapshot.revision),
     JSON.stringify(snapshot),
-    String(60 * 60 * 24 * 14),
+    String(ttlSeconds),
   ]);
   if (Number(writtenRevision) !== snapshot.revision) {
     throw new StaleSnapshotWriteError(Number(writtenRevision) || 0);

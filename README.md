@@ -171,11 +171,10 @@ GROQ_API_KEY=gsk_... node scripts/eval-audio.mjs http://127.0.0.1:3000
 
 Before live audience demos on Vercel, an authorized maintainer should verify:
 
-1. **Rotate Upstash Redis Credentials:** Rotate any previously exposed `UPSTASH_REDIS_REST_TOKEN` in the Upstash Console, update `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` in Vercel **Production**, and keep **Preview** isolated (either a separate free Upstash Redis DB or no Redis env vars so Preview runs in `local-json`).
-2. **Set `LIVE_VIEW_SIGNING_SECRET` on Production:** Generate a random 32+ byte secret (`openssl rand -base64 32`) and save it as `LIVE_VIEW_SIGNING_SECRET` in Vercel **Production** so `POST /api/store/share` issues signed 7-day read-only links instead of returning `503`.
-3. **Optional Server AI Keys (`GROQ_API_KEY`):** Set `GROQ_API_KEY` in Vercel **Production** (and optionally **Preview**) so natural-language parsing and Whisper voice fallback run server-side without exposing keys or provider prompts in the public UI. Keep zero-key local parsing active as the automatic fallback.
-4. **Verify Post-Redeploy Health:** Confirm `GET https://<your-deploy>/api/health` reports `"storeBackend":"upstash"`, and verify `POST https://<your-deploy>/api/store/share` does not return `503` (returns `400` without `shopId` when configured).
-5. **Restore GitHub Actions Runner Dispatch (if runs report `action_required` / `failure` with `jobs: []`):** Check **GitHub Repository Settings → Actions → General** and **Account Billing / Actions spending limits** so workflow runs allocate Ubuntu runners cleanly.
+1. **Free-Tier Upstash Redis + Edge CDN Coalescing:** Uses a single free-tier Upstash Redis database (`UPSTASH_REDIS_REST_URL` & `UPSTASH_REDIS_REST_TOKEN` across `production` and `preview`) with automatic environment prefix isolation (`vyaparvani:shop:*` in Production vs `vyaparvani:preview:shop:*` with 24h TTL on Preview), paired with `Cache-Control: public, max-age=0, s-maxage=3, stale-while-revalidate=5` on `/api/store` reads so thousands of stage `/live` phones hit Vercel's Edge CDN (`~20` Upstash commands/min instead of `40,000`/min). **Alternative free-tier driver built in:** Turso (`TURSO_DATABASE_URL` + `TURSO_AUTH_TOKEN`, 500M reads/mo free).
+2. **Server-Side Groq AI (`GROQ_API_KEY`):** Configure `GROQ_API_KEY` in Vercel (`production` & `preview`) so `openai/gpt-oss-20b` + `whisper-large-v3-turbo` run server-side with zero BYOK UI and `96/96` deterministic offline backup.
+3. **Set `LIVE_VIEW_SIGNING_SECRET` (`production` & `preview`):** Private 32+ byte HMAC secret (`openssl rand -base64 32`) for issuing expiring 7-day read-only `/live` share links.
+4. **Verify Health & Credential Hygiene:** Confirm `GET https://<your-deploy>/api/health` reports `"mode":"model","provider":"groq","storeBackend":"upstash"`. Rotate any credential pasted into screenshots/logs after stage evaluation.
 
 ---
 
