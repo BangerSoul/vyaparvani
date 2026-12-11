@@ -27,9 +27,10 @@ try {
     }
   });
 
-  // Pre-check: Setup drawer holds Offline parser banner, empty #api-key, initial No-edit accuracy KPI
+  // Pre-check: Advanced settings hold offline parser setup, empty #api-key, and initial KPI
   await page.goto(base, { waitUntil: "networkidle" });
-  await page.getByRole("button", { name: /Setup/i }).click();
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByText("Advanced AI setup and diagnostics").click();
   await page.getByText("API key set nahi hai", { exact: false }).waitFor({ timeout: 10000 });
   assert.equal(await page.locator("#api-key").inputValue(), "");
   const kpi = page.getByLabel("No-edit accuracy");
@@ -113,7 +114,8 @@ try {
 
   await page.reload({ waitUntil: "networkidle" });
   await page.getByLabel("Low stock alert").getByText("Low stock: surf (1 packet bacha)", { exact: true }).waitFor({ timeout: 10000 });
-  await page.getByRole("button", { name: /Setup/i }).click();
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByText("Advanced AI setup and diagnostics").click();
   assert.equal((await page.getByLabel("No-edit accuracy").innerText()).trim(), "No-edit accuracy: 100% (2/2)");
   await page.getByRole("tab", { name: /Stock & Galla/i }).click();
   await chawalTile.getByText("20 kg", { exact: true }).waitFor({ timeout: 5000 });

@@ -53,7 +53,7 @@ const TranscriptDisplay = forwardRef<TranscriptDisplayHandle, Props>(function Tr
       {hint && (
         <p
           role="status"
-          className="mt-2 rounded-lg border border-[#E4C88A] bg-[#FBF3DF] px-2.5 py-1 text-xs text-[#7A5A12]"
+          className="mt-2 rounded-lg border border-[#E4C88A] bg-[#FBF3DF] px-3 py-2 text-sm leading-5 text-[#7A5A12]"
         >
           {hint}
         </p>
@@ -64,7 +64,7 @@ const TranscriptDisplay = forwardRef<TranscriptDisplayHandle, Props>(function Tr
           type="button"
           onClick={() => onSubmit(transcript)}
           disabled={disabled}
-          className="mt-2.5 w-full rounded-xl bg-saffron px-4 py-2 text-xs font-bold text-white hover:bg-saffronDeep disabled:opacity-40"
+          className="mt-2.5 min-h-12 w-full rounded-xl bg-saffron px-4 py-3 text-base font-bold text-white hover:bg-saffronDeep disabled:opacity-40"
         >
           {parsing ? "Samajh raha hoon…" : "Samajh ke likh dijiye"}
         </button>

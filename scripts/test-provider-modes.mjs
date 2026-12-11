@@ -49,6 +49,8 @@ try {
       await page.getByRole("alert").getByText("Mock provider timeout").waitFor({ timeout: 5000 });
       await page.locator("#typed").fill("1 kg chawal Mock Store ko bhej do");
       await page.getByRole("button", { name: "Bhejiye" }).click();
+      await page.getByRole("button", { name: "Settings" }).click();
+      await page.getByText("Advanced AI setup and diagnostics").click();
       const latency = page.locator('[aria-label^="Last parse latency"]');
       await latency.waitFor({ timeout: 5000 });
       await page.waitForFunction(() => document.querySelector('[aria-label^="Last parse latency"]')?.textContent?.includes("fallback"));

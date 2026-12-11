@@ -123,7 +123,7 @@ try {
     await snap(page, "09-khata.png");
 
     // 7. QR Live Sync modal
-    await page.getByRole("button", { name: "Live View QR" }).click();
+    await page.getByRole("button", { name: "Share Live View" }).click();
     await page.getByRole("dialog", { name: "Live Counter QR Sync" }).waitFor({ timeout: 5000 });
     await snap(page, "10-qr-live-modal.png");
 

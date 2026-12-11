@@ -10,6 +10,14 @@ try {
   await page.goto(base, { waitUntil: "networkidle" });
   const tabs = page.getByRole("tab");
   assert.equal(await tabs.count(), 3, "counter should expose three tabs");
+  for (const tab of await tabs.all()) {
+    const target = await tab.evaluate((element) => ({
+      height: element.getBoundingClientRect().height,
+      fontSize: Number.parseFloat(getComputedStyle(element).fontSize),
+    }));
+    assert(target.height >= 44, `counter tab should have a large touch target: ${target.height}px`);
+    assert(target.fontSize >= 16, `counter tab text should be at least 16px: ${target.fontSize}px`);
+  }
 
   const assertRovingFocus = async (selectedIndex) => {
     for (let i = 0; i < 3; i++) {

@@ -36,22 +36,22 @@ try {
   });
 
   await page.goto(base, { waitUntil: "networkidle" });
-  await page.getByRole("button", { name: /Setup/i }).click();
+  await page.getByRole("button", { name: "Settings" }).click();
   await page.getByLabel("Shop name").fill("Sync Retry Test Shop");
-  await page.getByRole("button", { name: /Setup/i }).click();
+  await page.getByRole("button", { name: "Settings" }).click();
   await page.locator("#typed").fill("5 kg chawal Gupta store ko bhej do");
   await page.getByRole("button", { name: "Bhejiye" }).click();
-  await page.getByRole("status", { name: "Store synchronization status" }).getByText(/Entries and stock saved locally; Upstash sync is pending/).waitFor({ timeout: 8000 });
+  await page.getByRole("status", { name: "Store synchronization status" }).getByText("Saved on this device; cloud sync pending.").waitFor({ timeout: 8000 });
   assert.equal(putCount, 1, "first write should have failed and been backed up");
   await page.getByRole("button", { name: "Retry sync" }).click();
-  await page.getByRole("status", { name: "Store synchronization status" }).getByText(/Synced to Upstash/).waitFor({ timeout: 8000 });
+  await page.getByRole("status", { name: "Store synchronization status" }).getByText("Saved to cloud").waitFor({ timeout: 8000 });
   assert.equal(putCount, 2, "retry should submit the pending snapshot");
-  await page.getByRole("button", { name: /Setup/i }).click();
+  await page.getByRole("button", { name: "Settings" }).click();
   await page.getByLabel("Shop name").fill("Sync Timeout Test Shop");
-  await page.getByRole("button", { name: /Setup/i }).click();
-  await page.getByRole("status", { name: "Store synchronization status" }).getByText(/sync timed out/i).waitFor({ timeout: 12_000 });
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("status", { name: "Store synchronization status" }).getByText("Cloud sync failed; saved on this device.").waitFor({ timeout: 12_000 });
   await page.getByRole("button", { name: "Retry sync" }).click();
-  await page.getByRole("status", { name: "Store synchronization status" }).getByText(/Synced to Upstash/).waitFor({ timeout: 8000 });
+  await page.getByRole("status", { name: "Store synchronization status" }).getByText("Saved to cloud").waitFor({ timeout: 8000 });
   assert.equal(putCount, 4, "retry should follow the timed-out request");
   console.log("PASS Upstash write failure/fallback/retry and timeout/retry remain explicit");
 } finally {
