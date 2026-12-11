@@ -36,7 +36,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: false, error: "Shop write authorization is required" }, { status: 401 });
   }
 
-  const { snapshot } = await loadShopSnapshot(shopId);
+  const { snapshot } = await loadShopSnapshot(shopId, { bypassCache: true });
   if (!snapshot.writeToken || snapshot.writeToken !== writeToken) {
     return NextResponse.json({ ok: false, error: "Invalid shop write authorization" }, { status: 403 });
   }

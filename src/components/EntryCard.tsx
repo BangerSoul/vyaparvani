@@ -298,13 +298,13 @@ function EntryCard({
           <button
             type="button"
             onClick={() => onClarify(entry)}
-            className="mt-2 rounded-xl bg-saffron px-3 py-1.5 text-xs font-bold text-white hover:bg-saffronDeep"
+            className="mt-2.5 min-h-11 rounded-xl bg-saffron px-4 py-2.5 text-sm font-bold text-white hover:bg-saffronDeep"
           >
             {isClarifying ? "Jawaab neeche likh rahe hain…" : "Clarify kijiye"}
           </button>
           {isClarifying && onQuickClarify && (
             <form
-              className="mt-2.5 flex gap-2"
+              className="mt-2.5 flex flex-col gap-2 sm:flex-row"
               onSubmit={(e) => {
                 e.preventDefault();
                 const val = quickReply.trim();
@@ -318,11 +318,11 @@ function EntryCard({
                 value={quickReply}
                 onChange={(e) => setQuickReply(e.target.value)}
                 placeholder="Yahan jawaab likhein (jaise: 5 kg ya Gupta store)"
-                className="w-full rounded-xl border border-saffron/50 bg-white px-3 py-1.5 text-sm text-ink"
+                className="min-h-11 w-full rounded-xl border border-saffron/50 bg-white px-3.5 py-2 text-base text-ink"
               />
               <button
                 type="submit"
-                className="shrink-0 rounded-xl bg-ink px-3 py-1.5 text-xs font-semibold text-white hover:opacity-90"
+                className="min-h-11 shrink-0 rounded-xl bg-ink px-4 py-2.5 text-sm font-bold text-white hover:opacity-90"
               >
                 Update
               </button>
@@ -332,7 +332,7 @@ function EntryCard({
       )}
 
       {editing ? (
-        <div className="mt-3 space-y-3 rounded-xl border border-line bg-surface p-3">
+        <div className="mt-3 space-y-3 rounded-xl border border-line bg-surface p-3.5">
           <div className="flex flex-wrap gap-2">
             <select
               aria-label="Entry type"
@@ -346,7 +346,7 @@ function EntryCard({
                     nextType === "ledger" ? draft.ledgerAction ?? "credit_given" : null,
                 });
               }}
-              className="rounded-card border border-line bg-white px-2.5 py-1.5 text-sm font-semibold text-ink"
+              className="min-h-11 rounded-card border border-line bg-white px-3 py-2 text-sm font-semibold text-ink"
             >
               <option value="order">Order</option>
               <option value="ledger">Udhaar / Khata</option>
@@ -361,7 +361,7 @@ function EntryCard({
                     ledgerAction: e.target.value as "credit_given" | "payment_received",
                   })
                 }
-                className="rounded-card border border-line bg-white px-2.5 py-1.5 text-sm font-semibold text-ink"
+                className="min-h-11 rounded-card border border-line bg-white px-3 py-2 text-sm font-semibold text-ink"
               >
                 <option value="credit_given">Udhaar diya (+₹)</option>
                 <option value="payment_received">Wasooli / Jama (-₹)</option>
@@ -369,18 +369,18 @@ function EntryCard({
             )}
           </div>
           <div>
-            <label className="block text-xs font-medium text-inkSoft">Party / Dukaan</label>
+            <label className="block text-sm font-medium text-inkSoft">Party / Dukaan</label>
             <input
               value={draft.party}
               onChange={(e) => setDraft({ ...draft, party: e.target.value })}
-              className="mt-1 w-full rounded-card border border-line bg-white px-3 py-2 text-base text-ink"
+              className="mt-1 min-h-11 w-full rounded-card border border-line bg-white px-3 py-2 text-base text-ink"
               placeholder="Gupta store"
             />
           </div>
           {draft.type === "order" && (
             <div className="space-y-2">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-medium text-inkSoft">Items</span>
+                <span className="text-sm font-medium text-inkSoft">Items</span>
                 <button
                   type="button"
                   onClick={() =>
@@ -389,13 +389,13 @@ function EntryCard({
                       items: [...draft.items, { product: "", quantity: 1, unit: "kg" }],
                     })
                   }
-                  className="text-xs font-semibold text-saffronDeep underline"
+                  className="inline-flex min-h-11 items-center rounded-xl px-2 text-sm font-semibold text-saffronDeep underline"
                 >
                   + Item jodein
                 </button>
               </div>
               {draft.items.map((it, idx) => (
-                <div key={idx} className="grid grid-cols-12 gap-2">
+                <div key={idx} className="grid grid-cols-12 items-center gap-2">
                   <input
                     aria-label={`Quantity ${idx + 1}`}
                     type="number"
@@ -409,7 +409,7 @@ function EntryCard({
                       );
                       setDraft({ ...draft, items });
                     }}
-                    className="col-span-3 rounded-card border border-line bg-white px-2.5 py-2 text-sm text-ink"
+                    className="col-span-3 min-h-11 rounded-card border border-line bg-white px-2.5 py-2 text-base text-ink"
                   />
                   <input
                     aria-label={`Unit ${idx + 1}`}
@@ -420,7 +420,7 @@ function EntryCard({
                       );
                       setDraft({ ...draft, items });
                     }}
-                    className="col-span-3 rounded-card border border-line bg-white px-2.5 py-2 text-sm text-ink"
+                    className="col-span-3 min-h-11 rounded-card border border-line bg-white px-2.5 py-2 text-base text-ink"
                     placeholder="kg"
                   />
                   <input
@@ -432,7 +432,7 @@ function EntryCard({
                       );
                       setDraft({ ...draft, items });
                     }}
-                    className="col-span-5 rounded-card border border-line bg-white px-2.5 py-2 text-sm text-ink"
+                    className="col-span-4 min-h-11 rounded-card border border-line bg-white px-2.5 py-2 text-base text-ink sm:col-span-5"
                     placeholder="chawal"
                   />
                   <button
@@ -444,7 +444,7 @@ function EntryCard({
                         items: draft.items.filter((_, r) => r !== idx),
                       })
                     }
-                    className="col-span-1 text-sm text-[#A03325] hover:opacity-75"
+                    className="col-span-2 inline-flex min-h-11 min-w-11 items-center justify-center rounded-xl border border-[#D8A49A]/50 bg-white text-base font-bold text-[#A03325] hover:bg-[#F8E9E5] sm:col-span-1"
                   >
                     ×
                   </button>
@@ -452,41 +452,41 @@ function EntryCard({
               ))}
             </div>
           )}
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <label className="block text-xs font-medium text-inkSoft">Raqam (₹)</label>
+              <label className="block text-sm font-medium text-inkSoft">Raqam (₹)</label>
               <input
                 type="number"
                 value={draft.amount ?? ""}
                 onChange={(e) =>
                   setDraft({ ...draft, amount: e.target.value === "" ? null : Number(e.target.value) })
                 }
-                className="mt-1 w-full rounded-card border border-line bg-white px-3 py-2 text-base text-ink"
+                className="mt-1 min-h-11 w-full rounded-card border border-line bg-white px-3 py-2 text-base text-ink"
                 placeholder="500"
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-inkSoft">Delivery Date</label>
+              <label className="block text-sm font-medium text-inkSoft">Delivery Date</label>
               <input
                 type="date"
                 value={draft.dueDate}
                 onChange={(e) => setDraft({ ...draft, dueDate: e.target.value })}
-                className="mt-1 w-full rounded-card border border-line bg-white px-3 py-2 text-base text-ink"
+                className="mt-1 min-h-11 w-full rounded-card border border-line bg-white px-3 py-2 text-base text-ink"
               />
             </div>
           </div>
-          <div className="flex gap-2 pt-1">
+          <div className="flex flex-wrap gap-2 pt-1">
             <button
               type="button"
               onClick={saveEdit}
-              className="rounded-xl bg-ink px-4 py-2 text-sm font-semibold text-white hover:opacity-90"
+              className="min-h-11 rounded-xl bg-ink px-4 py-2.5 text-sm font-bold text-white hover:opacity-90"
             >
               Save edits
             </button>
             <button
               type="button"
               onClick={() => setEditing(false)}
-              className="rounded-xl border border-line bg-white px-4 py-2 text-sm font-semibold text-ink hover:bg-[#F3EDE0]"
+              className="min-h-11 rounded-xl border border-line bg-white px-4 py-2.5 text-sm font-bold text-ink hover:bg-[#F3EDE0]"
             >
               Cancel
             </button>
@@ -546,14 +546,14 @@ function EntryCard({
           )}
 
           {entry.type === "order" && bill && bill.total > 0 && entry.amount === null && onAddBillToKhata && (
-            <div className="flex items-center justify-between gap-2 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
               <span className="text-inkSoft">
                 Cash / Paid order (Bill: <span className="font-mono font-bold text-ink">₹{bill.total}</span>)
               </span>
               <button
                 type="button"
                 onClick={() => onAddBillToKhata(entry.id, bill.total)}
-                className="rounded-full border border-saffron/40 bg-[#FBF1E3] px-2.5 py-0.5 font-semibold text-saffronDeep hover:bg-[#F5E1C7]"
+                className="min-h-11 rounded-full border border-saffron/40 bg-[#FBF1E3] px-4 py-2 text-sm font-bold text-saffronDeep hover:bg-[#F5E1C7]"
               >
                 Add ₹{bill.total} to Khata
               </button>
@@ -582,13 +582,13 @@ function EntryCard({
         <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2">
           {isConfirmed ? (
             <>
-              <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-2">
                 {entry.type === "order" && entry.items.length > 0 && onOpenBill && (
                   <button
                     type="button"
                     aria-label="Kaccha Bill"
                     onClick={() => onOpenBill(entry)}
-                    className="rounded-xl border border-line bg-surface px-3 py-1.5 text-xs font-bold text-ink hover:bg-[#F3EDE0]"
+                    className="min-h-11 rounded-xl border border-line bg-surface px-3.5 py-2 text-sm font-bold text-ink hover:bg-[#F3EDE0]"
                   >
                     Parchi
                   </button>
@@ -598,7 +598,7 @@ function EntryCard({
                     type="button"
                     onClick={() => onSpeak(entry)}
                     aria-label="Speak entry summary"
-                    className="rounded-xl border border-line bg-surface px-3 py-1.5 text-xs font-bold text-ink hover:bg-[#F3EDE0]"
+                    className="min-h-11 rounded-xl border border-line bg-surface px-3.5 py-2 text-sm font-bold text-ink hover:bg-[#F3EDE0]"
                   >
                     Suniye
                   </button>
@@ -608,7 +608,7 @@ function EntryCard({
                   aria-label="More actions"
                   aria-expanded={showMore}
                   onClick={() => setShowMore((v) => !v)}
-                  className="rounded-xl border border-line bg-surface px-2.5 py-1.5 text-xs font-bold text-ink hover:bg-[#F3EDE0]"
+                  className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-xl border border-line bg-surface px-3 py-2 text-sm font-bold text-ink hover:bg-[#F3EDE0]"
                 >
                   ⋯
                 </button>
@@ -617,14 +617,14 @@ function EntryCard({
                     <button
                       type="button"
                       onClick={beginEdit}
-                      className="rounded-xl border border-line bg-white px-2.5 py-1.5 text-xs font-bold text-ink hover:bg-[#F3EDE0]"
+                      className="min-h-11 rounded-xl border border-line bg-white px-3.5 py-2 text-sm font-bold text-ink hover:bg-[#F3EDE0]"
                     >
                       Edit
                     </button>
                     <button
                       type="button"
                       onClick={() => onDelete(entry.id)}
-                      className="rounded-xl border border-[#D8A49A] bg-[#F8E9E5] px-2.5 py-1.5 text-xs font-bold text-[#A03325] hover:opacity-90"
+                      className="min-h-11 rounded-xl border border-[#D8A49A] bg-[#F8E9E5] px-3.5 py-2 text-sm font-bold text-[#A03325] hover:opacity-90"
                     >
                       Delete
                     </button>
@@ -636,18 +636,18 @@ function EntryCard({
                 target="_blank"
                 rel="noopener noreferrer"
                 aria-label="WhatsApp pe bhejein"
-                className="rounded-xl border border-[#B4DABF] bg-[#E5F3E8] px-3.5 py-1.5 text-xs font-bold text-[#1E6B38] hover:opacity-90"
+                className="inline-flex min-h-11 items-center justify-center rounded-xl border border-[#B4DABF] bg-[#E5F3E8] px-4 py-2 text-sm font-bold text-[#1E6B38] hover:opacity-90"
               >
                 WhatsApp Parchi ↗
               </a>
             </>
           ) : (
             <>
-              <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={beginEdit}
-                  className="rounded-xl border border-line bg-surface px-3 py-1.5 text-xs font-bold text-ink hover:bg-[#F3EDE0]"
+                  className="min-h-11 rounded-xl border border-line bg-surface px-3.5 py-2 text-sm font-bold text-ink hover:bg-[#F3EDE0]"
                 >
                   Edit
                 </button>
@@ -656,7 +656,7 @@ function EntryCard({
                     type="button"
                     onClick={() => onSpeak(entry)}
                     aria-label="Speak entry summary"
-                    className="rounded-xl border border-line bg-surface px-3 py-1.5 text-xs font-bold text-ink hover:bg-[#F3EDE0]"
+                    className="min-h-11 rounded-xl border border-line bg-surface px-3.5 py-2 text-sm font-bold text-ink hover:bg-[#F3EDE0]"
                   >
                     Suniye
                   </button>
@@ -664,7 +664,7 @@ function EntryCard({
                 <button
                   type="button"
                   onClick={() => onDelete(entry.id)}
-                  className="rounded-xl border border-line bg-surface px-3 py-1.5 text-xs font-bold text-[#A03325] hover:bg-[#F8E9E5]"
+                  className="min-h-11 rounded-xl border border-line bg-surface px-3.5 py-2 text-sm font-bold text-[#A03325] hover:bg-[#F8E9E5]"
                 >
                   Delete
                 </button>
@@ -675,7 +675,7 @@ function EntryCard({
                 disabled={lowConfidence}
                 title={lowConfidence ? "Pehle Clarify ya Edit kijiye" : undefined}
                 onClick={() => onConfirm(entry.id)}
-                className="rounded-xl bg-ink px-4 py-2 text-xs font-bold text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
+                className="min-h-12 rounded-xl bg-ink px-5 py-2.5 text-sm font-bold text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
               >
                 ✓ Confirm &amp; Save
               </button>

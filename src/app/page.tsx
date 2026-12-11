@@ -227,6 +227,21 @@ export default function Home() {
         setHasServerKey(false);
         setServerProvider(null);
       });
+    fetch("/api/health", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (
+          d &&
+          (d.storeBackend === "upstash" ||
+            d.storeBackend === "turso" ||
+            d.storeBackend === "local-json")
+        ) {
+          setStoreBackend(d.storeBackend);
+        }
+      })
+      .catch(() => {
+        // Keep current backend label when offline.
+      });
   }, []);
 
   const activeProvider: AiProvider | "demo" =
@@ -1413,14 +1428,14 @@ export default function Home() {
           className="mt-3 space-y-3 rounded-2xl border border-line bg-card p-4 shadow-sm"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <label className="flex min-h-12 items-center gap-2 rounded-xl border border-line bg-surface px-3 py-2 text-sm">
+            <label className="flex min-h-12 items-center gap-2 rounded-xl border border-line bg-surface px-3 py-1 text-sm">
               <span className="font-semibold text-inkSoft">Shop name:</span>
               <input
                 type="text"
                 aria-label="Shop name"
                 value={shopName}
                 onChange={(e) => setShopName(e.target.value)}
-                className="w-40 bg-transparent text-base font-bold text-ink focus:outline-none sm:w-52"
+                className="min-h-11 w-40 bg-transparent py-1.5 text-base font-bold text-ink focus:outline-none sm:w-52"
               />
             </label>
             <div className="flex flex-wrap items-center gap-2">
@@ -1584,8 +1599,8 @@ export default function Home() {
                       m === "not-allowed"
                         ? "Mic ki permission nahi mili — browser allow karein ya neeche type karein"
                         : m === "language-not-supported"
-                          ? `${selectedLang.label} (${selectedLang.speechLang}) ka browser mic support nahi hai — neeche type karein ya Setup mein AI key daalein`
-                          : `Browser speech (${m}) uplabdh nahi hai — neeche type karein ya Setup mein AI key daalkar Whisper ASR chalayein`,
+                          ? `${selectedLang.label} (${selectedLang.speechLang}) ka browser mic support nahi hai — neeche type karein ya Settings mein AI key daalein`
+                          : `Browser speech (${m}) uplabdh nahi hai — neeche type karein ya Settings mein AI key daalkar Whisper ASR chalayein`,
                     );
                     setStatus("error");
                   }
@@ -1680,7 +1695,7 @@ export default function Home() {
           {clarifyingEntry && (
             <div
               role="status"
-              className="mb-2.5 flex items-center justify-between gap-2 rounded-xl border border-saffron bg-[#FBF1E3] px-3 py-2 text-xs font-medium text-saffronDeep"
+              className="mb-2.5 flex items-center justify-between gap-2 rounded-xl border border-saffron bg-[#FBF1E3] px-3.5 py-2.5 text-sm font-medium text-saffronDeep"
             >
               <span>
                 Clarifying draft:{" "}
@@ -1690,7 +1705,7 @@ export default function Home() {
               <button
                 type="button"
                 onClick={() => setClarifyingEntryId(null)}
-                className="shrink-0 rounded-lg border border-saffron/40 bg-white px-2.5 py-1 text-xs font-bold text-saffronDeep hover:bg-[#F6EBDD]"
+                className="min-h-11 shrink-0 rounded-xl border border-saffron/40 bg-white px-4 py-2 text-sm font-bold text-saffronDeep hover:bg-[#F6EBDD]"
               >
                 Cancel
               </button>
@@ -1769,7 +1784,7 @@ export default function Home() {
                     type="checkbox"
                     checked={handsFree}
                     onChange={(e) => setHandsFree(e.target.checked)}
-                    className="h-5 w-5 rounded border-line accent-saffron"
+                    className="h-6 w-6 rounded border-line accent-saffron"
                   />
                   <span>Hands-free mode</span>
                 </label>
@@ -1779,7 +1794,7 @@ export default function Home() {
                     type="checkbox"
                     checked={wisprMode}
                     onChange={(e) => setWisprMode(e.target.checked)}
-                    className="h-5 w-5 rounded border-line accent-saffron"
+                    className="h-6 w-6 rounded border-line accent-saffron"
                   />
                   <span>Wispr Flow Dictation Mode</span>
                 </label>
@@ -1823,7 +1838,7 @@ export default function Home() {
                         navigator.clipboard?.writeText(KIRANA_DICTIONARY_TERMS.join(", "));
                         setToast("Kirana dictionary copied.");
                       }}
-                      className="rounded-lg border border-line bg-surface px-2.5 py-1 font-semibold text-ink hover:bg-[#F3EDE0]"
+                      className="min-h-11 rounded-xl border border-line bg-surface px-3.5 py-2 text-sm font-semibold text-ink hover:bg-[#F3EDE0]"
                     >
                       Copy dictionary
                     </button>
@@ -1851,7 +1866,7 @@ export default function Home() {
                             textRef.current.focus();
                           }
                         }}
-                        className="rounded-lg border border-line bg-surface px-2.5 py-1 text-left text-ink hover:border-saffron hover:bg-[#FBF1E3]"
+                        className="min-h-11 rounded-xl border border-line bg-surface px-3.5 py-2 text-left text-sm text-ink hover:border-saffron hover:bg-[#FBF1E3]"
                       >
                         {snippet}
                       </button>
@@ -1896,7 +1911,7 @@ export default function Home() {
               <button
                 type="button"
                 onClick={() => speakHinglishSummary(voiceAnswer.answer)}
-                className="rounded-lg border border-saffron/40 bg-white px-2.5 py-1 text-xs font-bold text-saffronDeep hover:bg-[#FBF1E3]"
+                className="min-h-11 rounded-xl border border-saffron/40 bg-white px-4 py-2 text-sm font-bold text-saffronDeep hover:bg-[#FBF1E3]"
               >
                 Speak
               </button>
@@ -1904,7 +1919,7 @@ export default function Home() {
                 type="button"
                 aria-label="Dismiss voice answer"
                 onClick={() => setVoiceAnswer(null)}
-                className="rounded-lg border border-line bg-white px-2 py-1 text-xs text-inkSoft hover:text-ink"
+                className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-xl border border-line bg-white px-3 py-2 text-base text-inkSoft hover:text-ink"
               >
                 ✕
               </button>
@@ -1947,7 +1962,7 @@ export default function Home() {
       {stockHydrated && lowStockItems.length > 0 && filter !== "stock" && (
         <div
           aria-label="Low stock alert"
-          className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-saffron/70 bg-[#FBF1E3] px-3.5 py-2 text-xs"
+          className="mt-3 flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-saffron/70 bg-[#FBF1E3] px-4 py-3 text-sm"
         >
           <div className="flex flex-wrap items-center gap-2 font-semibold text-saffronDeep">
             {lowStockItems.map((item) => (
@@ -1961,14 +1976,14 @@ export default function Home() {
               href={buildReorderWhatsAppUrl(lowStockItems)}
               target="_blank"
               rel="noopener noreferrer"
-              className="rounded-lg border border-[#B4DABF] bg-[#E5F3E8] px-2.5 py-1 font-bold text-[#1E6B38] hover:opacity-90"
+              className="inline-flex min-h-11 items-center rounded-xl border border-[#B4DABF] bg-[#E5F3E8] px-3.5 py-2 text-sm font-bold text-[#1E6B38] hover:opacity-90"
             >
               Reorder on WhatsApp
             </a>
             <button
               type="button"
               onClick={() => setFilter("stock")}
-              className="rounded-lg border border-saffron/40 bg-white px-2.5 py-1 font-bold text-saffronDeep hover:bg-[#FFF9F1]"
+              className="min-h-11 rounded-xl border border-saffron/40 bg-white px-3.5 py-2 text-sm font-bold text-saffronDeep hover:bg-[#FFF9F1]"
             >
               Manage stock →
             </button>
@@ -2056,14 +2071,14 @@ export default function Home() {
         {filter === "all" && (entries.length > 0 || selectedPartyKey) && (
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <h2 className="sr-only">Entries</h2>
-            <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-2">
               {(["all", "order", "ledger"] as const).map((sf) => (
                 <button
                   key={sf}
                   type="button"
                   onClick={() => setSubFilter(sf)}
                   className={[
-                    "rounded-full border px-3 py-1 text-xs font-bold transition-colors",
+                    "min-h-11 rounded-full border px-4 py-2 text-sm font-bold transition-colors",
                     subFilter === sf
                       ? "border-ink bg-ink text-white"
                       : "border-line bg-card text-inkSoft hover:text-ink",
@@ -2074,13 +2089,15 @@ export default function Home() {
               ))}
             </div>
             {selectedPartyKey && (
-              <span className="inline-flex items-center gap-2 rounded-full border border-saffron bg-[#FBF1E3] px-3 py-1 text-xs font-semibold text-saffronDeep">
-                Party: {partyBalances.find((p) => p.partyKey === selectedPartyKey)?.party ?? selectedPartyKey}
+              <span className="inline-flex items-center gap-1 rounded-full border border-saffron bg-[#FBF1E3] pl-3.5 pr-1 py-0.5 text-sm font-semibold text-saffronDeep">
+                <span>
+                  Party: {partyBalances.find((p) => p.partyKey === selectedPartyKey)?.party ?? selectedPartyKey}
+                </span>
                 <button
                   type="button"
                   aria-label="Clear party filter"
                   onClick={() => setSelectedPartyKey(null)}
-                  className="font-bold hover:opacity-75"
+                  className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-full text-base font-bold hover:opacity-75"
                 >
                   ×
                 </button>
@@ -2133,7 +2150,7 @@ export default function Home() {
                         href={buildReorderWhatsAppUrl(lowStockItems)}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="rounded-xl border border-[#2E6B2E]/30 bg-[#E5F0E4] px-3 py-1 text-xs font-bold text-[#2E6B2E] hover:opacity-90"
+                        className="inline-flex min-h-11 items-center rounded-xl border border-[#2E6B2E]/30 bg-[#E5F0E4] px-3.5 py-2 text-sm font-bold text-[#2E6B2E] hover:opacity-90"
                       >
                         Reorder on WhatsApp
                       </a>
@@ -2141,7 +2158,7 @@ export default function Home() {
                     <button
                       type="button"
                       onClick={() => setShowAddSku((v) => !v)}
-                      className="rounded-xl border border-saffron/40 bg-[#FBF1E3] px-2.5 py-1 text-xs font-bold text-saffronDeep hover:bg-[#F5E1C7]"
+                      className="min-h-11 rounded-xl border border-saffron/40 bg-[#FBF1E3] px-3.5 py-2 text-sm font-bold text-saffronDeep hover:bg-[#F5E1C7]"
                     >
                       {showAddSku ? "Close Add SKU" : "+ Add SKU"}
                     </button>
@@ -2151,14 +2168,14 @@ export default function Home() {
                         setStock(DEFAULT_STOCK.map((s) => ({ ...s })));
                         setToast("Default kirana stock & rates reset ho gaye.");
                       }}
-                      className="rounded-xl border border-line bg-surface px-2.5 py-1 text-xs font-bold text-ink hover:bg-[#F3EDE0]"
+                      className="min-h-11 rounded-xl border border-line bg-surface px-3.5 py-2 text-sm font-bold text-ink hover:bg-[#F3EDE0]"
                     >
                       Reset stock
                     </button>
                   </div>
                 </div>
 
-                <p className="mt-1.5 text-xs text-inkSoft">
+                <p className="mt-2 text-sm text-inkSoft">
                   Order confirm karne par stock automatically kam hota hai; rates edit karein ya
                   boliye: “10 kg chawal stock mein add karo”.
                 </p>
@@ -2180,14 +2197,14 @@ export default function Home() {
                       setNewSkuName("");
                       setShowAddSku(false);
                     }}
-                    className="mt-3 grid grid-cols-2 gap-2 rounded-xl border border-line bg-surface p-2.5 text-xs sm:grid-cols-5"
+                    className="mt-3 grid grid-cols-1 gap-2 rounded-xl border border-line bg-surface p-3 text-sm sm:grid-cols-5"
                   >
                     <input
                       type="text"
                       placeholder="Item (jaise: poha)"
                       value={newSkuName}
                       onChange={(e) => setNewSkuName(e.target.value)}
-                      className="rounded-lg border border-line bg-white px-2 py-1 text-ink sm:col-span-2"
+                      className="min-h-11 rounded-xl border border-line bg-white px-3 py-2 text-base text-ink sm:col-span-2"
                     />
                     <input
                       type="number"
@@ -2197,7 +2214,7 @@ export default function Home() {
                       placeholder="Qty"
                       value={newSkuQty}
                       onChange={(e) => setNewSkuQty(e.target.value)}
-                      className="rounded-lg border border-line bg-white px-2 py-1 text-ink"
+                      className="min-h-11 rounded-xl border border-line bg-white px-3 py-2 text-base text-ink"
                     />
                     <input
                       type="number"
@@ -2206,20 +2223,20 @@ export default function Home() {
                       placeholder="Rate ₹"
                       value={newSkuPrice}
                       onChange={(e) => setNewSkuPrice(e.target.value)}
-                      className="rounded-lg border border-line bg-white px-2 py-1 text-ink"
+                      className="min-h-11 rounded-xl border border-line bg-white px-3 py-2 text-base text-ink"
                     />
-                    <div className="flex gap-1">
+                    <div className="flex gap-2">
                       <input
                         type="text"
                         aria-label="New SKU unit"
                         placeholder="kg"
                         value={newSkuUnit}
                         onChange={(e) => setNewSkuUnit(e.target.value)}
-                        className="w-16 rounded-lg border border-line bg-white px-2 py-1 text-ink"
+                        className="min-h-11 w-20 rounded-xl border border-line bg-white px-3 py-2 text-base text-ink"
                       />
                       <button
                         type="submit"
-                        className="flex-1 rounded-lg bg-ink px-2 py-1 font-semibold text-white"
+                        className="min-h-11 flex-1 rounded-xl bg-ink px-3 py-2 text-sm font-bold text-white"
                       >
                         Save
                       </button>
@@ -2227,29 +2244,29 @@ export default function Home() {
                   </form>
                 )}
 
-                <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-4">
                   {stock.map((item) => {
                     const isLow = item.quantity <= item.lowThreshold;
                     return (
                       <div
                         key={item.sku}
                         className={[
-                          "rounded-card border p-2.5 text-xs",
+                          "rounded-card border p-3.5 text-sm",
                           isLow ? "border-saffron bg-[#FBF1E3]" : "border-line bg-surface",
                         ].join(" ")}
                       >
                         <div className="flex items-center justify-between gap-1">
                           <span className="font-bold text-ink">{item.sku}</span>
                           {isLow && (
-                            <span className="rounded bg-saffron px-1.5 py-0.5 text-[10px] font-bold text-white">
+                            <span className="rounded bg-saffron px-2 py-0.5 text-xs font-bold text-white">
                               Low
                             </span>
                           )}
                         </div>
-                        <p className="mt-1 text-sm font-extrabold text-ink">
+                        <p className="mt-1 text-base font-extrabold text-ink">
                           {item.quantity} {item.unit}
                         </p>
-                        <label className="mt-1.5 flex items-center gap-1 text-[11px] text-inkSoft">
+                        <label className="mt-2 flex items-center gap-1.5 text-sm text-inkSoft">
                           <span>₹</span>
                           <input
                             type="number"
@@ -2262,7 +2279,7 @@ export default function Home() {
                                 updateSkuPrice(prev, item.sku, Number.isFinite(val) ? val : 0),
                               );
                             }}
-                            className="w-16 rounded border border-line bg-white px-1.5 py-0.5 font-mono text-ink"
+                            className="min-h-11 w-20 rounded-xl border border-line bg-white px-2.5 py-2 font-mono text-base text-ink"
                           />
                           <span>/{item.unit}</span>
                         </label>
@@ -2278,7 +2295,7 @@ export default function Home() {
                             );
                             setToast(`${item.sku} mein +5 ${item.unit} add hua.`);
                           }}
-                          className="mt-2 w-full rounded-lg border border-line bg-white px-2 py-1 font-bold text-ink hover:bg-[#F3EDE0]"
+                          className="mt-2.5 min-h-11 w-full rounded-xl border border-line bg-white px-3 py-2 text-sm font-bold text-ink hover:bg-[#F3EDE0]"
                         >
                           +5 {item.unit}
                         </button>
@@ -2293,10 +2310,10 @@ export default function Home() {
             <div className="space-y-4 rounded-2xl border border-line bg-card p-5 shadow-sm">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
                 <div>
-                  <h2 className="text-sm font-extrabold uppercase tracking-wider text-ink">
+                  <h2 className="text-base font-extrabold uppercase tracking-wider text-ink">
                     Aaj ka Galla Close ({dailySummary.todayIso})
                   </h2>
-                  <p className="mt-1 text-xs text-inkSoft">
+                  <p className="mt-1 text-sm text-inkSoft">
                     {dailySummary.confirmedCount} confirmed entries ({dailySummary.ordersCount} orders) •{" "}
                     Low stock alerts: {dailySummary.lowStockCount}
                   </p>
@@ -2305,42 +2322,42 @@ export default function Home() {
                   <button
                     type="button"
                     onClick={downloadDayCloseCsv}
-                    className="rounded-xl bg-ink px-3 py-1.5 text-xs font-bold text-white hover:opacity-90"
+                    className="min-h-11 rounded-xl bg-ink px-4 py-2.5 text-sm font-bold text-white hover:opacity-90"
                   >
                     Download Day Close CSV
                   </button>
                   <button
                     type="button"
                     onClick={() => window.print()}
-                    className="rounded-xl border border-line bg-surface px-3 py-1.5 text-xs font-bold text-ink hover:bg-[#F3EDE0]"
+                    className="min-h-11 rounded-xl border border-line bg-surface px-4 py-2.5 text-sm font-bold text-ink hover:bg-[#F3EDE0]"
                   >
                     Print Day Register
                   </button>
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                <div className="rounded-xl border border-line bg-surface p-3">
-                  <p className="text-xs text-inkSoft">Total Sales Billed</p>
-                  <p className="mt-1 font-mono text-lg font-extrabold text-ink">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-4">
+                <div className="rounded-xl border border-line bg-surface p-3.5">
+                  <p className="text-sm text-inkSoft">Total Sales Billed</p>
+                  <p className="mt-1 font-mono text-xl font-extrabold text-ink">
                     ₹{dailySummary.salesBilledToday}
                   </p>
                 </div>
-                <div className="rounded-xl border border-line bg-surface p-3">
-                  <p className="text-xs text-inkSoft">Total Udhaar Given</p>
-                  <p className="mt-1 font-mono text-lg font-extrabold text-saffronDeep">
+                <div className="rounded-xl border border-line bg-surface p-3.5">
+                  <p className="text-sm text-inkSoft">Total Udhaar Given</p>
+                  <p className="mt-1 font-mono text-xl font-extrabold text-saffronDeep">
                     ₹{dailySummary.creditToday}
                   </p>
                 </div>
-                <div className="rounded-xl border border-line bg-surface p-3">
-                  <p className="text-xs text-inkSoft">Total Wasooli</p>
-                  <p className="mt-1 font-mono text-lg font-extrabold text-[#2E6B2E]">
+                <div className="rounded-xl border border-line bg-surface p-3.5">
+                  <p className="text-sm text-inkSoft">Total Wasooli</p>
+                  <p className="mt-1 font-mono text-xl font-extrabold text-[#2E6B2E]">
                     ₹{dailySummary.wasooliToday}
                   </p>
                 </div>
-                <div className="rounded-xl border border-line bg-surface p-3">
-                  <p className="text-xs text-inkSoft">Net Udhaar Pending</p>
-                  <p className="mt-1 font-mono text-lg font-extrabold text-ink">
+                <div className="rounded-xl border border-line bg-surface p-3.5">
+                  <p className="text-sm text-inkSoft">Net Udhaar Pending</p>
+                  <p className="mt-1 font-mono text-xl font-extrabold text-ink">
                     ₹{dailySummary.totalOutstanding}
                   </p>
                 </div>
@@ -2351,14 +2368,14 @@ export default function Home() {
                   <button
                     type="button"
                     onClick={downloadDistributorCsv}
-                    className="rounded-xl border border-line bg-surface px-3 py-1.5 text-xs font-bold text-ink hover:bg-[#F3EDE0]"
+                    className="min-h-11 rounded-xl border border-line bg-surface px-4 py-2.5 text-sm font-bold text-ink hover:bg-[#F3EDE0]"
                   >
                     Distributor Order Sheet (CSV)
                   </button>
                   <button
                     type="button"
                     onClick={copyDistributorCsv}
-                    className="rounded-xl border border-line bg-white px-3 py-1.5 text-xs font-bold text-inkSoft hover:bg-[#F3EDE0]"
+                    className="min-h-11 rounded-xl border border-line bg-white px-4 py-2.5 text-sm font-bold text-inkSoft hover:bg-[#F3EDE0]"
                   >
                     Copy CSV
                   </button>
@@ -2427,14 +2444,14 @@ export default function Home() {
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
                         <h3 className="text-base font-extrabold text-ink">{summary.party}</h3>
-                        <p className="mt-0.5 text-xs text-inkSoft">
+                        <p className="mt-0.5 text-sm text-inkSoft">
                           Udhaar diya: ₹{summary.creditTotal} • Wasooli: ₹{summary.paidTotal} •{" "}
                           {summary.entryCount} confirmed
                         </p>
                       </div>
                       <span
                         className={[
-                          "rounded-full px-3 py-1 text-xs font-bold",
+                          "rounded-full px-3 py-1 text-sm font-bold",
                           summary.netBalance > 0
                             ? "bg-[#FBF1E3] text-saffronDeep"
                             : summary.netBalance === 0
@@ -2457,7 +2474,7 @@ export default function Home() {
                           setSubFilter("all");
                           setFilter("all");
                         }}
-                        className="rounded-xl border border-line bg-surface px-3 py-1.5 text-xs font-bold text-ink hover:bg-[#F3EDE0]"
+                        className="min-h-11 rounded-xl border border-line bg-surface px-4 py-2 text-sm font-bold text-ink hover:bg-[#F3EDE0]"
                       >
                         Entries dekhein
                       </button>
@@ -2480,7 +2497,7 @@ export default function Home() {
                             });
                             setToast(`${summary.party} ka ₹${summary.netBalance} wasooli record ho gaya.`);
                           }}
-                          className="rounded-xl bg-ink px-3 py-1.5 text-xs font-bold text-white hover:opacity-90"
+                          className="min-h-11 rounded-xl bg-ink px-4 py-2 text-sm font-bold text-white hover:opacity-90"
                         >
                           Wasooli record karo
                         </button>
@@ -2489,7 +2506,7 @@ export default function Home() {
                         href={buildKhataWhatsAppUrl(summary)}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="rounded-xl border border-[#B4DABF] bg-[#E5F3E8] px-3 py-1.5 text-xs font-bold text-[#1E6B38] hover:opacity-90"
+                        className="inline-flex min-h-11 items-center rounded-xl border border-[#B4DABF] bg-[#E5F3E8] px-4 py-2 text-sm font-bold text-[#1E6B38] hover:opacity-90"
                       >
                         WhatsApp pe bhejein
                       </a>
@@ -2601,7 +2618,7 @@ export default function Home() {
             type="button"
             aria-label="Dismiss notification"
             onClick={() => setToast("")}
-            className="shrink-0 rounded px-1.5 py-0.5 text-xs font-bold text-white/80 hover:bg-white/10 hover:text-white"
+            className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-xl px-2.5 py-1.5 text-base font-bold text-white/80 hover:bg-white/10 hover:text-white"
           >
             ×
           </button>

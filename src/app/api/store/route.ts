@@ -29,6 +29,14 @@ export async function GET(req: NextRequest) {
     }
   }
   const { backend, snapshot, source, cloudReadFailed } = await loadShopSnapshot(shopId);
+  const etag = `W/"${shopId}-${snapshot.revision}-${cloudReadFailed ? 1 : 0}"`;
+  const headers = {
+    "Cache-Control": "private, no-cache",
+    ETag: etag,
+  };
+  if (req.headers.get("if-none-match") === etag) {
+    return new NextResponse(null, { status: 304, headers });
+  }
   return NextResponse.json(
     {
       ok: true,
@@ -41,7 +49,7 @@ export async function GET(req: NextRequest) {
     },
     {
       status: 200,
-      headers: { "Cache-Control": "no-store" },
+      headers,
     },
   );
 }
@@ -84,7 +92,7 @@ export async function PUT(req: NextRequest) {
 
   // Check per-shop write token on PUT only: once a shop initializes with a writeToken,
   // subsequent PUTs must match that token (GET remains public for /live watchers).
-  const { backend, snapshot: existing } = await loadShopSnapshot(shopId);
+  const { backend, snapshot: existing } = await loadShopSnapshot(shopId, { bypassCache: true });
   if (existing.writeToken) {
     if (incomingToken !== existing.writeToken) {
       return NextResponse.json(

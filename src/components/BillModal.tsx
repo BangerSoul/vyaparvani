@@ -43,7 +43,7 @@ export default function BillModal({ entry, bill, shopName, onClose }: Props) {
             type="button"
             aria-label="Close Kaccha Bill"
             onClick={onClose}
-            className="rounded border border-line px-2 py-1 text-xs font-semibold text-inkSoft hover:text-ink print:hidden"
+            className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-xl border border-line px-3 py-2 text-base font-semibold text-inkSoft hover:text-ink print:hidden"
           >
             ✕
           </button>
@@ -62,7 +62,7 @@ export default function BillModal({ entry, bill, shopName, onClose }: Props) {
         </div>
 
         <div className="mt-3 overflow-hidden rounded border border-line">
-          <table className="w-full border-collapse text-left text-xs">
+          <table className="w-full border-collapse text-left text-sm">
             <thead className="bg-surface text-inkSoft">
               <tr>
                 <th className="px-2.5 py-2 font-semibold">Item</th>
@@ -116,26 +116,26 @@ export default function BillModal({ entry, bill, shopName, onClose }: Props) {
           )}
         </div>
 
-        <div className="mt-5 flex flex-wrap gap-2 print:hidden">
+        <div className="mt-5 flex flex-col gap-2 sm:flex-row sm:flex-wrap print:hidden">
           <a
             href={buildKacchaBillWhatsAppUrl(entry, bill, shopName)}
             target="_blank"
             rel="noopener noreferrer"
-            className="flex-1 rounded-card border border-[#2E6B2E]/30 bg-[#E5F0E4] px-3 py-2 text-center text-xs font-bold text-[#2E6B2E] hover:opacity-90"
+            className="inline-flex min-h-12 flex-1 items-center justify-center rounded-card border border-[#2E6B2E]/30 bg-[#E5F0E4] px-4 py-2.5 text-center text-sm font-bold text-[#2E6B2E] hover:opacity-90"
           >
             WhatsApp Bill Bhejein
           </a>
           <button
             type="button"
             onClick={() => window.print()}
-            className="rounded-card border border-line bg-surface px-3 py-2 text-xs font-bold text-ink hover:bg-[#F3EDE0]"
+            className="min-h-12 rounded-card border border-line bg-surface px-4 py-2.5 text-sm font-bold text-ink hover:bg-[#F3EDE0]"
           >
             Print Receipt
           </button>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-card bg-ink px-3 py-2 text-xs font-bold text-white hover:opacity-90"
+            className="min-h-12 rounded-card bg-ink px-4 py-2.5 text-sm font-bold text-white hover:opacity-90"
           >
             Done
           </button>

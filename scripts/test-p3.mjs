@@ -272,7 +272,13 @@ await test("Voice resilience: 'kg chawal gupta ji ko bhejdo', inline card Update
     const alertBox = page.locator('[role="alert"]', { hasText: "Whisper ASR" });
     await alertBox.waitFor({ timeout: 5000 });
     const alertText = await alertBox.innerText();
-    assert.ok(alertText.includes("Whisper ASR") && alertText.includes("type karein"), `Unexpected fallback alert: ${alertText}`);
+    assert.ok(
+      alertText.includes("Whisper ASR") &&
+        alertText.includes("type karein") &&
+        alertText.includes("Settings mein AI key") &&
+        !alertText.includes("Setup mein"),
+      `Unexpected fallback alert: ${alertText}`,
+    );
 
     // Counter stays responsive and typed fallback works right after speech error
     await page.locator("#typed").fill("5 kg chawal Verma store ko bhej do");

@@ -80,7 +80,7 @@ export default function QrSyncModal({
               Live Counter View
             </p>
             <h3 className="mt-0.5 text-lg font-extrabold text-ink">{shopName}</h3>
-            <p className="text-xs text-inkSoft">
+            <p className="text-sm text-inkSoft">
               Read-only view ({backendLabel}). The link never contains the shop write token.
             </p>
           </div>
@@ -88,13 +88,13 @@ export default function QrSyncModal({
             type="button"
             aria-label="Close Live QR"
             onClick={onClose}
-            className="rounded border border-line px-2 py-1 text-xs font-semibold text-inkSoft hover:text-ink"
+            className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-xl border border-line px-3 py-2 text-base font-semibold text-inkSoft hover:text-ink"
           >
             ✕
           </button>
         </div>
 
-        <section aria-label="Live View privacy and preview" className="mt-4 rounded-card border border-saffron/50 bg-[#FBF1E3] p-3 text-xs text-saffronDeep">
+        <section aria-label="Live View privacy and preview" className="mt-4 rounded-card border border-saffron/50 bg-[#FBF1E3] p-3.5 text-sm text-saffronDeep">
           <p className="font-bold">Review before sharing</p>
           <p className="mt-1">
             Anyone with the new link can read party names, entry status, original command text,
@@ -104,8 +104,10 @@ export default function QrSyncModal({
           <p className="mt-1 font-semibold">
             Existing shop-only links remain public and do not expire for compatibility. Share a newly generated link for expiry.
           </p>
-          <details className="mt-2 rounded-lg border border-saffron/30 bg-white p-2 text-ink">
-            <summary className="cursor-pointer font-semibold">Preview {entries.length} current entries</summary>
+          <details className="mt-2.5 rounded-lg border border-saffron/30 bg-white px-3 py-1 text-ink">
+            <summary className="flex min-h-11 cursor-pointer items-center text-sm font-semibold">
+              Preview {entries.length} current entries
+            </summary>
             <div className="mt-2 max-h-40 space-y-2 overflow-auto">
               {entries.length === 0 ? (
                 <p>No entries yet. The live view will show new entries as they sync.</p>
@@ -121,14 +123,14 @@ export default function QrSyncModal({
           </details>
         </section>
 
-        {shareError && <p role="alert" className="mt-2 text-xs font-semibold text-[#A03325]">{shareError}</p>}
+        {shareError && <p role="alert" className="mt-2.5 text-sm font-semibold text-[#A03325]">{shareError}</p>}
 
         {!liveUrl ? (
           <button
             type="button"
             disabled={generating}
             onClick={() => void generateShareLink()}
-            className="mt-3 w-full rounded-card bg-ink px-3 py-2 text-xs font-bold text-white disabled:opacity-50"
+            className="mt-3 min-h-12 w-full rounded-card bg-ink px-4 py-3 text-sm font-bold text-white disabled:opacity-50"
           >
             {generating ? "Generating read-only link…" : "Generate 7-day read-only link and QR"}
           </button>
@@ -167,8 +169,8 @@ export default function QrSyncModal({
           }}
           className="mt-4"
         >
-          <div className="flex items-center gap-2">
-            <label htmlFor="shop-code-input" className="text-xs font-semibold text-inkSoft">
+          <div className="flex flex-wrap items-center gap-2">
+            <label htmlFor="shop-code-input" className="text-sm font-semibold text-inkSoft">
               Shop Code:
             </label>
             <input
@@ -180,28 +182,28 @@ export default function QrSyncModal({
                 setDraftCode(e.target.value);
                 if (codeError) setCodeError("");
               }}
-              className="flex-1 rounded border border-line bg-surface px-2.5 py-1.5 font-mono text-xs text-ink"
+              className="min-h-11 min-w-0 flex-1 rounded-xl border border-line bg-surface px-3 py-2 font-mono text-base text-ink"
             />
             <button
               type="submit"
-              className="rounded border border-line bg-surface px-2.5 py-1.5 text-xs font-semibold text-ink hover:bg-[#F3EDE0]"
+              className="min-h-11 rounded-xl border border-line bg-surface px-4 py-2 text-sm font-bold text-ink hover:bg-[#F3EDE0]"
             >
               Update
             </button>
           </div>
           {codeError && (
-            <p role="alert" className="mt-1.5 text-xs font-semibold text-[#A03325]">
+            <p role="alert" className="mt-1.5 text-sm font-semibold text-[#A03325]">
               {codeError}
             </p>
           )}
         </form>
 
-        <div className="mt-4 flex flex-wrap gap-2">
+        <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:flex-wrap">
           <button
             type="button"
             disabled={!liveUrl}
             onClick={() => void copyLiveLink()}
-            className="flex-1 rounded-card border border-line bg-surface px-3 py-2 text-xs font-bold text-ink hover:bg-[#F3EDE0] disabled:opacity-50"
+            className="min-h-12 flex-1 rounded-card border border-line bg-surface px-4 py-3 text-sm font-bold text-ink hover:bg-[#F3EDE0] disabled:opacity-50"
           >
             {copied ? "Link Copied!" : "Copy Expiring Link"}
           </button>
@@ -211,7 +213,7 @@ export default function QrSyncModal({
             rel="noopener noreferrer"
             aria-disabled={!liveUrl}
             onClick={(event) => { if (!liveUrl) event.preventDefault(); }}
-            className="flex-1 rounded-card bg-ink px-3 py-2 text-center text-xs font-bold text-white hover:opacity-90 aria-disabled:opacity-50"
+            className="inline-flex min-h-12 flex-1 items-center justify-center rounded-card bg-ink px-4 py-3 text-center text-sm font-bold text-white hover:opacity-90 aria-disabled:opacity-50"
           >
             Open Shared View
           </a>

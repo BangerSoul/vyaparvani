@@ -48,14 +48,53 @@ const STORE_DIR = path.join(
   "vyaparvani-store",
 );
 
+const READ_CACHE_TTL_MS = 1500;
+const MAX_READ_CACHE_ENTRIES = 256;
+
+export type LoadedSnapshotResult = {
+  backend: StoreBackend;
+  snapshot: ShopSnapshot;
+  source: "upstash" | "turso" | "local-json" | "local-fallback" | "default";
+  cloudReadFailed: boolean;
+};
+
+type CachedSnapshotEntry = {
+  expiresAt: number;
+  value: LoadedSnapshotResult;
+};
+
 const g = globalThis as typeof globalThis & {
   __vyaparvaniMemStore?: Map<string, ShopSnapshot>;
+  __vyaparvaniReadCache?: Map<string, CachedSnapshotEntry>;
+  __vyaparvaniInFlightReads?: Map<string, Promise<LoadedSnapshotResult>>;
 };
 function getMemStore(): Map<string, ShopSnapshot> {
   if (!g.__vyaparvaniMemStore) {
     g.__vyaparvaniMemStore = new Map<string, ShopSnapshot>();
   }
   return g.__vyaparvaniMemStore;
+}
+function getReadCache(): Map<string, CachedSnapshotEntry> {
+  if (!g.__vyaparvaniReadCache) {
+    g.__vyaparvaniReadCache = new Map<string, CachedSnapshotEntry>();
+  }
+  return g.__vyaparvaniReadCache;
+}
+function getInFlightReads(): Map<string, Promise<LoadedSnapshotResult>> {
+  if (!g.__vyaparvaniInFlightReads) {
+    g.__vyaparvaniInFlightReads = new Map<string, Promise<LoadedSnapshotResult>>();
+  }
+  return g.__vyaparvaniInFlightReads;
+}
+
+function cacheLoadedSnapshot(shopId: string, value: LoadedSnapshotResult) {
+  if (value.cloudReadFailed) return;
+  const cache = getReadCache();
+  if (cache.size >= MAX_READ_CACHE_ENTRIES) {
+    const oldestKey = cache.keys().next().value;
+    if (oldestKey) cache.delete(oldestKey);
+  }
+  cache.set(shopId, { expiresAt: Date.now() + READ_CACHE_TTL_MS, value });
 }
 
 export function sanitizeShopId(raw: string | null | undefined): string {
@@ -352,13 +391,7 @@ async function writeLocalJson(snapshot: ShopSnapshot): Promise<LocalBackupResult
   }
 }
 
-export async function loadShopSnapshot(rawShopId: string | null | undefined): Promise<{
-  backend: StoreBackend;
-  snapshot: ShopSnapshot;
-  source: "upstash" | "turso" | "local-json" | "local-fallback" | "default";
-  cloudReadFailed: boolean;
-}> {
-  const shopId = sanitizeShopId(rawShopId);
+async function fetchFreshShopSnapshot(shopId: string): Promise<LoadedSnapshotResult> {
   const backend = getStoreBackendName();
   let cloudReadFailed = false;
 
@@ -381,6 +414,41 @@ export async function loadShopSnapshot(rawShopId: string | null | undefined): Pr
     source: local ? (cloudReadFailed ? "local-fallback" : "local-json") : "default",
     cloudReadFailed,
   };
+}
+
+export async function loadShopSnapshot(
+  rawShopId: string | null | undefined,
+  options?: { bypassCache?: boolean },
+): Promise<LoadedSnapshotResult> {
+  const shopId = sanitizeShopId(rawShopId);
+  if (options?.bypassCache) {
+    return fetchFreshShopSnapshot(shopId);
+  }
+
+  const cache = getReadCache();
+  const cached = cache.get(shopId);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.value;
+  }
+
+  const inFlight = getInFlightReads();
+  const pending = inFlight.get(shopId);
+  if (pending) {
+    return pending;
+  }
+
+  const promise = fetchFreshShopSnapshot(shopId)
+    .then((result) => {
+      cacheLoadedSnapshot(shopId, result);
+      return result;
+    })
+    .finally(() => {
+      if (inFlight.get(shopId) === promise) {
+        inFlight.delete(shopId);
+      }
+    });
+  inFlight.set(shopId, promise);
+  return promise;
 }
 
 export async function saveShopSnapshot(input: {
@@ -423,6 +491,8 @@ export async function saveShopSnapshot(input: {
   }
   const backend = getStoreBackendName();
 
+  getReadCache().delete(snapshot.shopId);
+  getInFlightReads().delete(snapshot.shopId);
   let localBackup: LocalBackupResult;
   try {
     if (backend === "upstash") {
@@ -434,8 +504,16 @@ export async function saveShopSnapshot(input: {
     if (error instanceof StaleSnapshotWriteError) throw error;
     // Keep a local backup, but never report a failed cloud write as a success.
     localBackup = await writeLocalJson(snapshot);
+    getReadCache().delete(snapshot.shopId);
     throw new StoreBackendWriteError(backend, localBackup, { cause: error });
   }
   localBackup = await writeLocalJson(snapshot);
+  const stored: LoadedSnapshotResult = {
+    backend,
+    snapshot,
+    source: backend === "local-json" ? "local-json" : backend,
+    cloudReadFailed: false,
+  };
+  cacheLoadedSnapshot(snapshot.shopId, stored);
   return { backend, snapshot, durableSync: backend !== "local-json", localBackup };
 }

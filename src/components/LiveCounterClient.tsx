@@ -48,12 +48,16 @@ export default function LiveCounterClient({
   const [visible, setVisible] = useState(true);
   const [error, setError] = useState("");
   const [lastSyncAt, setLastSyncAt] = useState<string>("");
+  const [quietMode, setQuietMode] = useState(false);
 
   const activeControllerRef = useRef<AbortController | null>(null);
   const hasSyncedOnceRef = useRef(false);
   const backendRef = useRef(initialBackend);
   const errorRef = useRef("");
   const accessExpiredRef = useRef(false);
+  const etagRef = useRef("");
+  const unchangedPollsRef = useRef(0);
+  const errorPollsRef = useRef(0);
   const snapshotMetaRef = useRef({
     updatedAt: initialSnapshot.updatedAt,
     shopId: initialSnapshot.shopId,
@@ -83,32 +87,58 @@ export default function LiveCounterClient({
   }, []);
 
   const fetchSnapshot = useCallback(
-    async (targetShop: string, opts?: { forceTimestamp?: boolean }) => {
-      if (accessExpiredRef.current) return;
+    async (targetShop: string, opts?: { forceTimestamp?: boolean }): Promise<number> => {
+      if (accessExpiredRef.current) return 30000;
       activeControllerRef.current?.abort();
       const ctrl = new AbortController();
       activeControllerRef.current = ctrl;
       try {
         const params = new URLSearchParams({ shop: targetShop });
         if (viewToken) params.set("view", viewToken);
+        const headers: Record<string, string> = {};
+        if (!opts?.forceTimestamp && etagRef.current) {
+          headers["If-None-Match"] = etagRef.current;
+        }
         const res = await fetch(`/api/store?${params.toString()}`, {
           cache: "no-store",
+          headers,
           signal: ctrl.signal,
         });
         if (res.status === 410 || res.status === 401) {
           accessExpiredRef.current = true;
+          etagRef.current = "";
           setSnapshot((current) => ({ ...current, entries: [], stock: [] }));
           setError(res.status === 410 ? "This read-only link has expired." : "This read-only link is invalid.");
-          return;
+          return 60000;
+        }
+        if (res.status === 304) {
+          if (ctrl.signal.aborted) return 2500;
+          unchangedPollsRef.current += 1;
+          errorPollsRef.current = 0;
+          if (!hasSyncedOnceRef.current) {
+            hasSyncedOnceRef.current = true;
+            setLastSyncAt(formatSyncTime());
+          }
+          if (errorRef.current) {
+            errorRef.current = "";
+            setError("");
+          }
+          const isIdle = unchangedPollsRef.current >= 6;
+          setQuietMode(isIdle);
+          const base =
+            unchangedPollsRef.current >= 14 ? 10000 : unchangedPollsRef.current >= 6 ? 5000 : 2500;
+          return base + Math.floor(Math.random() * 500);
         }
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const resEtag = res.headers.get("etag") || "";
         const data = (await res.json()) as {
           snapshot: Omit<ShopSnapshot, "writeToken">;
           backend?: string;
           source?: string;
           cloudReadFailed?: boolean;
         };
-        if (ctrl.signal.aborted) return;
+        if (ctrl.signal.aborted) return 2500;
+        if (resEtag) etagRef.current = resEtag;
 
         const incoming = data.snapshot;
         const meta = snapshotMetaRef.current;
@@ -135,23 +165,39 @@ export default function LiveCounterClient({
         }
         if (data.source) setSource(data.source);
         setCloudReadFailed(Boolean(data.cloudReadFailed));
-        if (changed || opts?.forceTimestamp || !hasSyncedOnceRef.current) {
+        errorPollsRef.current = 0;
+        if (changed || opts?.forceTimestamp) {
+          unchangedPollsRef.current = 0;
+          setQuietMode(false);
           hasSyncedOnceRef.current = true;
           setLastSyncAt(formatSyncTime());
+        } else {
+          unchangedPollsRef.current += 1;
+          if (!hasSyncedOnceRef.current) {
+            hasSyncedOnceRef.current = true;
+            setLastSyncAt(formatSyncTime());
+          }
         }
         if (errorRef.current) {
           errorRef.current = "";
           setError("");
         }
+        const isIdle = unchangedPollsRef.current >= 6;
+        setQuietMode(isIdle);
+        const base =
+          unchangedPollsRef.current >= 14 ? 10000 : unchangedPollsRef.current >= 6 ? 5000 : 2500;
+        return base + Math.floor(Math.random() * 500);
       } catch (err) {
         if (ctrl.signal.aborted || (err instanceof Error && err.name === "AbortError")) {
-          return;
+          return 2500;
         }
         const msg = err instanceof Error ? err.message : "Sync error";
         if (errorRef.current !== msg) {
           errorRef.current = msg;
           setError(msg);
         }
+        errorPollsRef.current += 1;
+        return Math.min(30000, 5000 * 2 ** Math.min(3, errorPollsRef.current - 1)) + Math.floor(Math.random() * 800);
       } finally {
         if (activeControllerRef.current === ctrl) {
           activeControllerRef.current = null;
@@ -166,12 +212,23 @@ export default function LiveCounterClient({
       activeControllerRef.current?.abort();
       return;
     }
-    void fetchSnapshot(shopId);
-    const id = setInterval(() => {
-      void fetchSnapshot(shopId);
-    }, 2000);
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    unchangedPollsRef.current = 0;
+    setQuietMode(false);
+
+    const scheduleNext = async (forceFirst = false) => {
+      const nextDelay = await fetchSnapshot(shopId, forceFirst ? { forceTimestamp: false } : undefined);
+      if (cancelled || accessExpiredRef.current) return;
+      timer = setTimeout(() => {
+        void scheduleNext(false);
+      }, nextDelay);
+    };
+
+    void scheduleNext(true);
     return () => {
-      clearInterval(id);
+      cancelled = true;
+      if (timer) clearTimeout(timer);
       activeControllerRef.current?.abort();
     };
   }, [shopId, paused, visible, fetchSnapshot]);
@@ -208,45 +265,50 @@ export default function LiveCounterClient({
             <span className="text-xs font-bold uppercase tracking-[0.18em] text-saffronDeep">
               VyaparVani Live View
             </span>
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#E5F0E4] px-2.5 py-0.5 text-xs font-semibold text-[#2E6B2E]">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#E5F0E4] px-3 py-1 text-sm font-semibold text-[#2E6B2E]">
               <span className="h-2 w-2 rounded-full bg-[#2E6B2E]" />
-              {paused ? "Paused" : "Live sync (2s)"}
+              {paused ? "Paused" : error ? "Retrying…" : quietMode ? "Live · quiet mode" : "Live sync"}
             </span>
-            <span className="rounded-full bg-surface px-2.5 py-0.5 font-mono text-xs text-inkSoft">
+            <span className="rounded-full bg-surface px-3 py-1 font-mono text-sm text-inkSoft">
               Shop: {shopId} ({source === "local-fallback" ? "local fallback" : backend})
             </span>
-            <span className="rounded-full bg-[#FBF1E3] px-2.5 py-0.5 text-xs font-semibold text-saffronDeep">
+            <span className="rounded-full bg-[#FBF1E3] px-3 py-1 text-sm font-semibold text-saffronDeep">
               {viewToken
                 ? `Read-only · expires ${viewExpiresAt ? new Date(viewExpiresAt).toLocaleDateString("en-IN") : "soon"}`
                 : "Legacy public link · no expiry"}
             </span>
-            <span className="rounded-full bg-[#FBF1E3] px-2.5 py-0.5 text-xs font-semibold text-saffronDeep">
+            <span className="rounded-full bg-[#FBF1E3] px-3 py-1 text-sm font-semibold text-saffronDeep">
               {getLanguageSpec(snapshot?.language).label}
             </span>
           </div>
-          <h1 className="mt-1 text-2xl font-bold text-ink">
+          <h1 className="mt-1.5 text-2xl font-bold text-ink">
             {snapshot?.shopName || "Apni Dukaan"}
           </h1>
-          {lastSyncAt && <p className="text-xs text-inkSoft">Last synced at {lastSyncAt}</p>}
+          {lastSyncAt && <p className="text-sm text-inkSoft">Last synced at {lastSyncAt}</p>}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => setPaused((v) => !v)}
-            className="rounded-card border border-line bg-surface px-3 py-1.5 text-xs font-semibold text-ink hover:bg-[#F3EDE0]"
+            className="min-h-11 rounded-card border border-line bg-surface px-4 py-2 text-sm font-bold text-ink hover:bg-[#F3EDE0]"
           >
             {paused ? "Resume Live" : "Pause"}
           </button>
           <button
             type="button"
-            onClick={() => void fetchSnapshot(shopId, { forceTimestamp: true })}
-            className="rounded-card border border-line bg-surface px-3 py-1.5 text-xs font-semibold text-ink hover:bg-[#F3EDE0]"
+            onClick={() => {
+              etagRef.current = "";
+              unchangedPollsRef.current = 0;
+              setQuietMode(false);
+              void fetchSnapshot(shopId, { forceTimestamp: true });
+            }}
+            className="min-h-11 rounded-card border border-line bg-surface px-4 py-2 text-sm font-bold text-ink hover:bg-[#F3EDE0]"
           >
             Refresh
           </button>
           <Link
             href="/"
-            className="rounded-card bg-ink px-3 py-1.5 text-xs font-semibold text-white hover:opacity-90"
+            className="inline-flex min-h-11 items-center rounded-card bg-ink px-4 py-2 text-sm font-bold text-white hover:opacity-90"
           >
             ← Back to Counter
           </Link>

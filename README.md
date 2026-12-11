@@ -33,7 +33,7 @@ India's 13 million neighborhood kirana stores still hold ~88% of grocery retail,
 | Regional & mixed Hinglish speech | Parses **Hinglish, Devanagari, Kannada, Tamil, Telugu & Marathi** (`"ondu kg akki"`, `"udhaar pe"`, `"500/- wasooli"`) |
 | Paper bill & udhaar calculation | Editable **SKU Rate Card** computes itemized bills & supports **1-tap Bill-to-Khata** or spoken `"udhaar pe bhej do"` |
 | "How much does Gupta Store owe?" | **Voice Q&A** answers balance, stock level & daily sale summaries on screen and aloud (`hi-IN` TTS) without making a draft |
-| Phone / multi-device counter monitoring | Built-in **ISO QR modal** opens `/live?shop=...` polling `/api/store` every 2s for staff or co-owners |
+| Phone / multi-device counter monitoring | Built-in **ISO QR modal** opens `/live?shop=...` with adaptive polling (`2.5s` active, `5s`–`10s` quiet backoff), `ETag`/`304`, and `1.5s` server read coalescing |
 | Zero API key / poor shop Wi-Fi | Starts cleanly with **zero-key Offline Local Parser**, **Wispr Flow Dictation Mode**, and **PWA offline cache** |
 
 ---
@@ -108,7 +108,7 @@ POST /api/parse (Zod contract + pan-India trade glossary + IST dates + Voice Q&A
 Counter Workspace + Auto-Sync
    ├── Auto-Billing & Kaccha Bill (SKU rate card, Bill-to-Khata, Print / WhatsApp Parchi)
    ├── Signed Khata + Stock Pulse + Day Close CSV + Distributor CSV
-   └── Debounced PUT /api/store ──► ISO SVG QR ──► Live View /live?shop=... (2s live poll)
+   └── Debounced PUT /api/store ──► ISO SVG QR ──► Live View /live?shop=... (adaptive poll + ETag)
 ```
 
 ---
@@ -162,7 +162,19 @@ GROQ_API_KEY=gsk_... node scripts/eval-audio.mjs http://127.0.0.1:3000
 1. **Multi-Language & Auto-Credit Order:** Speak *"Gupta store ko 5 kg chawal udhaar pe bhej do"* or *"ಗುಪ್ತಾ ಸ್ಟೋರ್ ಗೆ 3 ಕಿಲೋ ಸಕ್ಕರೆ ಕೊಡಿ"* → billed automatically from the SKU Rate Card (`₹58/kg = ₹290`), stock deducted, Khata credited on Confirm.
 2. **Voice Q&A:** Ask *"Gupta store ka kitna baki hai?"* or *"Chawal kitna bacha hai?"* → instant on-screen answer card + `hi-IN` spoken response without creating a draft.
 3. **Kaccha Bill & Clarify:** Tap **Kaccha Bill** to inspect/print or WhatsApp the itemized parchi; or trigger **Clarify kijiye** on `"chawal bhej do"` to patch an incomplete draft in place.
-4. **Day Close & QR Live Counter View:** Scan **Live View QR** on any phone to watch orders, bills, and Khata update live every 2 seconds on `/live?shop=...`, then download the **Day Close CSV**.
+4. **Day Close & QR Live Counter View:** Tap **Share Live View** and scan the expiring QR on any phone to watch orders, bills, and Khata update on `/live?shop=...` with bandwidth-saving `ETag`/`304` adaptive sync, then download the **Day Close CSV**.
+
+---
+
+## Operator Production Checklist
+
+Before live audience demos on Vercel, an authorized maintainer should verify:
+
+1. **Rotate Upstash Redis Credentials:** Rotate any previously exposed `UPSTASH_REDIS_REST_TOKEN` in the Upstash Console, update `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` in Vercel **Production**, and keep **Preview** isolated (either a separate free Upstash Redis DB or no Redis env vars so Preview runs in `local-json`).
+2. **Set `LIVE_VIEW_SIGNING_SECRET` on Production:** Generate a random 32+ byte secret (`openssl rand -base64 32`) and save it as `LIVE_VIEW_SIGNING_SECRET` in Vercel **Production** so `POST /api/store/share` issues signed 7-day read-only links instead of returning `503`.
+3. **Optional Server AI Keys:** To enable server-side LLM parsing and Whisper ASR without users entering a session key in **Settings → Advanced AI setup and diagnostics**, set `GROQ_API_KEY` (or `GEMINI_API_KEY` / `OPENAI_API_KEY`) in Vercel **Production**. Keep zero-key local parsing as the built-in fallback.
+4. **Verify Post-Redeploy Health:** Confirm `GET https://<your-deploy>/api/health` reports `"storeBackend":"upstash"`, and verify `POST https://<your-deploy>/api/store/share` does not return `503` (returns `400` without `shopId` when configured).
+5. **Restore GitHub Actions Runner Dispatch (if runs report `action_required` / `failure` with `jobs: []`):** Check **GitHub Repository Settings → Actions → General** and **Account Billing / Actions spending limits** so workflow runs allocate Ubuntu runners cleanly.
 
 ---
 
@@ -184,7 +196,7 @@ vyaparvani/
 │   │   ├── api/parse/route.ts      # Multi-provider NL parser, Q&A intent & Demo fallback
 │   │   ├── api/store/route.ts      # Shop-scoped state persistence for /live sync
 │   │   ├── api/transcribe/route.ts # Groq Whisper, Gemini Audio, and OpenAI Whisper ASR
-│   │   ├── live/page.tsx           # Auto-polling (2s) mobile live counter view
+│   │   ├── live/page.tsx           # Adaptive-polling (ETag/304) mobile live counter view
 │   │   └── page.tsx                # Two-column product counter shell, Q&A, Rate Card & Day Close
 │   ├── components/
 │   │   ├── BillModal.tsx           # Printable & WhatsApp Kaccha Bill modal
