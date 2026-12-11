@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { generateQrSvgPath } from "@/lib/qr";
+import { formatIstDateLabel, formatIstTimeLabel } from "@/lib/schema";
 import { sanitizeShopCode } from "@/lib/shop-identity";
 import type { Entry } from "@/lib/store";
 
@@ -151,7 +152,9 @@ export default function QrSyncModal({
               </div>
             )}
             <p className="mt-2 max-w-full break-all font-mono text-[11px] text-inkSoft">{liveUrl}</p>
-            <p className="mt-1 text-xs text-inkSoft">Expires {new Date(expiresAt).toLocaleString("en-IN")}</p>
+            <p className="mt-1 text-xs text-inkSoft">
+              Expires {formatIstDateLabel(expiresAt)} IST ({formatIstTimeLabel(expiresAt)})
+            </p>
           </div>
         )}
 

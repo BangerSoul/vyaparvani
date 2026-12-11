@@ -290,10 +290,33 @@ Ledger terms: udhaar, udhar, udri, khata, credit, baki, lena, dena, jama, wasool
 Party words: "ko bhej do", "ke liye", "ge kalisi" / "ge kodi" (Kannada), "ku anuppunga" (Tamil), "ki pampandi" (Telugu), "la pathva" (Marathi), store names like "Gupta store", "Sharma kirana".
 `.trim();
 
+const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
+
 export function getIstDate(daysAhead = 0, now: Date = new Date()): string {
-  const istOffsetMs = 5.5 * 60 * 60 * 1000;
   const dayMs = 24 * 60 * 60 * 1000;
-  return new Date(now.getTime() + istOffsetMs + daysAhead * dayMs).toISOString().slice(0, 10);
+  return new Date(now.getTime() + IST_OFFSET_MS + daysAhead * dayMs).toISOString().slice(0, 10);
+}
+
+/** Formats an ISO timestamp deterministically as DD/MM/YYYY in IST (matches SSR & browser identically). */
+export function formatIstDateLabel(iso: string): string {
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return "";
+  const d = new Date(ms + IST_OFFSET_MS);
+  const dd = String(d.getUTCDate()).padStart(2, "0");
+  const mm = String(d.getUTCMonth() + 1).padStart(2, "0");
+  const yyyy = d.getUTCFullYear();
+  return `${dd}/${mm}/${yyyy}`;
+}
+
+/** Formats an ISO timestamp deterministically as hh:mm am/pm in IST (matches SSR & browser identically). */
+export function formatIstTimeLabel(iso: string): string {
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return "";
+  const d = new Date(ms + IST_OFFSET_MS);
+  const h24 = d.getUTCHours();
+  const m = String(d.getUTCMinutes()).padStart(2, "0");
+  const h12 = String(h24 % 12 || 12).padStart(2, "0");
+  return `${h12}:${m} ${h24 >= 12 ? "pm" : "am"}`;
 }
 
 export function getIstTodayIso(now: Date = new Date()): string {

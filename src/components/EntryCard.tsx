@@ -2,7 +2,7 @@
 
 import { memo, useMemo, useState } from "react";
 import type { Entry } from "@/lib/store";
-import type { EntryItem, LedgerAction } from "@/lib/schema";
+import { formatIstTimeLabel, type EntryItem, type LedgerAction } from "@/lib/schema";
 import { computeOrderBill, DEFAULT_STOCK, type StockItem } from "@/lib/inventory";
 import { buildEntryWhatsAppUrl } from "@/lib/share";
 
@@ -55,14 +55,8 @@ function computeMissingFromFields(draft: EditDraft): string[] {
   return missing;
 }
 
-const ENTRY_TIME_FORMATTER = new Intl.DateTimeFormat("en-IN", {
-  hour: "2-digit",
-  minute: "2-digit",
-});
-
 function formatEntryTime(createdAt: string): string {
-  const d = new Date(createdAt);
-  return Number.isNaN(d.getTime()) ? "" : ENTRY_TIME_FORMATTER.format(d);
+  return formatIstTimeLabel(createdAt);
 }
 
 function EntryCard({

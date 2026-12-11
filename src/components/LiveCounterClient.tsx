@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { computePartyBalances } from "@/lib/store";
 import { computeOrderBill, getLowStockItems } from "@/lib/inventory";
-import { getIstDate } from "@/lib/schema";
+import { formatIstDateLabel, formatIstTimeLabel, getIstDate } from "@/lib/schema";
 import { getLanguageSpec } from "@/lib/languages";
 import type { ShopSnapshot } from "@/lib/server-store";
 
@@ -275,7 +275,7 @@ export default function LiveCounterClient({
             </span>
             <span className="rounded-full bg-[#FBF1E3] px-3 py-1 text-sm font-semibold text-saffronDeep">
               {viewToken
-                ? `Read-only · expires ${viewExpiresAt ? new Date(viewExpiresAt).toLocaleDateString("en-IN") : "soon"}`
+                ? `Read-only · expires ${viewExpiresAt ? formatIstDateLabel(viewExpiresAt) || "soon" : "soon"}`
                 : "Legacy public link · no expiry"}
             </span>
             <span className="rounded-full bg-[#FBF1E3] px-3 py-1 text-sm font-semibold text-saffronDeep">
@@ -390,10 +390,7 @@ export default function LiveCounterClient({
                         <span className="font-bold text-ink">{e.party || "—"}</span>
                       </div>
                       <span className="text-xs text-inkSoft">
-                        {new Date(e.createdAt).toLocaleTimeString("en-IN", {
-                          hour: "2-digit",
-                          minute: "2-digit",
-                        })}
+                        {formatIstTimeLabel(e.createdAt)}
                       </span>
                     </div>
                     {e.items.length > 0 && (
