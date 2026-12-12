@@ -532,6 +532,11 @@ function EntryCard({
               {entry.ledgerAction === "payment_received"
                 ? `Wasooli / Jama: ₹${entry.amount}`
                 : `Udhaar entry: ₹${entry.amount}`}
+              {typeof entry.balanceFrom === "number" && typeof entry.balanceTarget === "number" && (
+                <span className="ml-2 text-xs font-medium text-saffronDeep">
+                  (₹{entry.balanceFrom} → ₹{entry.balanceTarget})
+                </span>
+              )}
             </div>
           ) : (
             <p className="rounded-xl bg-surface px-3 py-2 text-sm text-inkSoft">

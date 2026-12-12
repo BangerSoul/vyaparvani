@@ -9,6 +9,7 @@ import TranscriptDisplay, { type TranscriptDisplayHandle } from "@/components/Tr
 import {
   buildWasooliEntry,
   computePartyBalances,
+  findCanonicalPartyName,
   loadEntries,
   saveEntries,
   toDraft,
@@ -31,6 +32,7 @@ import {
   loadStock,
   normalizeSkuKey,
   parseRestockIntent,
+  parseStockOperation,
   saveStock,
   snapshotOrderItems,
   stripRestockBoilerplate,
@@ -140,6 +142,7 @@ export default function Home() {
   const [lastDegraded, setLastDegraded] = useState(false);
   const [lastDraftMeta, setLastDraftMeta] = useState<{ id: string; at: number } | null>(null);
   const [highlightedEntryId, setHighlightedEntryId] = useState<string | null>(null);
+  const [stockUndo, setStockUndo] = useState<{ prevStock: StockItem[] } | null>(null);
   // The shop id is always code + tag of the write token, so it is derived, not stored.
   const shopId = useMemo(
     () => (writeToken ? deriveShopId(shopCode, writeToken) : ""),
@@ -728,8 +731,9 @@ export default function Home() {
       setClarifyingEntryId(null);
       setLastDraftMeta(null);
     }
-    const isRestock = !activeClarify && parseRestockIntent(utterance);
-    const parseInput = isRestock ? stripRestockBoilerplate(utterance) || utterance : utterance;
+    const stockOp = !activeClarify ? parseStockOperation(utterance) : null;
+    const isRestock = stockOp !== null;
+    const parseInput = stockOp ? stockOp.cleanUtterance || utterance : utterance;
 
     const recentDraft =
       !activeClarify &&
@@ -764,6 +768,21 @@ export default function Home() {
       source: target.source,
     });
 
+    const knownPartyNames = (() => {
+      const seen = new Set<string>();
+      for (const p of partyBalances) seen.add(p.party);
+      for (const en of entries) {
+        const nm = en.party.trim();
+        if (nm) seen.add(nm);
+      }
+      return Array.from(seen);
+    })();
+    const knownPartiesPayload = knownPartyNames.slice(0, 25).map((nm) => ({
+      party: nm,
+      netBalance: partyBalances.find((p) => p.party.toLowerCase() === nm.toLowerCase())?.netBalance ?? 0,
+    }));
+    const knownSkusPayload = stock.map((s) => s.sku).slice(0, 30);
+
     try {
       const requestParse = async (existing: Entry | null) => {
         const res = await fetch("/api/parse", {
@@ -773,8 +792,19 @@ export default function Home() {
           },
           body: JSON.stringify(
             existing
-              ? { utterance: parseInput, existingEntry: buildExistingPayload(existing) }
-              : { utterance: parseInput },
+              ? {
+                  utterance: parseInput,
+                  existingEntry: buildExistingPayload(existing),
+                  languageHint: selectedLangIdRef.current,
+                  knownParties: knownPartiesPayload,
+                  knownSkus: knownSkusPayload,
+                }
+              : {
+                  utterance: parseInput,
+                  languageHint: selectedLangIdRef.current,
+                  knownParties: knownPartiesPayload,
+                  knownSkus: knownSkusPayload,
+                },
           ),
         });
         if (!res.ok) {
@@ -840,23 +870,29 @@ export default function Home() {
         return;
       }
 
-      if (isRestock) {
+      if (isRestock && stockOp) {
         const restockItems = parsed.entries.flatMap((e) => e.items);
-        const { nextStock, updated } = applyRestock(stock, restockItems);
+        const { nextStock, updated } = applyRestock(stock, restockItems, stockOp.mode);
         transcriptBoxRef.current?.clear();
         if (textRef.current) {
           textRef.current.value = "";
         }
         setStatus("idle");
         if (updated.length > 0) {
+          setStockUndo({ prevStock: stock.map((s) => ({ ...s })) });
           setStock(nextStock);
           const summary = updated
-            .map((u) => `${u.sku} (+${u.added} -> ${u.quantity} ${u.unit})`)
+            .map((u) =>
+              u.mode === "set"
+                ? `${u.sku} (${u.prevQuantity} -> ${u.quantity} ${u.unit})`
+                : `${u.sku} (+${u.added} -> ${u.quantity} ${u.unit})`,
+            )
             .join(", ");
           setToast(`Stock updated: ${summary}`);
           if (handsFreeRef.current) speakHinglishSummary("Stock update ho gaya.");
         } else {
-          setToast("Restock ke liye item aur matra bataiye (jaise '10 kg chawal stock mein add karo').");
+          setStockUndo(null);
+          setToast("Stock update ke liye item aur matra bataiye (jaise '10 kg chawal stock mein add karo' ya 'chawal ka stock 200 kg kar do').");
         }
         return;
       }
@@ -930,14 +966,49 @@ export default function Home() {
         return;
       }
 
-      const drafts = parsed.entries.map((e) => {
-        const draft = toDraft(e, utterance, mode);
+      const drafts = parsed.entries.map((rawParsed) => {
+        const canonicalParty = rawParsed.party.trim()
+          ? findCanonicalPartyName(rawParsed.party, knownPartyNames)
+          : rawParsed.party;
+        let resolvedEntry: ParsedEntry = { ...rawParsed, party: canonicalParty };
+
+        // Reconcile single-target balance overrides (e.g. "Samir Bhai ka udhaar 20,000 kar do")
+        // against existing confirmed Khata balance without affecting additive phrases ("khata me 7000").
+        if (
+          resolvedEntry.type === "ledger" &&
+          typeof resolvedEntry.balanceTarget === "number" &&
+          (resolvedEntry.balanceFrom === undefined || resolvedEntry.balanceFrom === null) &&
+          canonicalParty
+        ) {
+          const existingBal =
+            partyBalances.find((p) => p.partyKey === canonicalParty.toLowerCase())?.netBalance ?? 0;
+          if (existingBal > 0) {
+            const delta = resolvedEntry.balanceTarget - existingBal;
+            if (delta < 0) {
+              resolvedEntry = {
+                ...resolvedEntry,
+                ledgerAction: "payment_received",
+                amount: Math.abs(delta),
+                balanceFrom: existingBal,
+              };
+            } else if (delta > 0) {
+              resolvedEntry = {
+                ...resolvedEntry,
+                ledgerAction: "credit_given",
+                amount: delta,
+                balanceFrom: existingBal,
+              };
+            }
+          }
+        }
+
+        const draft = toDraft(resolvedEntry, utterance, mode);
         const withTiming: Entry = {
           ...draft,
           ...(typeof parseMs === "number" ? { parseMs } : {}),
           ...(degraded ? { degraded: true } : {}),
         };
-        if (e.billToKhata && withTiming.amount === null && withTiming.items.length > 0) {
+        if (resolvedEntry.billToKhata && withTiming.amount === null && withTiming.items.length > 0) {
           const bill = computeOrderBill(withTiming.items, stock);
           if (bill.total > 0) {
             return {
@@ -951,6 +1022,7 @@ export default function Home() {
         }
         return withTiming;
       });
+      setStockUndo(null);
       setEntries((prev) => [...drafts, ...prev]);
       setLastDraftMeta(drafts.length > 0 ? { id: drafts[0].id, at: Date.now() } : null);
       transcriptBoxRef.current?.clear();
@@ -2087,7 +2159,7 @@ export default function Home() {
 
                 <p className="mt-2 text-sm text-inkSoft">
                   Order confirm karne par stock automatically kam hota hai; rates edit karein ya
-                  boliye: “10 kg chawal stock mein add karo”.
+                  boliye: “10 kg chawal stock mein add karo” ya “chawal ka stock 200 kg kar do”.
                 </p>
 
                 {showAddSku && (
@@ -2553,13 +2625,30 @@ export default function Home() {
           role="status"
           aria-live="polite"
           aria-atomic="true"
-          className="fixed bottom-4 left-1/2 z-50 flex w-[calc(100%-2rem)] max-w-md -translate-x-1/2 items-center justify-between gap-3 rounded-card bg-ink px-4 py-3 text-sm font-semibold text-white shadow-lg print:hidden"
+          className="fixed bottom-4 left-1/2 z-50 flex w-[calc(100%-2rem)] max-w-md -translate-x-1/2 items-center justify-between gap-2 rounded-card bg-ink px-4 py-3 text-sm font-semibold text-white shadow-lg print:hidden"
         >
           <span className="flex-1 text-center">{toast}</span>
+          {stockUndo && toast.startsWith("Stock updated:") && (
+            <button
+              type="button"
+              aria-label="Undo stock change"
+              onClick={() => {
+                setStock(stockUndo.prevStock);
+                setStockUndo(null);
+                setToast("Stock change wapas ho gaya.");
+              }}
+              className="min-h-11 shrink-0 rounded-xl bg-saffron px-3 py-1.5 text-sm font-bold text-white hover:bg-saffronDeep"
+            >
+              Undo
+            </button>
+          )}
           <button
             type="button"
             aria-label="Dismiss notification"
-            onClick={() => setToast("")}
+            onClick={() => {
+              setStockUndo(null);
+              setToast("");
+            }}
             className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-xl px-2.5 py-1.5 text-base font-bold text-white/80 hover:bg-white/10 hover:text-white"
           >
             ×

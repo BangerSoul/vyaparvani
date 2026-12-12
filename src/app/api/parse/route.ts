@@ -13,7 +13,9 @@ import {
   buildSystemPrompt,
   getIstTodayIso,
   parsedEntrySchema,
+  type ParsedEntry,
 } from "@/lib/schema";
+import { findCanonicalPartyName } from "@/lib/store";
 import {
   mergeDemoClarification,
   parseDemoUtterance,
@@ -39,6 +41,11 @@ const existingEntrySchema = parsedEntrySchema
   })
   .optional();
 
+const knownPartySchema = z.object({
+  party: z.string().min(1).max(120),
+  netBalance: z.number().finite().optional(),
+});
+
 // Lets the UI check whether server-side cloud AI / Whisper fallback are active.
 // Never returns any secret key or exposes upstream provider names in UI status payloads.
 export async function GET() {
@@ -62,9 +69,27 @@ export async function POST(req: NextRequest) {
   let utterance = "";
   let existingEntry: ExistingDraftInput | undefined;
   let rawBudgetMs: number | undefined;
+  let languageHint: string | undefined;
+  let knownParties: Array<{ party: string; netBalance?: number }> = [];
+  let knownSkus: string[] = [];
   try {
     const body = await req.json();
     utterance = String(body?.utterance ?? "").slice(0, 500);
+    if (typeof body?.languageHint === "string" && body.languageHint.trim()) {
+      languageHint = body.languageHint.trim().slice(0, 32);
+    }
+    if (Array.isArray(body?.knownParties)) {
+      knownParties = body.knownParties
+        .slice(0, 25)
+        .map((p: unknown) => knownPartySchema.safeParse(p))
+        .filter((r: { success: boolean }): r is { success: true; data: { party: string; netBalance?: number } } => r.success)
+        .map((r: { data: { party: string; netBalance?: number } }) => r.data);
+    }
+    if (Array.isArray(body?.knownSkus)) {
+      knownSkus = body.knownSkus
+        .filter((s: unknown): s is string => typeof s === "string" && s.trim().length > 0)
+        .slice(0, 30);
+    }
     if (body?.budgetMs !== undefined && Number.isFinite(Number(body.budgetMs))) {
       rawBudgetMs = Number(body.budgetMs);
     } else if (req.nextUrl.searchParams.has("budgetMs")) {
@@ -105,10 +130,45 @@ export async function POST(req: NextRequest) {
   const started = Date.now();
   const perfStart = performance.now();
 
+  const knownPartyNames = knownParties.map((p) => p.party);
+  const reconcileEntries = (list: ParsedEntry[]): ParsedEntry[] => {
+    const demoFallback = !existingEntry ? parseDemoUtterance(utterance)[0] : null;
+    return list.map((entry, idx) => {
+      let next = entry;
+      if (knownPartyNames.length > 0 && next.party.trim()) {
+        const canonical = findCanonicalPartyName(next.party, knownPartyNames);
+        if (canonical && canonical !== next.party) {
+          next = { ...next, party: canonical };
+        }
+      }
+      // Enforce deterministic "from A se B kar do" adjustment math if the phrase explicitly gave a range.
+      if (
+        idx === 0 &&
+        demoFallback &&
+        demoFallback.balanceFrom !== undefined &&
+        demoFallback.balanceFrom !== null &&
+        demoFallback.balanceTarget !== undefined &&
+        demoFallback.balanceTarget !== null &&
+        next.type === "ledger"
+      ) {
+        next = {
+          ...next,
+          ledgerAction: demoFallback.ledgerAction,
+          amount: demoFallback.amount,
+          balanceFrom: demoFallback.balanceFrom,
+          balanceTarget: demoFallback.balanceTarget,
+        };
+      }
+      return next;
+    });
+  };
+
   const runDemoEntries = () =>
-    existingEntry
-      ? [mergeDemoClarification(utterance, existingEntry)]
-      : parseDemoUtterance(utterance);
+    reconcileEntries(
+      existingEntry
+        ? [mergeDemoClarification(utterance, existingEntry)]
+        : parseDemoUtterance(utterance),
+    );
 
   if (!resolved) {
     // Demo mode: local rule-based parser, clearly not the real model.
@@ -142,7 +202,11 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  const systemPrompt = buildSystemPrompt(getIstTodayIso());
+  const systemPrompt = buildSystemPrompt(getIstTodayIso(), {
+    languageHint,
+    knownParties,
+    knownSkus,
+  });
   const prompt = existingEntry
     ? `Existing draft entry JSON:\n${JSON.stringify(existingEntry)}\n\nUser clarification or continuation reply: "${utterance}"\nReturn a single merged entry in "entries" with missing fields patched or additional items unioned by SKU (sum quantities if SKU matches) while keeping party.`
     : utterance;
@@ -199,13 +263,14 @@ export async function POST(req: NextRequest) {
 
       const timeoutMs = Math.max(1, Math.min(MODEL_TIMEOUT_MS, remainingBudget));
       try {
-        const { entries, usage } = await callModelOnce({
+        const { entries: rawEntries, usage } = await callModelOnce({
           resolved,
           system: systemPrompt,
           prompt,
           timeoutMs,
           outerSignal: combinedController.signal,
         });
+        const entries = reconcileEntries(rawEntries);
         const durationMs = Math.max(1, Math.round(performance.now() - perfStart));
         console.log(JSON.stringify({
           mode: "model",

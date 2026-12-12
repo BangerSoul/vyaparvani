@@ -280,4 +280,81 @@ await test("noisy ASR numbers/fragments drop bogus products and require clarific
   assert.ok(e.clarification.length > 0);
 });
 
+await test("Khata adjustments: range change, minus, Telugu plus cheyi, additive khata me, canonical party", async () => {
+  const r1 = await postParse({ utterance: "Samir Bhai ka udhaar 49,000 se 20,000 kar do" });
+  assert.equal(r1.status, 200);
+  assert.equal(r1.data.entries[0].type, "ledger");
+  assert.equal(r1.data.entries[0].ledgerAction, "payment_received");
+  assert.equal(r1.data.entries[0].amount, 29000);
+  assert.equal(r1.data.entries[0].party, "Samir Bhai");
+  assert.equal(r1.data.entries[0].balanceFrom, 49000);
+  assert.equal(r1.data.entries[0].balanceTarget, 20000);
+
+  const r2 = await postParse({ utterance: "Ashok k account me se 7000 minus kardo" });
+  assert.equal(r2.status, 200);
+  assert.equal(r2.data.entries[0].type, "ledger");
+  assert.equal(r2.data.entries[0].ledgerAction, "payment_received");
+  assert.equal(r2.data.entries[0].amount, 7000);
+  assert.equal(r2.data.entries[0].party, "Ashok");
+
+  const r3 = await postParse({ utterance: "Khizar anna khata lo 10000 plus cheyi" });
+  assert.equal(r3.status, 200);
+  assert.equal(r3.data.entries[0].type, "ledger");
+  assert.equal(r3.data.entries[0].ledgerAction, "credit_given");
+  assert.equal(r3.data.entries[0].amount, 10000);
+  assert.equal(r3.data.entries[0].party, "Khizar Anna");
+  assert.equal(r3.data.entries[0].language, "telugu");
+
+  const r4 = await postParse({
+    utterance: "sameer bhai k khata me 7000",
+    knownParties: [{ party: "Samir Bhai", netBalance: 20000 }],
+  });
+  assert.equal(r4.status, 200);
+  assert.equal(r4.data.entries[0].type, "ledger");
+  assert.equal(r4.data.entries[0].ledgerAction, "credit_given");
+  assert.equal(r4.data.entries[0].amount, 7000);
+  assert.equal(r4.data.entries[0].party, "Samir Bhai");
+});
+
+await test("Telugu & Kannada script transliteration, numerals, Khata & orders", async () => {
+  const te1 = await postParse({ utterance: "రమేష్ కు 2 కిలో బియ్యం పంపండి" });
+  assert.equal(te1.status, 200);
+  assert.equal(te1.data.entries[0].language, "telugu");
+  assert.equal(te1.data.entries[0].party, "Ramesh");
+  assert.deepEqual(te1.data.entries[0].items, [{ product: "chawal (rice)", quantity: 2, unit: "kg" }]);
+
+  const te2 = await postParse({ utterance: "ఖిజార్ అన్న ఖాతాలో 10000 ప్లస్ చేయి" });
+  assert.equal(te2.status, 200);
+  assert.equal(te2.data.entries[0].language, "telugu");
+  assert.equal(te2.data.entries[0].ledgerAction, "credit_given");
+  assert.equal(te2.data.entries[0].amount, 10000);
+  assert.equal(te2.data.entries[0].party, "Khizar Anna");
+
+  const te3 = await postParse({ utterance: "అశోక్ అకౌంట్ నుండి 7000 తీసేయి" });
+  assert.equal(te3.status, 200);
+  assert.equal(te3.data.entries[0].ledgerAction, "payment_received");
+  assert.equal(te3.data.entries[0].amount, 7000);
+  assert.equal(te3.data.entries[0].party, "Ashok");
+
+  const kn1 = await postParse({ utterance: "ರಮೇಶ್ ಅಂಗಡಿಗೆ ೨ ಕೆಜಿ ಅಕ್ಕಿ ಕೊಡಿ" });
+  assert.equal(kn1.status, 200);
+  assert.equal(kn1.data.entries[0].language, "kannada");
+  assert.equal(kn1.data.entries[0].party, "Ramesh Dukaan");
+  assert.deepEqual(kn1.data.entries[0].items, [{ product: "chawal (rice)", quantity: 2, unit: "kg" }]);
+
+  const kn2 = await postParse({ utterance: "ಅಶೋಕ್ ಖಾತೆಗೆ 500 ಹಾಕಿ" });
+  assert.equal(kn2.status, 200);
+  assert.equal(kn2.data.entries[0].language, "kannada");
+  assert.equal(kn2.data.entries[0].ledgerAction, "credit_given");
+  assert.equal(kn2.data.entries[0].amount, 500);
+  assert.equal(kn2.data.entries[0].party, "Ashok");
+
+  const kn3 = await postParse({ utterance: "ರಮೇಶ್ ಸಾಲ 4000 ಕಡಿಮೆ ಮಾಡಿ" });
+  assert.equal(kn3.status, 200);
+  assert.equal(kn3.data.entries[0].language, "kannada");
+  assert.equal(kn3.data.entries[0].ledgerAction, "payment_received");
+  assert.equal(kn3.data.entries[0].amount, 4000);
+  assert.equal(kn3.data.entries[0].party, "Ramesh");
+});
+
 console.log(`\nAll ${passed} P0 verification checks passed!`);

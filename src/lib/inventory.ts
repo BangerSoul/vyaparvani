@@ -263,60 +263,190 @@ export function snapshotOrderItems(items: EntryItem[], stock: StockItem[]): Entr
   });
 }
 
+export type StockOperation = {
+  mode: "add" | "set";
+  cleanUtterance: string;
+};
+
+const STOCK_DIGIT_MAP: Record<string, string> = {
+  "०": "0", "१": "1", "२": "2", "३": "3", "४": "4",
+  "५": "5", "६": "6", "७": "7", "८": "8", "९": "9",
+  "೦": "0", "೧": "1", "೨": "2", "೩": "3", "೪": "4",
+  "೫": "5", "೬": "6", "೭": "7", "೮": "8", "೯": "9",
+  "౦": "0", "౧": "1", "౨": "2", "౩": "3", "౪": "4",
+  "౫": "5", "౬": "6", "౭": "7", "౮": "8", "౯": "9",
+};
+
+function normalizeStockPhrase(raw: string): string {
+  let s = raw
+    .replace(/[०-९೦-೯౦-౯]/g, (d) => STOCK_DIGIT_MAP[d] ?? d)
+    .replace(/[।॥]/g, " ")
+    .replace(/स्टॉक/g, " stock ")
+    .replace(/स्टोर\s*के/g, " store k ")
+    .replace(/स्టాక్|స్టాకు|నిల్వ/g, " stock ")
+    .replace(/ಸ್ಟಾಕ್/g, " stock ")
+    .replace(/कर\s*दो|करदो/g, " kar do ")
+    .replace(/करो/g, " karo ")
+    .replace(/रख\s*दो/g, " rakh do ")
+    .replace(/बढ़ाओ|बढ़ाओ/g, " badhao ")
+    .replace(/डाल\s*दो|डालो/g, " daal do ")
+    .replace(/में/g, " mein ")
+    .replace(/से/g, " se ")
+    .replace(/का/g, " ka ")
+    .replace(/की/g, " ki ")
+    .replace(/के/g, " ke ")
+    .replace(/చేయి|చేయండి/g, " cheyi ")
+    .replace(/మాಡಿ/g, " madi ")
+    .replace(/ಮಾಡಿ/g, " madi ")
+    .replace(/ಸೇರಿಸಿ/g, " serisi ")
+    .replace(/ಕಡಿಮೆ/g, " kam ")
+    .replace(/తీసేయి|తగ్గించు/g, " kam ")
+    .replace(/కిలో|किलो/g, " kg ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  // Repair Whisper phonetic "store k" / "stork" -> "stock" ONLY when phrased as
+  // "<item> ka store k <qty> ... kar do/set" without any customer delivery cues.
+  const hasCustomerDeliveryCues =
+    /\b(?:bhej|bhejo|bhejna|भेज|भेजो|deliver|dispatch|kalisi|anuppunga|pampandi|pathva|ko|liye|ge|ku|la)\b/i.test(
+      s,
+    );
+  if (!hasCustomerDeliveryCues && /\b(?:store\s*k|stork)\b/i.test(s)) {
+    const looksLikeStockSet =
+      /\b(?:ka|ki|ke)\s+(?:store\s*k|stork)\b/i.test(s) &&
+      /\d/.test(s) &&
+      /\b(?:kar\s*do|kardo|karo|set|rakh\s*do|rakho|update)\b/i.test(s);
+    if (looksLikeStockSet) {
+      s = s.replace(/\b(?:store\s*k|stork)\b/gi, "stock");
+    }
+  }
+  return s.replace(/\s+/g, " ").trim();
+}
+
+export function stripStockBoilerplate(utterance: string, mode: "add" | "set" = "add"): string {
+  let s = normalizeStockPhrase(utterance);
+  if (mode === "set") {
+    // Strip "<prevQty> [unit] se" before "<newQty>" in updates like "25 kg se 200 kg kar do"
+    s = s.replace(
+      /\b\d+(?:\.\d+)?\s*(?:kgs?|kilos?|packets?|pkt|litres?|ltr|l|unit)?\s+se\s+(?=\d)/gi,
+      " ",
+    );
+  }
+  return s
+    .replace(/\b(?:restock|inventory\s*me(?:in)?|stock\s*me(?:in)?|stock\s*lo|stock\s*ge)\b/gi, " ")
+    .replace(/\b(?:stock|inventory)\b/gi, " ")
+    .replace(
+      /\b(?:add\s+karo|add\s+kar\s+do|add|daal\s*do|daalo|dalo|bhar\s*do|bharo|badhao|plus\s*karo|plus\s*cheyi|jodo|serisi|haaki|set\s*karo|set\s*kar\s*do|set|rakh\s*do|rakho|update\s*karo|update|kar\s*do|kardo|karo|cheyi|madi)\b/gi,
+      " ",
+    )
+    .replace(/\b(?:ka|ki|ke|ko)\b/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export function parseStockOperation(utterance: string): StockOperation | null {
+  const s = normalizeStockPhrase(utterance);
+  if (!s) return null;
+
+  // Queries about remaining stock go to Voice Q&A rather than mutating stock.
+  if (
+    /[?]$/.test(s) ||
+    /\b(?:kitna|kitni|kitne|eshtu|evvalavu|entha|kitti|batao|bataiye|bacha|bache|remaining|check|status)\b/i.test(
+      s,
+    )
+  ) {
+    return null;
+  }
+
+  // Reject customer orders / dispatches addressed to a party.
+  if (/\b(?:stock|inventory)\s*me(?:in)?\s+se\b/i.test(s)) return null;
+  if (
+    /\b(?:bhej|bhejo|bhejna|deliver|dispatch|kalisi|anuppunga|pampandi|pathva|udhaar|udhar|credit|wasooli|khata)\b/i.test(
+      s,
+    )
+  ) {
+    return null;
+  }
+  if (/\bstock\s+(?:store|kirana|shop|traders|trader|mart|bhandar|agency)\b/i.test(s)) return null;
+  if (/\b(?:store|kirana|shop|traders|trader|mart|bhandar|agency)\s+(?:ko|ke\s+liye|ki|ku|ge|la)\b/i.test(s)) {
+    return null;
+  }
+
+  const hasAddVerb = /\b(?:restock|add|daal\s*do|daal|daalo|dalo|bhar\s*do|bhar|bharo|badhao|plus|jodo|serisi|haaki|kalupu)\b/i.test(
+    s,
+  );
+  const hasSetVerb = /\b(?:kar\s*do|kardo|set|rakh\s*do|rakho|update|karo|cheyi|madi)\b/i.test(s);
+  const hasStockLocation = /\b(?:stock|inventory)\s*(?:mein|me|lo|ge)\b/i.test(s);
+
+  if (/\brestock\b/i.test(s) || (/\b(?:stock|inventory)\b/i.test(s) && hasAddVerb)) {
+    return { mode: "add", cleanUtterance: stripStockBoilerplate(s, "add") };
+  }
+  if (hasStockLocation && !/\b(?:kar\s*do|kardo|set|rakh\s*do|rakho|update)\b/i.test(s)) {
+    return { mode: "add", cleanUtterance: stripStockBoilerplate(s, "add") };
+  }
+  if (/\b(?:stock|inventory)\b/i.test(s) && hasSetVerb && /\d/.test(s)) {
+    return { mode: "set", cleanUtterance: stripStockBoilerplate(s, "set") };
+  }
+  return null;
+}
+
 export function parseRestockIntent(utterance: string): boolean {
-  const s = utterance.trim();
-  if (!s) return false;
-  // Reject customer orders / dispatches from stock or addressed to a store/party.
-  if (/\b(?:stock|inventory)\s*me(?:in)?\s+se\b/i.test(s)) return false;
-  if (/\b(?:bhej|bhejo|bhejna|deliver|dispatch)\b/i.test(s)) return false;
-  if (/\bstock\s+(?:store|kirana|shop|traders|trader|mart|bhandar|agency)\b/i.test(s)) return false;
-  if (/\b(?:store|kirana|shop|traders|trader|mart|bhandar|agency)\s+(?:ko|ke\s+liye)\b/i.test(s)) {
-    return false;
-  }
-  if (/\b(?:restock|stock\s*mein|stock\s*me|stock\s*add|inventory\s*mein|inventory\s*me)\b/i.test(s)) {
-    return true;
-  }
-  return /\bstock\b/i.test(s) && /\b(?:add|daal|dalo|daalo|bhar|badhao|plus)\b/i.test(s);
+  return parseStockOperation(utterance) !== null;
 }
 
 export function stripRestockBoilerplate(utterance: string): string {
-  return utterance
-    .replace(/\b(?:restock|inventory\s*me(?:in)?|stock\s*me(?:in)?)\b/gi, " ")
-    .replace(/\b(?:stock)\b/gi, " ")
-    .replace(/\b(?:add\s+karo|add\s+kar\s+do|add|daal\s+do|daalo|dalo|bhar\s+do|badhao|karo)\b/gi, " ")
-    .replace(/\s+/g, " ")
-    .trim();
+  const op = parseStockOperation(utterance);
+  return op ? op.cleanUtterance : stripStockBoilerplate(utterance, "add");
 }
 
 export function applyRestock(
   stock: StockItem[],
   items: EntryItem[],
+  mode: "add" | "set" = "add",
 ): {
   nextStock: StockItem[];
-  updated: Array<{ sku: string; label: string; added: number; quantity: number; unit: string }>;
+  updated: Array<{
+    sku: string;
+    label: string;
+    added: number;
+    prevQuantity: number;
+    quantity: number;
+    unit: string;
+    mode: "add" | "set";
+  }>;
 } {
   const nextStock = stock.map((s) => ({ ...s }));
   const updated: Array<{
     sku: string;
     label: string;
     added: number;
+    prevQuantity: number;
     quantity: number;
     unit: string;
+    mode: "add" | "set";
   }> = [];
 
   for (const it of items) {
-    if (!Number.isFinite(it.quantity) || it.quantity <= 0) continue;
+    if (!Number.isFinite(it.quantity) || (mode === "add" ? it.quantity <= 0 : it.quantity < 0)) {
+      continue;
+    }
     const skuKey = normalizeSkuKey(it.product);
     if (!skuKey) continue;
     const existing = nextStock.find((s) => s.sku === skuKey);
     if (existing) {
-      existing.quantity = Number((existing.quantity + it.quantity).toFixed(3));
+      const prevQuantity = existing.quantity;
+      existing.quantity =
+        mode === "set"
+          ? Number(it.quantity.toFixed(3))
+          : Number((existing.quantity + it.quantity).toFixed(3));
       updated.push({
         sku: existing.sku,
         label: existing.label,
         added: it.quantity,
+        prevQuantity,
         quantity: existing.quantity,
         unit: existing.unit || it.unit,
+        mode,
       });
     } else {
       const created: StockItem = {
@@ -332,8 +462,10 @@ export function applyRestock(
         sku: created.sku,
         label: created.label,
         added: it.quantity,
+        prevQuantity: 0,
         quantity: created.quantity,
         unit: created.unit,
+        mode,
       });
     }
   }

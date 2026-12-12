@@ -22,9 +22,131 @@ export type Entry = {
   stockDeductions?: StockDeduction[];
   edited?: boolean;
   billToKhata?: boolean;
+  balanceFrom?: number | null;
+  balanceTarget?: number | null;
   parseMs?: number;
   degraded?: boolean;
 };
+
+const HONORIFIC_CANON = new Map([
+  ["bhaiya", "bhai"],
+  ["bhaiyya", "bhai"],
+  ["bhay", "bhai"],
+  ["bhai", "bhai"],
+  ["ji", "ji"],
+  ["anna", "anna"],
+  ["garu", "garu"],
+]);
+
+const SHOP_SUFFIX_SET = new Set([
+  "store", "kirana", "shop", "traders", "trader", "mart", "bhandar", "agency",
+  "dukaan", "dukan", "bazar", "dairy", "bakery",
+]);
+
+function normalizePhoneticWord(raw: string): string {
+  const clean = raw.toLowerCase().replace(/[^a-z0-9]/g, "");
+  if (!clean) return "";
+  if (HONORIFIC_CANON.has(clean)) return HONORIFIC_CANON.get(clean)!;
+  return clean
+    .replace(/ee|ei|ie|ea|iy/g, "i")
+    .replace(/oo|ou|uu/g, "u")
+    .replace(/aa/g, "a")
+    .replace(/ph/g, "f")
+    .replace(/bh/g, "b")
+    .replace(/kh/g, "k")
+    .replace(/gh/g, "g")
+    .replace(/dh/g, "d")
+    .replace(/th/g, "t")
+    .replace(/sh/g, "s")
+    .replace(/z/g, "j")
+    .replace(/w/g, "v")
+    .replace(/(.)\1+/g, "$1");
+}
+
+function consonantSkeleton(word: string): string {
+  const w = normalizePhoneticWord(word);
+  if (w.length <= 2) return w;
+  return w[0] + w.slice(1).replace(/[aeiou]/g, "");
+}
+
+function levenshtein1(a: string, b: string): boolean {
+  if (a === b) return true;
+  if (Math.abs(a.length - b.length) > 1) return false;
+  let i = 0;
+  let j = 0;
+  let edits = 0;
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) {
+      i++;
+      j++;
+    } else {
+      edits++;
+      if (edits > 1) return false;
+      if (a.length > b.length) i++;
+      else if (b.length > a.length) j++;
+      else {
+        i++;
+        j++;
+      }
+    }
+  }
+  if (i < a.length || j < b.length) edits++;
+  return edits <= 1;
+}
+
+/**
+ * Resolves minor spelling/transliteration drift ("Sameer Bhai" / "Simir Bhai" -> existing
+ * "Samir Bhai") without merging genuinely distinct party names or shop suffixes.
+ */
+export function findCanonicalPartyName(
+  rawParty: string,
+  existingNames: readonly string[],
+): string {
+  const trimmed = rawParty.trim().replace(/\s+/g, " ");
+  if (!trimmed || existingNames.length === 0) return trimmed;
+
+  const lower = trimmed.toLowerCase();
+  for (const existing of existingNames) {
+    if (existing.trim().toLowerCase() === lower) return existing.trim();
+  }
+
+  const partsA = lower.split(" ").filter(Boolean);
+  for (const existing of existingNames) {
+    const candidate = existing.trim();
+    const partsB = candidate.toLowerCase().split(" ").filter(Boolean);
+    if (partsA.length !== partsB.length || partsA.length === 0) continue;
+
+    let allMatch = true;
+    for (let k = 0; k < partsA.length; k++) {
+      const a = partsA[k];
+      const b = partsB[k];
+      if (a === b) continue;
+      if (SHOP_SUFFIX_SET.has(a) || SHOP_SUFFIX_SET.has(b)) {
+        if (a !== b) {
+          allMatch = false;
+          break;
+        }
+        continue;
+      }
+      const normA = normalizePhoneticWord(a);
+      const normB = normalizePhoneticWord(b);
+      if (normA === normB) continue;
+      const skA = consonantSkeleton(a);
+      const skB = consonantSkeleton(b);
+      const sameInitial = normA[0] === normB[0];
+      const skelMatch = skA.length >= 3 && skA === skB && sameInitial;
+      const nearMatch =
+        normA.length >= 4 && normB.length >= 4 && sameInitial && levenshtein1(normA, normB);
+      if (!skelMatch && !nearMatch) {
+        allMatch = false;
+        break;
+      }
+    }
+    if (allMatch) return candidate;
+  }
+
+  return trimmed;
+}
 
 export function toDraft(parsed: ParsedEntry, source: string, mode: "demo" | "model"): Entry {
   return {
@@ -46,6 +168,8 @@ export function toDraft(parsed: ParsedEntry, source: string, mode: "demo" | "mod
     source,
     mode,
     ...(parsed.billToKhata ? { billToKhata: true } : {}),
+    ...(parsed.balanceFrom !== undefined ? { balanceFrom: parsed.balanceFrom } : {}),
+    ...(parsed.balanceTarget !== undefined ? { balanceTarget: parsed.balanceTarget } : {}),
   };
 }
 
@@ -208,6 +332,12 @@ function normalizeEntry(raw: unknown): Entry | null {
     ...(stockDeductions && stockDeductions.length > 0 ? { stockDeductions } : {}),
     ...(typeof e.edited === "boolean" ? { edited: e.edited } : {}),
     ...(typeof e.billToKhata === "boolean" ? { billToKhata: e.billToKhata } : {}),
+    ...(typeof e.balanceFrom === "number" && Number.isFinite(e.balanceFrom)
+      ? { balanceFrom: e.balanceFrom }
+      : {}),
+    ...(typeof e.balanceTarget === "number" && Number.isFinite(e.balanceTarget)
+      ? { balanceTarget: e.balanceTarget }
+      : {}),
     ...(typeof e.parseMs === "number" && Number.isFinite(e.parseMs) ? { parseMs: e.parseMs } : {}),
     ...(typeof e.degraded === "boolean" ? { degraded: e.degraded } : {}),
   };

@@ -301,6 +301,52 @@ await test("Playwright M3 remediation flows: multi-word SKU, product-first resto
     await mehtaKhataCard.getByText("Wasooli: ₹300", { exact: false }).waitFor({ timeout: 5000 });
     await mehtaKhataCard.getByText("2 confirmed", { exact: false }).waitFor({ timeout: 5000 });
     assert.equal(await mehtaKhataCard.getByText("advance", { exact: false }).count(), 0);
+
+    // Stock set ("कर दो" + Store k phonetic repair) sets chawal = 200 kg with working Undo
+    await page.getByRole("tab", { name: /Stock & Galla/i }).click();
+    await input.fill("चावल का Store k 200 kg कर दो.");
+    await submitBtn.click();
+    await stockPulse.getByText("200 kg", { exact: true }).waitFor({ timeout: 10000 });
+    await page.getByRole("button", { name: "Undo stock change" }).click();
+    await stockPulse.getByText("33 kg", { exact: true }).waitFor({ timeout: 5000 });
+
+    // Canonical party matching + additive "khata me 7000" + range "49,000 se 20,000 kar do" + minus + Telugu plus cheyi
+    await page.getByRole("tab", { name: /Aaj ka Hisaab/i }).click();
+    await input.fill("समीर भाय का उधार 20,000 कर दो.");
+    await submitBtn.click();
+    const samirCard = page.locator("article", { hasText: "Samir Bhai" }).first();
+    await samirCard.waitFor({ timeout: 10000 });
+    await samirCard.getByRole("button", { name: "Confirm & save" }).click();
+    await samirCard.getByText("✓ Saved", { exact: false }).waitFor({ timeout: 5000 });
+
+    await input.fill("sameer bhai k khata me 7000");
+    await submitBtn.click();
+    const sameerAddCard = page.locator("article", { hasText: "sameer bhai k khata me 7000" }).first();
+    await sameerAddCard.waitFor({ timeout: 10000 });
+    await sameerAddCard.getByRole("button", { name: "Confirm & save" }).click();
+    await sameerAddCard.getByText("✓ Saved", { exact: false }).waitFor({ timeout: 5000 });
+
+    await input.fill("Ashok k account me se 7000 minus kardo");
+    await submitBtn.click();
+    const ashokCard = page.locator("article", { hasText: "Ashok" }).first();
+    await ashokCard.getByText("Wasooli / Jama: ₹7000", { exact: false }).waitFor({ timeout: 10000 });
+    await ashokCard.getByRole("button", { name: "Delete" }).click();
+
+    await input.fill("Khizar anna khata lo 10000 plus cheyi");
+    await submitBtn.click();
+    const khizarCard = page.locator("article", { hasText: "Khizar Anna" }).first();
+    await khizarCard.getByText("Udhaar entry: ₹10000", { exact: false }).waitFor({ timeout: 10000 });
+    await khizarCard.getByRole("button", { name: "Confirm & save" }).click();
+
+    await input.fill("Samir Bhai ka udhaar 49,000 se 20,000 kar do");
+    await submitBtn.click();
+    const rangeCard = page.locator("article", { hasText: "₹49000 → ₹20000" }).first();
+    await rangeCard.getByText("Wasooli / Jama: ₹29000", { exact: false }).waitFor({ timeout: 10000 });
+    await rangeCard.getByRole("button", { name: "Delete" }).click();
+
+    await page.getByRole("tab", { name: /Customers \(Khata\)/i }).click();
+    await page.locator("article", { hasText: "Samir Bhai" }).getByText("₹27000 baki").waitFor({ timeout: 5000 });
+    await page.locator("article", { hasText: "Khizar Anna" }).getByText("₹10000 baki").waitFor({ timeout: 5000 });
   } finally {
     await browser.close();
   }
