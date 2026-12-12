@@ -33,7 +33,7 @@ India's 13 million neighborhood kirana stores still hold ~88% of grocery retail,
 | Regional & mixed Hinglish speech | Parses **Hinglish, Devanagari, Kannada, Tamil, Telugu & Marathi** (`"ondu kg akki"`, `"udhaar pe"`, `"500/- wasooli"`) |
 | Paper bill & udhaar calculation | Editable **SKU Rate Card** computes itemized bills & supports **1-tap Bill-to-Khata** or spoken `"udhaar pe bhej do"` |
 | "How much does Gupta Store owe?" | **Voice Q&A** answers balance, stock level & daily sale summaries on screen and aloud (`hi-IN` TTS) without making a draft |
-| Hands-free order capture | A prominent built-in microphone captures speech and creates a reviewable draft; typing and optional external dictation remain available |
+| Hands-free order capture | One-tap built-in microphone (adaptive VAD + pause auto-stop) **and** auto-detected Wispr Flow / device dictation both auto-process spoken utterances without checkboxes; compact **`OK`** box serves as fallback for manual typing |
 | Private shop records | Shop-owner writes are authenticated; public QR sharing and all Live View reads are disabled |
 | Zero API key / poor shop Wi-Fi | Starts cleanly with the **Offline Local Parser**, optional external dictation, and **PWA offline cache** |
 
@@ -43,7 +43,7 @@ India's 13 million neighborhood kirana stores still hold ~88% of grocery retail,
 
 - **Server AI + Offline Local Backup:** Uses **Groq** (`GROQ_API_KEY` → `openai/gpt-oss-20b` with `qwen/qwen3.8-27b` fallback + `whisper-large-v3-turbo`) as the default server-managed cloud provider (with optional Gemini or OpenAI server fallback), requiring zero user API keys in the browser. Automatically degrades to the deterministic pan-India rule parser (`96/96` exact match) offline or on slow responses.
 - **Pan-India Languages & Voice Q&A:** Supports Hinglish, Hindi Devanagari, Kannada (`ಅಕ್ಕಿ`/`akki`), Tamil (`அரிசி`/`arisi`), Telugu (`బియ్యం`/`biyyam`), and Marathi (`साखर`/`sakhar`). Asking *"Gupta store ka kitna baki hai?"*, *"Chawal kitna bacha hai?"*, or *"Aaj ki total sale aur hisaab batao"* renders an instant answer card + voice readback.
-- **SKU Rate Card, Auto-Billing & Kaccha Bill:** Default prices per SKU with inline live rate editing (`₹/unit`), custom **`+ Add SKU`** creation, auto-computed order bills, **`Add ₹... to Khata`**, and a Business-Name-branded printable, downloadable PNG, and WhatsApp **Kaccha Bill** modal. The bill distinguishes estimates from entered amounts and says it is not a tax invoice.
+- **SKU Rate Card, Empty Add SKU & Printable Kaccha Bill:** Default prices per SKU with inline live rate editing (`₹/unit`), clean **`+ Add SKU`** (empty Item name, Qty & Rate boxes with clear external labels), auto-computed order bills, **`Add ₹... to Khata`**, and **`Bill / Print`** opening a print-isolated professional **Kaccha Bill** sheet (Business Name letterhead, `# | Item | Qty | Rate | Amount` table, signatory footer, **`Print Bill`**, **`Download PNG`**, and secondary **`WhatsApp`**). The bill distinguishes estimates from entered amounts and states it is not a tax invoice.
 - **Khata & Stock Pulse:** Signed party ledger (`Credit` vs `Wasooli`), 1-tap settlement, real-time stock deductions on confirmation, low-stock pills + WhatsApp distributor reorder, and `No-edit accuracy` live KPI tracking.
 - **Private Sync & Offline PWA:** Authenticated shop-owner writes to `/api/store` (`local-json` by default; optional Upstash Redis or Turso HTTP drivers for cloud deployments) and a PWA service worker (`public/sw.js`). Public reads, legacy/signed Live View URLs, and share-link creation return unavailable.
 
@@ -96,9 +96,9 @@ npm run dev
 ## Architecture & Resilience
 
 ```
-Built-in Mic / Optional external dictation / Regional Typed Input
+Built-in Mic (Adaptive VAD + Pause Auto-Stop) / Auto-Active Wispr & OS Dictation / Manual "OK" Fallback
    │
-   ├─► Web Speech API ──► blocked/Safari/Firefox ──► Groq Whisper / Gemini Audio / OpenAI Whisper ASR
+   ├─► Web Speech API ──► blocked/stalled/Safari/Firefox ──► Shared-Stream Groq Whisper / Gemini Audio / OpenAI Whisper ASR
    │
    ▼
 POST /api/parse (Zod contract + pan-India trade glossary + IST dates + Voice Q&A intent)
@@ -108,7 +108,7 @@ POST /api/parse (Zod contract + pan-India trade glossary + IST dates + Voice Q&A
    │
    ▼
 Counter Workspace + Auto-Sync
-   ├── Auto-Billing & Kaccha Bill (SKU rate card, Bill-to-Khata, Print / WhatsApp Parchi)
+   ├── Auto-Billing & Printable Bill (SKU rate card, Bill-to-Khata, Print Bill, 1520px PNG, Secondary WhatsApp)
    ├── Signed Khata + Stock Pulse + Day Close CSV + Distributor CSV
    └── Debounced authenticated PUT /api/store (owner persistence; no public read path)
 ```
@@ -126,14 +126,17 @@ node scripts/preflight.mjs http://127.0.0.1:3000
 # 96-case Golden Parser Eval (Hinglish, Hindi, Kannada, Tamil, Telugu, Marathi, English, Q&A & Continuations)
 npm run eval -- http://127.0.0.1:3000
 
-# Core E2E Test Suites
+# All 11 Playwright Browser E2E Suites
+npm run test:browser -- http://127.0.0.1:3000
+
+# Individual Suites & Latency Benchmark
 node scripts/test-p0.mjs http://127.0.0.1:3000          # Parser edge/clarify API checks
 node scripts/test-m3.mjs http://127.0.0.1:3000          # ASR, Khata, Stock & WhatsApp UI flows
-node scripts/test-p3.mjs http://127.0.0.1:3000          # Built-in mic, typed fallback, mute & No-edit KPI checks
+node scripts/test-p3.mjs http://127.0.0.1:3000          # Auto-dictation, mic fallback, mute, OK fallback & KPI checks
 node scripts/test-finale-e2e.mjs http://127.0.0.1:3000  # 4-beat end-to-end counter loop
 node scripts/test-providers.mjs http://127.0.0.1:3000   # Multi-provider & budget fallback checks
 node scripts/test-m6.mjs http://127.0.0.1:3000          # Pan-India, lang switcher & Voice Q&A UI checks
-node scripts/test-m7.mjs http://127.0.0.1:3000          # Rate card, Kaccha Bill, continuation & Day Close checks
+node scripts/test-m7.mjs http://127.0.0.1:3000          # Rate card, empty Add SKU, isolated print Bill & Day Close
 node scripts/test-m8.mjs http://127.0.0.1:3000          # Owner sync, public-view denial, Business Name & PWA checks
 node scripts/bench-latency.mjs http://127.0.0.1:3000    # N=30 parse latency benchmark
 ```
@@ -163,7 +166,7 @@ GROQ_API_KEY=gsk_... node scripts/eval-audio.mjs http://127.0.0.1:3000
 
 1. **Multi-Language & Auto-Credit Order:** Speak *"Gupta store ko 5 kg chawal udhaar pe bhej do"* or *"ಗುಪ್ತಾ ಸ್ಟೋರ್ ಗೆ 3 ಕಿಲೋ ಸಕ್ಕರೆ ಕೊಡಿ"* → billed automatically from the SKU Rate Card (`₹58/kg = ₹290`), stock deducted, Khata credited on Confirm.
 2. **Voice Q&A:** Ask *"Gupta store ka kitna baki hai?"* or *"Chawal kitna bacha hai?"* → instant on-screen answer card + `hi-IN` spoken response without creating a draft.
-3. **Kaccha Bill & Clarify:** Tap **Kaccha Bill** to inspect/print or WhatsApp the itemized parchi; or trigger **Clarify kijiye** on `"chawal bhej do"` to patch an incomplete draft in place.
+3. **Printable Bill & Clarify:** Tap **Bill / Print** on a confirmed entry to open the print-isolated **Kaccha Bill** invoice sheet (**Print Bill**, **Download PNG**, secondary **WhatsApp**); or trigger **Clarify kijiye** on `"chawal bhej do"` to patch an incomplete draft in place.
 4. **Day Close & Private Records:** Download the **Day Close CSV**. Counter data remains in the shop owner's authenticated workspace; there is no public QR or Live View sharing.
 
 ---
@@ -199,9 +202,10 @@ vyaparvani/
 │   │   ├── live/page.tsx           # Non-sensitive unavailable page for old Live View URLs
 │   │   └── page.tsx                # Two-column product counter shell, Q&A, Rate Card & Day Close
 │   ├── components/
-│   │   ├── BillModal.tsx           # Branded print, PNG, and WhatsApp Kaccha Bill
-│   │   ├── EntryCard.tsx           # Structured card with itemized bill, Khata action & clarify
-│   │   └── MicControl.tsx          # Built-in speech input and mic controller
+│   │   ├── BillModal.tsx           # Print-isolated professional invoice sheet, 1520px PNG, WhatsApp
+│   │   ├── EntryCard.tsx           # Structured card with itemized bill, Bill / Print & clarify
+│   │   ├── MicControl.tsx          # Adaptive VAD + pause auto-stop mic & Whisper stream controller
+│   │   └── TranscriptDisplay.tsx   # Live transcript bubble with idle OK fallback
 │   └── lib/
 │       ├── ai-provider.ts          # Groq / Gemini / OpenAI key detection & REST runners
 │       ├── demo-parser.ts          # Zero-key pan-India parser, Q&A intent & clarify merge
@@ -222,5 +226,5 @@ vyaparvani/
 - **Real phone audio WER pending field recording:** `eval/audio/` currently includes 6 synthetic WAV placeholders (`--transcripts` passes `6/6` in CI); replace/append real counter recordings to measure live Whisper WER.
 - **Public Live View and QR sharing:** disabled. Legacy shop-only links, previously signed links, and new share requests do not return shop data.
 - **Serverless persistence without Redis/Turso:** On Vercel without `UPSTASH_REDIS_REST_*` or `TURSO_*` env vars, `/api/store` stores snapshots in ephemeral container `/tmp` (`local-json`); local `docker compose up` persists in the container filesystem.
-- **Browser speech support and permissions:** Speech recognition and microphone access vary by browser, language, HTTPS, and permission settings. When browser speech is unavailable, the app may use configured server-side Whisper; if microphone permission is denied, allow it in browser site settings or use the typed field. Optional Wispr Flow/device dictation is external and the website cannot launch or control it. Hands-free behavior is off by default.
+- **Browser speech support and permissions:** Speech recognition and microphone access vary by browser, language, HTTPS, and permission settings. When browser speech is unavailable or stalls, the app automatically falls over to configured server-side Whisper; if microphone permission is denied, allow it in browser site settings or type in the counter box. External dictation apps (such as Wispr Flow or OS voice typing) focused into the counter box auto-process on utterance bursts/pauses without needing a toggle checkbox, while slow manual typing uses **`OK`** / `Enter`. Hands-free readback is opt-in.
 
