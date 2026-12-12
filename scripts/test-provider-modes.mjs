@@ -101,12 +101,12 @@ try {
 
   // Attempt 1: timeout alerts cleanly without crashing
   await page.locator("#typed").fill("1 kg chawal Mock Store ko bhej do");
-  await page.getByRole("button", { name: "Bhejiye" }).click();
+  await page.getByRole("button", { name: "OK", exact: true }).click();
   await page.getByRole("alert").getByText("Mock server timeout").waitFor({ timeout: 5000 });
 
   // Attempt 2: degraded fallback updates diagnostics cleanly
   await page.locator("#typed").fill("1 kg chawal Mock Store ko bhej do");
-  await page.getByRole("button", { name: "Bhejiye" }).click();
+  await page.getByRole("button", { name: "OK", exact: true }).click();
   const latency = page.locator('[aria-label^="Last parse latency"]');
   await latency.waitFor({ timeout: 5000 });
   await page.waitForFunction(() =>
@@ -116,7 +116,7 @@ try {
 
   // Attempt 3: server cloud parse recovers cleanly and clears degraded flag
   await page.locator("#typed").fill("1 kg chawal Mock Store ko bhej do");
-  await page.getByRole("button", { name: "Bhejiye" }).click();
+  await page.getByRole("button", { name: "OK", exact: true }).click();
   await page.waitForFunction(
     () => !document.querySelector('[aria-label^="Last parse latency"]')?.textContent?.includes("fallback"),
   );

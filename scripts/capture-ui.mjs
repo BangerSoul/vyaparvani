@@ -51,7 +51,7 @@ try {
   await snap(page, "01-ready.png");
 
   const input = page.locator("#typed");
-  const submitBtn = page.getByRole("button", { name: "Bhejiye" });
+  const submitBtn = page.getByRole("button", { name: "OK", exact: true });
 
   // 1. Create a confirmed mixed order + udhaar entry (also triggers Low stock: surf pulse)
   await input.fill("3 packet surf Gupta store ko bhej do aur unka 200 udhaar tha");
@@ -112,7 +112,7 @@ try {
     await snap(page, "07-voice-qa.png");
 
     // 5. Kaccha Bill modal
-    await guptaCard.getByRole("button", { name: "Kaccha Bill" }).click();
+    await guptaCard.getByRole("button", { name: "Bill / Print" }).click();
     await page.getByRole("dialog", { name: "Kaccha Bill" }).waitFor({ timeout: 5000 });
     await snap(page, "08-kaccha-bill.png");
     await page.getByRole("button", { name: "Close Kaccha Bill" }).click();

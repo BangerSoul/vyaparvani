@@ -20,7 +20,7 @@ try {
   await page.getByRole("button", { name: "Settings" }).click();
 
   await page.locator("#typed").fill("2 kg dal Gupta store ko udhaar pe bhej do");
-  await page.getByRole("button", { name: "Bhejiye" }).click();
+  await page.getByRole("button", { name: "OK", exact: true }).click();
   const card = page.locator("article", { hasText: "Gupta Store" }).first();
   await card.getByRole("button", { name: "Confirm & save" }).click();
   const whatsApp = await card.getByRole("link", { name: "WhatsApp pe bhejein" }).getAttribute("href");

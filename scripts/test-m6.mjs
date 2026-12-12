@@ -93,7 +93,7 @@ async function runUiChecks() {
     // Seed mixed order + udhaar entry and confirm so Khata & Stock reflect it
     const input = page.locator("#typed");
     await input.fill("Gupta store ko 5 kg chawal bhej do aur unka 200 udhaar tha");
-    await page.getByRole("button", { name: "Bhejiye" }).click();
+    await page.getByRole("button", { name: "OK", exact: true }).click();
 
     const firstCard = page.locator("article").first();
     await firstCard.getByRole("button", { name: "Confirm & save" }).waitFor({ state: "visible" });
@@ -102,7 +102,7 @@ async function runUiChecks() {
 
     // Ask party balance via Voice Q&A
     await input.fill("Gupta store ka kitna baki hai?");
-    await page.getByRole("button", { name: "Bhejiye" }).click();
+    await page.getByRole("button", { name: "OK", exact: true }).click();
 
     const answerRegion = page.getByRole("region", { name: "Voice assistant answer" });
     await answerRegion.waitFor({ state: "visible" });
@@ -120,7 +120,7 @@ async function runUiChecks() {
 
     // Ask stock level after deduction (25kg - 5kg = 20kg)
     await input.fill("Chawal kitna bacha hai?");
-    await page.getByRole("button", { name: "Bhejiye" }).click();
+    await page.getByRole("button", { name: "OK", exact: true }).click();
     await page.waitForFunction(() => {
       const el = document.querySelector('[aria-label="Voice assistant answer"]');
       return el && el.textContent && el.textContent.includes("20 kg");
@@ -129,7 +129,7 @@ async function runUiChecks() {
 
     // Ask daily summary
     await input.fill("Aaj ki total sale aur hisaab batao");
-    await page.getByRole("button", { name: "Bhejiye" }).click();
+    await page.getByRole("button", { name: "OK", exact: true }).click();
     await page.waitForFunction(() => {
       const el = document.querySelector('[aria-label="Voice assistant answer"]');
       return el && el.textContent && el.textContent.includes("confirmed entries");
@@ -175,7 +175,7 @@ async function runUiChecks() {
     await reloadedKannada.click();
 
     await page.locator("#typed").fill("ಗುಪ್ತಾ ಸ್ಟೋರ್ ಗೆ 3 ಕಿಲೋ ಸಕ್ಕರೆ ಕೊಡಿ");
-    await page.getByRole("button", { name: "Bhejiye" }).click();
+    await page.getByRole("button", { name: "OK", exact: true }).click();
     const kanCard = page.locator("article", { hasText: "3 kg chini (sugar)" }).first();
     await kanCard.waitFor({ state: "visible" });
     await kanCard.getByText("₹138", { exact: false }).first().waitFor({ state: "visible" });

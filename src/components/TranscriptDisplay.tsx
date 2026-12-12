@@ -59,15 +59,18 @@ const TranscriptDisplay = forwardRef<TranscriptDisplayHandle, Props>(function Tr
         </p>
       )}
 
-      {transcript && (
-        <button
-          type="button"
-          onClick={() => onSubmit(transcript)}
-          disabled={disabled}
-          className="mt-2.5 min-h-12 w-full rounded-xl bg-saffron px-4 py-3 text-base font-bold text-white hover:bg-saffronDeep disabled:opacity-40"
-        >
-          {parsing ? "Samajh raha hoon…" : "Samajh ke likh dijiye"}
-        </button>
+      {transcript && !listening && !parsing && (
+        <div className="mt-2.5 flex justify-end">
+          <button
+            type="button"
+            aria-label="Process spoken text"
+            onClick={() => onSubmit(transcript)}
+            disabled={disabled}
+            className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-xl bg-ink px-4 py-2 text-sm font-extrabold text-white hover:opacity-90 disabled:opacity-40"
+          >
+            OK
+          </button>
+        </div>
       )}
     </>
   );

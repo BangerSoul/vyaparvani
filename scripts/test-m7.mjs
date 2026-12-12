@@ -35,7 +35,7 @@ async function run() {
     await page.getByRole("button", { name: "Settings" }).click();
 
     const input = page.locator("#typed");
-    const submitBtn = page.getByRole("button", { name: "Bhejiye" });
+    const submitBtn = page.getByRole("button", { name: "OK", exact: true });
 
     // 1. Order with auto-computed bill (5 * ₹58 = ₹290) + 1-tap Add ₹290 to Khata
     await input.fill("5 kg chawal Gupta store ko bhej do");
@@ -63,8 +63,8 @@ async function run() {
     await sharmaCard.getByText("✓ Saved", { exact: false }).waitFor({ state: "visible" });
     console.log("PASS  Auto-credit billToKhata ₹280 on Sharma Kirana");
 
-    // 3. Open Kaccha Bill modal from Sharma card
-    await sharmaCard.getByRole("button", { name: "Kaccha Bill" }).click();
+    // 3. Open printable Kaccha Bill modal from Sharma card
+    await sharmaCard.getByRole("button", { name: "Bill / Print" }).click();
     const modal = page.getByRole("dialog", { name: "Kaccha Bill" });
     await modal.waitFor({ state: "visible" });
     const desktopOverflow = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
@@ -76,6 +76,26 @@ async function run() {
     assert(modalText.includes("SKU rate-card estimate"), "Modal should label catalog-estimated amount");
     assert(modalText.includes("not a tax invoice"), "Modal should say Kaccha Bill is not a tax invoice");
     assert(modalText.includes("Khata / udhaar amount from SKU estimate"), "Credit amount basis should be explicit");
+    assert(modalText.includes("Authorised Signatory"), "Printable bill should include signature block");
+    // Emulate print CSS media and verify background counter is hidden while invoice prints cleanly
+    await page.emulateMedia({ media: "print" });
+    const printCheck = await page.evaluate(() => {
+      const header = document.querySelector("header");
+      const dialog = document.querySelector('[role="dialog"]');
+      const actionBtn = Array.from(document.querySelectorAll("button")).find(
+        (b) => b.textContent?.trim() === "Print Bill",
+      );
+      return {
+        headerVisible: header ? getComputedStyle(header).display !== "none" && header.getBoundingClientRect().height > 0 : null,
+        dialogVisible: dialog ? getComputedStyle(dialog).display !== "none" && dialog.getBoundingClientRect().height > 0 : false,
+        buttonsHidden: actionBtn ? getComputedStyle(actionBtn.parentElement).display === "none" : false,
+      };
+    });
+    assert(printCheck.headerVisible === false, "Print mode must hide background counter chrome");
+    assert(printCheck.dialogVisible === true, "Print mode must keep bill sheet visible");
+    assert(printCheck.buttonsHidden === true, "Print mode must hide modal action buttons");
+    await page.emulateMedia({ media: "screen" });
+
     const waHref = await modal.getByRole("link", { name: "WhatsApp Bill Bhejein" }).getAttribute("href");
     assert(waHref && waHref.startsWith("https://wa.me/?text="), "Modal WhatsApp link invalid");
     const waText = decodeURIComponent(waHref || "");
@@ -93,7 +113,7 @@ async function run() {
         .map((control) => control.textContent?.trim() || control.getAttribute("aria-label")),
     );
     assert(tooSmallControls.length === 0, `mobile bill controls below 44px: ${tooSmallControls.join(", ")}`);
-    const imageButton = modal.getByRole("button", { name: "Share / download bill image" });
+    const imageButton = modal.getByRole("button", { name: "Download PNG" });
     await imageButton.focus();
     const pngDownload = page.waitForEvent("download");
     await imageButton.press("Enter");
@@ -106,16 +126,16 @@ async function run() {
       "bill export must be a PNG image",
     );
     assert(png.readUInt32BE(16) === 1520, "bill image should have print-quality width");
-    const printButton = modal.getByRole("button", { name: "Print Receipt" });
+    const printButton = modal.getByRole("button", { name: "Print Bill" });
     await printButton.focus();
     await printButton.press("Enter");
     assert(
       (await page.evaluate(() => window.__printCalls)) === 1,
       "print fallback should invoke window.print",
     );
-    await modal.getByRole("button", { name: "Close Kaccha Bill" }).click();
+    await modal.getByRole("button", { name: "Close Kaccha Bill" }).first().click();
     assert((await modal.count()) === 0, "Modal should close cleanly");
-    console.log("PASS  Branded Kaccha Bill, WhatsApp, downloadable PNG, and print fallback");
+    console.log("PASS  Printable professional Kaccha Bill (isolated print media), WhatsApp, downloadable PNG, and print fallback");
 
     // 4. Create a draft BEFORE rate edit to verify live draft recalculation vs frozen confirmed bills
     await input.fill("Patel mart ko 1 kilo chawal");
@@ -129,15 +149,32 @@ async function run() {
     await chawalRate.fill("70");
 
     await page.getByRole("button", { name: "+ Add SKU" }).click();
-    await page.getByPlaceholder("Item (jaise: poha)").fill("poha");
-    await page.getByLabel("New SKU quantity").fill("15");
-    await page.getByLabel("New SKU rate").fill("42");
+    const skuNameInput = page.getByLabel("New SKU name");
+    const skuQtyInput = page.getByLabel("New SKU quantity");
+    const skuRateInput = page.getByLabel("New SKU rate");
+    assert((await skuNameInput.inputValue()) === "", "New SKU name must start empty");
+    assert((await skuQtyInput.inputValue()) === "", "New SKU quantity must start empty");
+    assert((await skuRateInput.inputValue()) === "", "New SKU rate must start empty");
+    assert((await skuNameInput.getAttribute("placeholder")) === null, "New SKU name must have no placeholder");
+    assert((await skuQtyInput.getAttribute("placeholder")) === null, "New SKU quantity must have no placeholder");
+    assert((await skuRateInput.getAttribute("placeholder")) === null, "New SKU rate must have no placeholder");
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await page.getByText("Item name, Qty aur Rate teeno bhariye.").waitFor({ state: "visible" });
+    await skuNameInput.fill("poha");
+    await skuQtyInput.fill("15");
+    await skuRateInput.fill("42");
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await page.getByText("9 SKUs tracked").waitFor({ state: "visible" });
 
-    // Check Aaj ka Galla Close right inside Stock & Galla tab
+    // Check Aaj ka Galla Close right inside Stock & Galla tab (and verify Day Register stays printable when BillModal is closed)
     await page.getByText("Aaj ka Galla Close", { exact: false }).waitFor({ state: "visible" });
     await page.getByRole("button", { name: "Download Day Close CSV" }).waitFor({ state: "visible" });
+    await page.emulateMedia({ media: "print" });
+    assert(
+      await page.getByText("Aaj ka Galla Close", { exact: false }).isVisible(),
+      "Print Day Register container must stay visible under print media when BillModal is closed",
+    );
+    await page.emulateMedia({ media: "screen" });
 
     // Draft updates live (₹58 -> ₹70) while ALREADY-CONFIRMED Gupta order keeps its frozen ₹290 bill!
     await page.getByRole("tab", { name: /Aaj ka Hisaab/i }).click();

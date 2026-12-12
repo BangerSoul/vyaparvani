@@ -40,7 +40,7 @@ try {
   await page.getByLabel("Business name").fill("Sync Retry Test Shop");
   await page.getByRole("button", { name: "Settings" }).click();
   await page.locator("#typed").fill("5 kg chawal Gupta store ko bhej do");
-  await page.getByRole("button", { name: "Bhejiye" }).click();
+  await page.getByRole("button", { name: "OK", exact: true }).click();
   await page.getByRole("status", { name: "Store synchronization status" }).getByText("Saved on this device; cloud sync pending.").waitFor({ timeout: 8000 });
   assert.equal(putCount, 1, "first write should have failed and been backed up");
   await page.getByRole("button", { name: "Retry sync" }).click();
