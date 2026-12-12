@@ -39,7 +39,7 @@ try {
   console.log("PASS  Pre-check: Offline fallback status, zero BYOK inputs, No-edit accuracy: —");
 
   const input = page.locator("#typed");
-  const submitBtn = page.getByRole("button", { name: "Bhejiye" });
+  const submitBtn = page.getByRole("button", { name: "OK", exact: true });
 
   // Beat 1: Mixed order + udhaar + low-stock setup
   await input.fill("3 packet surf Gupta store ko bhej do aur unka 200 udhaar tha");

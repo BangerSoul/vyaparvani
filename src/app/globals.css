@@ -34,3 +34,17 @@ body {
 .mic-listening {
   animation: pulse-ring 1.4s ease-out infinite;
 }
+
+@page {
+  size: auto;
+  margin: 12mm;
+}
+
+@media print {
+  body {
+    background: #ffffff !important;
+    color: #181b18 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}

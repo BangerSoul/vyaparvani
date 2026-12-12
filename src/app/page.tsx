@@ -114,9 +114,10 @@ export default function Home() {
   const [billEntryId, setBillEntryId] = useState<string | null>(null);
   const [showAddSku, setShowAddSku] = useState(false);
   const [newSkuName, setNewSkuName] = useState("");
-  const [newSkuQty, setNewSkuQty] = useState("10");
+  const [newSkuQty, setNewSkuQty] = useState("");
   const [newSkuUnit, setNewSkuUnit] = useState("kg");
-  const [newSkuPrice, setNewSkuPrice] = useState("50");
+  const [newSkuPrice, setNewSkuPrice] = useState("");
+  const [newSkuError, setNewSkuError] = useState("");
   const [mounted, setMounted] = useState(false);
   const [cloudAiEnabled, setCloudAiEnabled] = useState(false);
   const [clarifyingEntryId, setClarifyingEntryId] = useState<string | null>(null);
@@ -125,12 +126,11 @@ export default function Home() {
     answer: string;
     kind: NonNullable<ParsedEntry["queryKind"]>;
   } | null>(null);
-  const [wisprMode, setWisprMode] = useState(false);
   const [handsFree, setHandsFree] = useState(false);
   const [showDictionary, setShowDictionary] = useState(false);
   const [useWhisperFallback, setUseWhisperFallback] = useState(false);
   const [autoStartMicKey, setAutoStartMicKey] = useState(0);
-  const [wisprPending, setWisprPending] = useState(false);
+  const [dictationPending, setDictationPending] = useState(false);
   const [selectedLangId, setSelectedLangId] = useState<LanguageId>("hinglish");
   const selectedLangIdRef = useRef(selectedLangId);
   selectedLangIdRef.current = selectedLangId;
@@ -154,7 +154,8 @@ export default function Home() {
   const voicesRef = useRef<SpeechSynthesisVoice[]>([]);
   const mutedRef = useRef(muted);
   mutedRef.current = muted;
-  const wisprTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const dictationTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const dictationTrackerRef = useRef({ prevLen: 0, lastAt: 0, fastStreak: 0, burst: false });
   const parsingLockRef = useRef(false);
   const hasSyncedStoreRef = useRef(false);
   const lastSyncedStoreKeyRef = useRef<string | null>(null);
@@ -176,12 +177,12 @@ export default function Home() {
   const handsFreeRef = useRef(handsFree);
   handsFreeRef.current = handsFree;
 
-  const clearWisprTimer = useCallback(() => {
-    if (wisprTimerRef.current) {
-      clearTimeout(wisprTimerRef.current);
-      wisprTimerRef.current = null;
+  const clearDictationTimer = useCallback(() => {
+    if (dictationTimerRef.current) {
+      clearTimeout(dictationTimerRef.current);
+      dictationTimerRef.current = null;
     }
-    setWisprPending(false);
+    setDictationPending(false);
   }, []);
 
   const clarifyingEntry = useMemo(
@@ -234,15 +235,7 @@ export default function Home() {
 
   const usingWhisper = mounted && cloudAiEnabled && (!webSpeechSupported || useWhisperFallback);
 
-  useEffect(() => {
-    if (wisprMode) {
-      textRef.current?.focus();
-    } else {
-      clearWisprTimer();
-    }
-  }, [wisprMode, clearWisprTimer]);
-
-  useEffect(() => () => clearWisprTimer(), [clearWisprTimer]);
+  useEffect(() => () => clearDictationTimer(), [clearDictationTimer]);
 
   useEffect(() => {
     setEntries(loadEntries());
@@ -721,7 +714,8 @@ export default function Home() {
     text: string,
     options?: { resetClarify?: boolean; targetClarifyEntry?: Entry },
   ) {
-    clearWisprTimer();
+    clearDictationTimer();
+    dictationTrackerRef.current = { prevLen: 0, lastAt: 0, fastStreak: 0, burst: false };
     const utterance = text.trim();
     if (!utterance || parsingLockRef.current) return;
     parsingLockRef.current = true;
@@ -840,7 +834,6 @@ export default function Home() {
         transcriptBoxRef.current?.clear();
         if (textRef.current) {
           textRef.current.value = "";
-          if (wisprMode) textRef.current.focus();
         }
         setStatus("idle");
         speakHinglishSummary(answerText);
@@ -853,7 +846,6 @@ export default function Home() {
         transcriptBoxRef.current?.clear();
         if (textRef.current) {
           textRef.current.value = "";
-          if (wisprMode) textRef.current.focus();
         }
         setStatus("idle");
         if (updated.length > 0) {
@@ -922,7 +914,6 @@ export default function Home() {
         transcriptBoxRef.current?.clear();
         if (textRef.current) {
           textRef.current.value = "";
-          if (wisprMode) textRef.current.focus();
         }
         setStatus("idle");
         const stillUnsure = patched.confidence < 0.6 || (patched.missing?.length ?? 0) > 0;
@@ -965,7 +956,6 @@ export default function Home() {
       transcriptBoxRef.current?.clear();
       if (textRef.current) {
         textRef.current.value = "";
-        if (wisprMode) textRef.current.focus();
       }
       setStatus("idle");
       const unsure = drafts.some((d) => d.confidence < 0.6 || d.missing.length > 0);
@@ -1244,7 +1234,8 @@ export default function Home() {
   }, [showLangMenu]);
 
   return (
-    <main className="mx-auto max-w-4xl px-4 pb-24 pt-5 sm:px-6">
+    <main className="mx-auto max-w-4xl px-4 pb-24 pt-5 sm:px-6 print:max-w-none print:p-0">
+      <div className={billEntry ? "print:hidden" : ""}>
       <header className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-card px-4 py-4 shadow-sm sm:px-5">
         <div className="flex min-w-0 items-center gap-3">
           <div
@@ -1425,7 +1416,7 @@ export default function Home() {
               adapter={speechAdapter}
               speechLang={selectedLang.speechLang}
               autoStartKey={autoStartMicKey}
-              autoStopSilence={!wisprMode}
+              autoStopSilence
               muted={muted}
               onStart={() => {
                 setStatus("listening");
@@ -1554,7 +1545,8 @@ export default function Home() {
           className="mt-3.5 border-t border-dashed border-line pt-3"
           onSubmit={(e) => {
             e.preventDefault();
-            clearWisprTimer();
+            clearDictationTimer();
+            dictationTrackerRef.current = { prevLen: 0, lastAt: 0, fastStreak: 0, burst: false };
             parseAndAdd(readTyped());
           }}
         >
@@ -1583,27 +1575,60 @@ export default function Home() {
               <label htmlFor="typed" className="sr-only">
                 {clarifyingEntry
                   ? "Is entry ka jawaab boliye ya type kijiye"
-                  : wisprPending
-                    ? "Pause detect hua — rukne par auto-parse hoga"
-                    : wisprMode
-                      ? "Optional device dictation input"
-                      : "Ya type karke boliye"}
+                  : dictationPending
+                    ? "Speech recognize hua — pause par auto-process hoga"
+                    : "Boliye ya type karke OK dabayein"}
               </label>
               <input
                 id="typed"
                 ref={textRef}
                 onChange={(e) => {
-                  clearWisprTimer();
-                  if (!wisprMode || status === "parsing") return;
-                  const val = e.target.value.trim();
-                  const words = val.split(/\s+/).filter(Boolean).length;
-                  const endsSentence = /[.!?।]$/.test(val);
-                  if (clarifyingEntry ? words >= 1 : words >= 3 || endsSentence) {
-                    setWisprPending(true);
-                    const delayMs = endsSentence ? 700 : clarifyingEntry ? 1800 : 2600;
-                    wisprTimerRef.current = setTimeout(() => {
+                  clearDictationTimer();
+                  const raw = e.target.value;
+                  const trimmed = raw.trim();
+                  if (!trimmed) {
+                    dictationTrackerRef.current = { prevLen: 0, lastAt: 0, fastStreak: 0, burst: false };
+                    return;
+                  }
+                  const now = performance.now();
+                  const prev = dictationTrackerRef.current;
+                  const delta = raw.length - prev.prevLen;
+                  const dt = prev.lastAt > 0 ? now - prev.lastAt : 999;
+                  const inputType = (e.nativeEvent as InputEvent | undefined)?.inputType ?? "";
+                  const isBulkOrDictationInsert =
+                    inputType === "insertFromDictation" ||
+                    inputType === "insertFromPaste" ||
+                    inputType === "insertReplacementText" ||
+                    inputType === "insertCompositionText" ||
+                    delta >= 4;
+                  let nextStreak = prev.fastStreak;
+                  if (delta > 0 && delta <= 3 && dt <= 42) {
+                    nextStreak += delta;
+                  } else if (dt > 120 && !isBulkOrDictationInsert) {
+                    nextStreak = 0;
+                  }
+                  const burst =
+                    isBulkOrDictationInsert ||
+                    (prev.burst && delta !== 0) ||
+                    nextStreak >= 8;
+                  dictationTrackerRef.current = {
+                    prevLen: raw.length,
+                    lastAt: now,
+                    fastStreak: nextStreak,
+                    burst,
+                  };
+                  if (status === "parsing" || !burst) return;
+                  const words = trimmed.split(/\s+/).filter(Boolean).length;
+                  const endsSentence = /[.!?।]$/.test(trimmed);
+                  if (clarifyingEntry ? words >= 1 : words >= 2 || endsSentence) {
+                    setDictationPending(true);
+                    const delayMs = endsSentence ? 700 : clarifyingEntry ? 1100 : 1200;
+                    dictationTimerRef.current = setTimeout(() => {
                       const current = readTyped();
-                      if (current) void parseAndAdd(current);
+                      if (current) {
+                        dictationTrackerRef.current = { prevLen: 0, lastAt: 0, fastStreak: 0, burst: false };
+                        void parseAndAdd(current);
+                      }
                     }, delayMs);
                   }
                 }}
@@ -1611,18 +1636,18 @@ export default function Home() {
                 placeholder={
                   clarifyingEntry
                     ? "Jawaab likhein (jaise: 5 kg Verma store)..."
-                    : wisprMode
-                      ? "Use your device dictation here, or tap the microphone above."
-                      : `Ya type karein (${selectedLang.sample})...`
+                    : `Boliye ya type karein (${selectedLang.sample})...`
                 }
                 defaultValue=""
               />
               <button
                 type="submit"
+                aria-label="OK"
+                title="Type ki hui entry process karein"
                 disabled={!mounted || status === "parsing"}
-                className="min-h-12 shrink-0 rounded-xl bg-ink px-5 py-3 text-base font-bold text-white hover:opacity-90 disabled:opacity-40"
+                className="inline-flex h-12 min-h-11 w-14 min-w-11 shrink-0 items-center justify-center rounded-xl bg-ink px-3 py-2 text-base font-extrabold text-white hover:opacity-90 disabled:opacity-40"
               >
-                Bhejiye
+                OK
               </button>
             </div>
 
@@ -1636,15 +1661,19 @@ export default function Home() {
             </button>
           </div>
 
-          {wisprPending && (
+          {dictationPending && (
             <p className="mt-1.5 text-sm font-semibold text-saffronDeep">
-              Pause detect hua — rukne par auto-parse hoga (likhte rahiye ya Enter dabayein)
+              Voice dictation detect hua — rukne par apne aap process hoga (turant karne ke liye OK dabayein)
             </p>
           )}
 
           {showVoiceOptions && (
             <div className="mt-3 space-y-3 rounded-xl border border-line bg-surface p-4 text-sm">
               <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                <span className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-[#B4DABF] bg-[#E5F3E8] px-3 py-2 font-semibold text-[#1E6B38]">
+                  Voice &amp; Wispr dictation: Auto-active
+                </span>
+
                 <label className="inline-flex min-h-11 cursor-pointer items-center gap-3 font-semibold text-ink">
                   <input
                     type="checkbox"
@@ -1653,16 +1682,6 @@ export default function Home() {
                     className="h-6 w-6 rounded border-line accent-saffron"
                   />
                   <span>Hands-free mode</span>
-                </label>
-
-                <label className="inline-flex min-h-11 cursor-pointer items-center gap-3 font-semibold text-ink">
-                  <input
-                    type="checkbox"
-                    checked={wisprMode}
-                    onChange={(e) => setWisprMode(e.target.checked)}
-                    className="h-6 w-6 rounded border-line accent-saffron"
-                  />
-                  <span>Optional Wispr Flow dictation</span>
                 </label>
 
                 <button
@@ -1693,9 +1712,7 @@ export default function Home() {
               </div>
 
               <p className="text-sm text-inkSoft">
-                Wispr Flow is an optional external dictation app. This website cannot launch or control it; focus
-                the text field and use your device or Wispr Flow dictation. The built-in microphone above works
-                independently.
+                Mic upar hai, ya neeche box mein Wispr Flow / device dictation se seedha bolein — speech pause hone par apne aap process hogi. Manual typing ke liye OK dabayein.
               </p>
 
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-inkSoft">
@@ -1745,7 +1762,8 @@ export default function Home() {
                         key={snippet}
                         type="button"
                         onClick={() => {
-                          clearWisprTimer();
+                          clearDictationTimer();
+                          dictationTrackerRef.current = { prevLen: 0, lastAt: 0, fastStreak: 0, burst: false };
                           if (textRef.current) {
                             textRef.current.value = snippet;
                             textRef.current.focus();
@@ -2042,7 +2060,14 @@ export default function Home() {
                     )}
                     <button
                       type="button"
-                      onClick={() => setShowAddSku((v) => !v)}
+                      onClick={() => {
+                        setNewSkuName("");
+                        setNewSkuQty("");
+                        setNewSkuPrice("");
+                        setNewSkuUnit("kg");
+                        setNewSkuError("");
+                        setShowAddSku((v) => !v);
+                      }}
                       className="min-h-11 rounded-xl border border-saffron/40 bg-[#FBF1E3] px-3.5 py-2 text-sm font-bold text-saffronDeep hover:bg-[#F5E1C7]"
                     >
                       {showAddSku ? "Close Add SKU" : "+ Add SKU"}
@@ -2069,56 +2094,104 @@ export default function Home() {
                   <form
                     onSubmit={(e) => {
                       e.preventDefault();
-                      if (!newSkuName.trim()) return;
+                      const trimmedName = newSkuName.trim();
+                      const parsedQty = Number(newSkuQty);
+                      const parsedPrice = Number(newSkuPrice);
+                      if (
+                        !trimmedName ||
+                        newSkuQty.trim() === "" ||
+                        !Number.isFinite(parsedQty) ||
+                        parsedQty < 0 ||
+                        newSkuPrice.trim() === "" ||
+                        !Number.isFinite(parsedPrice) ||
+                        parsedPrice < 0
+                      ) {
+                        setNewSkuError("Item name, Qty aur Rate teeno bhariye.");
+                        return;
+                      }
                       setStock((prev) =>
                         addCustomSku(prev, {
-                          label: newSkuName,
-                          quantity: Number(newSkuQty) || 0,
+                          label: trimmedName,
+                          quantity: parsedQty,
                           unit: newSkuUnit,
-                          unitPrice: Number(newSkuPrice) || 0,
+                          unitPrice: parsedPrice,
                         }),
                       );
-                      setToast(`${newSkuName.trim()} SKU rate card mein add ho gaya.`);
+                      setToast(`${trimmedName} SKU rate card mein add ho gaya.`);
                       setNewSkuName("");
+                      setNewSkuQty("");
+                      setNewSkuPrice("");
+                      setNewSkuUnit("kg");
+                      setNewSkuError("");
                       setShowAddSku(false);
                     }}
-                    className="mt-3 grid grid-cols-1 gap-2 rounded-xl border border-line bg-surface p-3 text-sm sm:grid-cols-5"
+                    className="mt-3 grid grid-cols-1 gap-3 rounded-xl border border-line bg-surface p-3.5 text-sm sm:grid-cols-5"
                   >
-                    <input
-                      type="text"
-                      placeholder="Item (jaise: poha)"
-                      value={newSkuName}
-                      onChange={(e) => setNewSkuName(e.target.value)}
-                      className="min-h-11 rounded-xl border border-line bg-white px-3 py-2 text-base text-ink sm:col-span-2"
-                    />
-                    <input
-                      type="number"
-                      min="0"
-                      step="0.5"
-                      aria-label="New SKU quantity"
-                      placeholder="Qty"
-                      value={newSkuQty}
-                      onChange={(e) => setNewSkuQty(e.target.value)}
-                      className="min-h-11 rounded-xl border border-line bg-white px-3 py-2 text-base text-ink"
-                    />
-                    <input
-                      type="number"
-                      min="0"
-                      aria-label="New SKU rate"
-                      placeholder="Rate ₹"
-                      value={newSkuPrice}
-                      onChange={(e) => setNewSkuPrice(e.target.value)}
-                      className="min-h-11 rounded-xl border border-line bg-white px-3 py-2 text-base text-ink"
-                    />
-                    <div className="flex gap-2">
+                    <div className="sm:col-span-2">
+                      <label htmlFor="new-sku-name" className="block text-sm font-bold text-inkSoft">
+                        Item name
+                      </label>
                       <input
+                        id="new-sku-name"
                         type="text"
-                        aria-label="New SKU unit"
-                        placeholder="kg"
-                        value={newSkuUnit}
-                        onChange={(e) => setNewSkuUnit(e.target.value)}
-                        className="min-h-11 w-20 rounded-xl border border-line bg-white px-3 py-2 text-base text-ink"
+                        aria-label="New SKU name"
+                        value={newSkuName}
+                        onChange={(e) => {
+                          setNewSkuName(e.target.value);
+                          setNewSkuError("");
+                        }}
+                        className="mt-1 min-h-11 w-full rounded-xl border border-line bg-white px-3 py-2 text-base text-ink"
                       />
+                    </div>
+                    <div>
+                      <label htmlFor="new-sku-qty" className="block text-sm font-bold text-inkSoft">
+                        Qty
+                      </label>
+                      <input
+                        id="new-sku-qty"
+                        type="number"
+                        min="0"
+                        step="0.5"
+                        aria-label="New SKU quantity"
+                        value={newSkuQty}
+                        onChange={(e) => {
+                          setNewSkuQty(e.target.value);
+                          setNewSkuError("");
+                        }}
+                        className="mt-1 min-h-11 w-full rounded-xl border border-line bg-white px-3 py-2 text-base text-ink"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="new-sku-rate" className="block text-sm font-bold text-inkSoft">
+                        Rate (₹)
+                      </label>
+                      <input
+                        id="new-sku-rate"
+                        type="number"
+                        min="0"
+                        aria-label="New SKU rate"
+                        value={newSkuPrice}
+                        onChange={(e) => {
+                          setNewSkuPrice(e.target.value);
+                          setNewSkuError("");
+                        }}
+                        className="mt-1 min-h-11 w-full rounded-xl border border-line bg-white px-3 py-2 text-base text-ink"
+                      />
+                    </div>
+                    <div className="flex items-end gap-2">
+                      <div className="w-20">
+                        <label htmlFor="new-sku-unit" className="block text-sm font-bold text-inkSoft">
+                          Unit
+                        </label>
+                        <input
+                          id="new-sku-unit"
+                          type="text"
+                          aria-label="New SKU unit"
+                          value={newSkuUnit}
+                          onChange={(e) => setNewSkuUnit(e.target.value)}
+                          className="mt-1 min-h-11 w-full rounded-xl border border-line bg-white px-3 py-2 text-base text-ink"
+                        />
+                      </div>
                       <button
                         type="submit"
                         className="min-h-11 flex-1 rounded-xl bg-ink px-3 py-2 text-sm font-bold text-white"
@@ -2126,6 +2199,11 @@ export default function Home() {
                         Save
                       </button>
                     </div>
+                    {newSkuError && (
+                      <p role="alert" className="text-sm font-semibold text-[#A03325] sm:col-span-5">
+                        {newSkuError}
+                      </p>
+                    )}
                   </form>
                 )}
 
@@ -2470,21 +2548,12 @@ export default function Home() {
         )}
       </section>
 
-      {billEntry && (
-        <BillModal
-          entry={billEntry}
-          bill={computeOrderBill(billEntry.items, stock)}
-          shopName={shopName}
-          onClose={() => setBillEntryId(null)}
-        />
-      )}
-
       {toast && (
         <div
           role="status"
           aria-live="polite"
           aria-atomic="true"
-          className="fixed bottom-4 left-1/2 z-50 flex w-[calc(100%-2rem)] max-w-md -translate-x-1/2 items-center justify-between gap-3 rounded-card bg-ink px-4 py-3 text-sm font-semibold text-white shadow-lg"
+          className="fixed bottom-4 left-1/2 z-50 flex w-[calc(100%-2rem)] max-w-md -translate-x-1/2 items-center justify-between gap-3 rounded-card bg-ink px-4 py-3 text-sm font-semibold text-white shadow-lg print:hidden"
         >
           <span className="flex-1 text-center">{toast}</span>
           <button
@@ -2496,6 +2565,16 @@ export default function Home() {
             ×
           </button>
         </div>
+      )}
+      </div>
+
+      {billEntry && (
+        <BillModal
+          entry={billEntry}
+          bill={computeOrderBill(billEntry.items, stock)}
+          shopName={shopName}
+          onClose={() => setBillEntryId(null)}
+        />
       )}
     </main>
   );

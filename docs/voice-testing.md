@@ -13,9 +13,10 @@ LAN address, use HTTPS; browsers normally reject microphone access on plain HTTP
 outside localhost. Typing remains available if speech is unsupported or access
 is denied.
 
-Wispr Flow and device dictation are optional external input methods that type
-into the focused text field. The website cannot launch or control those apps.
-Hands-free mode is opt-in.
+Wispr Flow and device dictation work automatically when inserted into the focused
+counter text field, auto-processing on utterance bursts/pauses without requiring
+any setting toggle. Slow manual character-by-character typing uses the compact
+`OK` button or Enter. Hands-free voice readback is opt-in.
 
 The Playwright suites use the package-pinned, downloaded Chromium. To install it
 on a fresh machine, run `npm run test:browser:install`. Automated checks mock

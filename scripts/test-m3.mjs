@@ -172,19 +172,11 @@ await test("Playwright M3 UI flows: Wispr/Hands-free defaults, stock deduction, 
     const page = await context.newPage();
     await page.goto(base, { waitUntil: "networkidle" });
 
-    // Expand optional voice controls to test Wispr/Hands-free defaults and dictionary
+    // Expand optional voice controls to verify auto-active dictation, hands-free defaults, and dictionary
     await page.getByRole("button", { name: "More voice options" }).click();
-    const wisprToggle = page.getByLabel(/Optional Wispr Flow dictation/i);
+    await page.getByText("Voice & Wispr dictation: Auto-active").waitFor({ timeout: 10000 });
     const handsFreeToggle = page.getByLabel(/Hands-free mode/i);
-    await wisprToggle.waitFor({ timeout: 10000 });
-    assert.equal(await wisprToggle.isChecked(), false);
     assert.equal(await handsFreeToggle.isChecked(), false);
-
-    // Toggleable ON and OFF
-    await wisprToggle.check();
-    assert.equal(await wisprToggle.isChecked(), true);
-    await wisprToggle.uncheck();
-    assert.equal(await wisprToggle.isChecked(), false);
 
     await handsFreeToggle.check();
     assert.equal(await handsFreeToggle.isChecked(), true);
@@ -197,7 +189,7 @@ await test("Playwright M3 UI flows: Wispr/Hands-free defaults, stock deduction, 
 
     // Confirm 3 packet surf order + 200 udhaar -> deducts surf (4 -> 1) -> low-stock alert
     const input = page.locator("#typed");
-    const submitBtn = page.getByRole("button", { name: "Bhejiye" });
+    const submitBtn = page.getByRole("button", { name: "OK", exact: true });
     await input.fill("3 packet surf Gupta store ko bhej do aur unka 200 udhaar tha");
     await submitBtn.click();
 
@@ -246,7 +238,7 @@ await test("Playwright M3 remediation flows: multi-word SKU, product-first resto
     await page.goto(base, { waitUntil: "networkidle" });
 
     const input = page.locator("#typed");
-    const submitBtn = page.getByRole("button", { name: "Bhejiye" });
+    const submitBtn = page.getByRole("button", { name: "OK", exact: true });
 
     // Open Stock & Galla tab and check initial chawal = 25 kg
     await page.getByRole("tab", { name: /Stock & Galla/i }).click();

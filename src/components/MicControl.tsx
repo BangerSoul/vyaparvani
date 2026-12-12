@@ -4,9 +4,13 @@ import { useEffect, useRef, useState } from "react";
 import { WebSpeechAdapter, type SpeechInputAdapter } from "@/lib/speech-adapter";
 import { playChime } from "@/lib/sound-chimes";
 
-// Voice Activity Detection (VAD) tuning for noisy counter environments.
-const VAD_SPEECH_RMS_THRESHOLD = 0.022; // RMS level above ambient noise floor required to detect speech
+// Voice Activity Detection (VAD) tuning for counter environments.
+const VAD_MIN_SPEECH_RMS = 0.016; // Minimum RMS level above ambient noise floor required to detect speech
+const VAD_MAX_SPEECH_RMS = 0.048; // Upper clamp so loud shops don't block speech triggers
 const VAD_SILENCE_MS = 1200; // Auto-stop recording after 1.2s of post-speech silence
+const WEBSPEECH_FINAL_PAUSE_MS = 1400; // Auto-finalize continuous Web Speech after 1.4s pause on a finalized phrase
+const WEBSPEECH_INTERIM_PAUSE_MS = 2100; // Auto-finalize if interim speech stops changing for 2.1s
+const WEBSPEECH_STALL_MS = 3200; // Fail over if speech audio is detected but Web Speech returns zero transcripts
 
 type Props = {
   listening: boolean;
@@ -53,6 +57,9 @@ export default function MicControl({
   const sessionIdRef = useRef(0);
   const lastAutoStartKeyRef = useRef(0);
   const vadCleanupRef = useRef<(() => void) | null>(null);
+  const speechPauseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const webSpeechStallTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const hasTranscriptRef = useRef(false);
 
   const autoStopRef = useRef(autoStopSilence);
   autoStopRef.current = autoStopSilence;
@@ -62,6 +69,17 @@ export default function MicControl({
   // Latest callbacks without re-creating the recognition adapter on re-render.
   const cbRef = useRef({ onResult, onStop, onSessionEnd, onError, onStart });
   cbRef.current = { onResult, onStop, onSessionEnd, onError, onStart };
+
+  function clearSpeechTimers() {
+    if (speechPauseTimerRef.current) {
+      clearTimeout(speechPauseTimerRef.current);
+      speechPauseTimerRef.current = null;
+    }
+    if (webSpeechStallTimerRef.current) {
+      clearTimeout(webSpeechStallTimerRef.current);
+      webSpeechStallTimerRef.current = null;
+    }
+  }
 
   function stopVadMonitor() {
     if (vadCleanupRef.current) {
@@ -76,30 +94,48 @@ export default function MicControl({
     setSilenceProgress(0);
   }
 
-  function startVadMonitor(sid: number) {
-    stopVadMonitor();
-    if (!autoStopRef.current || typeof window === "undefined") return;
+  function attachVadStream(sid: number, s: MediaStream, ownedByVad: boolean, impl: SpeechInputAdapter) {
+    if (sid !== sessionIdRef.current || !sessionActiveRef.current) {
+      if (ownedByVad) {
+        for (const t of s.getTracks()) t.stop();
+      }
+      return;
+    }
     const w = window as WindowWithWebkitAudio;
     const AudioCtx = w.AudioContext ?? w.webkitAudioContext;
-    if (!AudioCtx || !navigator.mediaDevices?.getUserMedia) return;
+    const hasAudioTrack = typeof s.getAudioTracks === "function" ? s.getAudioTracks().length > 0 : true;
+    if (!AudioCtx || !hasAudioTrack) {
+      if (ownedByVad) {
+        for (const t of s.getTracks()) t.stop();
+      }
+      return;
+    }
 
+    stopVadMonitor();
     let cancelled = false;
     let rafId = 0;
-    let stream: MediaStream | null = null;
     let ctx: AudioContext | null = null;
+    let source: MediaStreamAudioSourceNode | null = null;
 
     const cleanup = () => {
       cancelled = true;
       if (rafId) cancelAnimationFrame(rafId);
-      if (stream) {
-        for (const t of stream.getTracks()) {
+      if (source) {
+        try {
+          source.disconnect();
+        } catch {
+          // ignore
+        }
+        source = null;
+      }
+      if (ownedByVad) {
+        for (const t of s.getTracks()) {
           try {
             t.stop();
           } catch {
             // ignore
           }
         }
-        stream = null;
       }
       if (ctx) {
         void ctx.close().catch(() => {});
@@ -107,6 +143,95 @@ export default function MicControl({
       }
     };
     vadCleanupRef.current = cleanup;
+
+    try {
+      ctx = new AudioCtx();
+      source = ctx.createMediaStreamSource(s);
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 1024;
+      source.connect(analyser);
+
+      const buf = new Uint8Array(analyser.fftSize);
+      let ambientFloor = 0.012;
+      let speechDetected = false;
+      let lastSpeechAt = performance.now();
+      let lastUiUpdate = 0;
+
+      const tick = () => {
+        if (cancelled || sid !== sessionIdRef.current || !sessionActiveRef.current) return;
+        analyser.getByteTimeDomainData(buf);
+        let sumSq = 0;
+        for (let i = 0; i < buf.length; i++) {
+          const norm = (buf[i] - 128) / 128;
+          sumSq += norm * norm;
+        }
+        const rms = Math.sqrt(sumSq / buf.length);
+        const now = performance.now();
+
+        if (!speechDetected && rms < ambientFloor * 1.8) {
+          ambientFloor = ambientFloor * 0.92 + rms * 0.08;
+        }
+        const speechThreshold = Math.max(
+          VAD_MIN_SPEECH_RMS,
+          Math.min(VAD_MAX_SPEECH_RMS, ambientFloor * 2.2),
+        );
+        const silenceThreshold = Math.max(0.009, speechThreshold * 0.62);
+
+        if (rms >= speechThreshold) {
+          if (!speechDetected && !impl.managesOwnMicStream && !webSpeechStallTimerRef.current) {
+            webSpeechStallTimerRef.current = setTimeout(() => {
+              if (
+                sid === sessionIdRef.current &&
+                sessionActiveRef.current &&
+                !hasTranscriptRef.current
+              ) {
+                sessionActiveRef.current = false;
+                clearSpeechTimers();
+                stopVadMonitor();
+                setTranscribing(false);
+                impl.stop();
+                playChime("error", mutedRef.current);
+                cbRef.current.onError("network");
+              }
+            }, WEBSPEECH_STALL_MS);
+          }
+          speechDetected = true;
+          lastSpeechAt = now;
+        }
+
+        const quietFor = speechDetected && rms < silenceThreshold ? Math.max(0, now - lastSpeechAt) : 0;
+        const progress = speechDetected ? Math.min(1, quietFor / VAD_SILENCE_MS) : 0;
+
+        if (now - lastUiUpdate >= 60) {
+          lastUiUpdate = now;
+          setRmsLevel(Math.min(1, rms * 8));
+          setSilenceProgress(progress);
+        }
+
+        if (speechDetected && rms < silenceThreshold && quietFor >= VAD_SILENCE_MS) {
+          stop();
+          return;
+        }
+        rafId = requestAnimationFrame(tick);
+      };
+      rafId = requestAnimationFrame(tick);
+    } catch {
+      cleanup();
+    }
+  }
+
+  function startVadMonitor(sid: number, impl: SpeechInputAdapter) {
+    stopVadMonitor();
+    if (!autoStopRef.current || typeof window === "undefined") return;
+    if (impl.managesOwnMicStream) return;
+    const w = window as WindowWithWebkitAudio;
+    const AudioCtx = w.AudioContext ?? w.webkitAudioContext;
+    if (!AudioCtx || !navigator.mediaDevices?.getUserMedia) return;
+
+    let cancelled = false;
+    vadCleanupRef.current = () => {
+      cancelled = true;
+    };
 
     void navigator.mediaDevices
       .getUserMedia({
@@ -122,54 +247,11 @@ export default function MicControl({
           for (const t of s.getTracks()) t.stop();
           return;
         }
-        stream = s;
-        ctx = new AudioCtx();
-        const source = ctx.createMediaStreamSource(s);
-        const analyser = ctx.createAnalyser();
-        analyser.fftSize = 1024;
-        source.connect(analyser);
-
-        const buf = new Uint8Array(analyser.fftSize);
-        let speechDetected = false;
-        let lastSpeechAt = performance.now();
-        let lastUiUpdate = 0;
-
-        const tick = () => {
-          if (cancelled || sid !== sessionIdRef.current || !sessionActiveRef.current) return;
-          analyser.getByteTimeDomainData(buf);
-          let sumSq = 0;
-          for (let i = 0; i < buf.length; i++) {
-            const norm = (buf[i] - 128) / 128;
-            sumSq += norm * norm;
-          }
-          const rms = Math.sqrt(sumSq / buf.length);
-          const now = performance.now();
-
-          if (rms >= VAD_SPEECH_RMS_THRESHOLD) {
-            speechDetected = true;
-            lastSpeechAt = now;
-          }
-
-          const quietFor = speechDetected ? Math.max(0, now - lastSpeechAt) : 0;
-          const progress = speechDetected ? Math.min(1, quietFor / VAD_SILENCE_MS) : 0;
-
-          if (now - lastUiUpdate >= 60) {
-            lastUiUpdate = now;
-            setRmsLevel(Math.min(1, rms * 8));
-            setSilenceProgress(progress);
-          }
-
-          if (speechDetected && quietFor >= VAD_SILENCE_MS) {
-            stop();
-            return;
-          }
-          rafId = requestAnimationFrame(tick);
-        };
-        rafId = requestAnimationFrame(tick);
+        attachVadStream(sid, s, true, impl);
       })
       .catch(() => {
         // Headless or denied mic: fail open, manual tap/fallback still works cleanly
-        cleanup();
+        stopVadMonitor();
       });
   }
 
@@ -184,22 +266,38 @@ export default function MicControl({
       }
     }
 
+    clearSpeechTimers();
     const sid = ++sessionIdRef.current;
     finalTextRef.current = "";
     latestInterimRef.current = "";
+    hasTranscriptRef.current = false;
     sessionActiveRef.current = true;
     setTranscribing(false);
     playChime("start", mutedRef.current);
     cbRef.current.onStart();
-    startVadMonitor(sid);
+    startVadMonitor(sid, impl);
 
     impl.start({
+      onMediaStream: (stream) => {
+        if (sid !== sessionIdRef.current || !sessionActiveRef.current || !autoStopRef.current) {
+          return;
+        }
+        attachVadStream(sid, stream, false, impl);
+      },
       onInterim: (interim) => {
         if (sid !== sessionIdRef.current) return;
         cbRef.current.onResult(finalTextRef.current, interim);
       },
       onResult: (finalChunk, interim) => {
         if (sid !== sessionIdRef.current) return;
+        const hadChunk = Boolean(finalChunk.trim() || interim.trim());
+        if (hadChunk) {
+          hasTranscriptRef.current = true;
+          if (webSpeechStallTimerRef.current) {
+            clearTimeout(webSpeechStallTimerRef.current);
+            webSpeechStallTimerRef.current = null;
+          }
+        }
         if (finalChunk) {
           const clean = finalChunk.trim();
           if (clean) {
@@ -210,10 +308,24 @@ export default function MicControl({
         }
         latestInterimRef.current = interim || "";
         cbRef.current.onResult(finalTextRef.current, interim);
+
+        if (hadChunk && autoStopRef.current && !impl.managesOwnMicStream) {
+          if (speechPauseTimerRef.current) clearTimeout(speechPauseTimerRef.current);
+          const hasText = Boolean(finalTextRef.current.trim() || latestInterimRef.current.trim());
+          if (hasText) {
+            const delayMs = interim.trim() ? WEBSPEECH_INTERIM_PAUSE_MS : WEBSPEECH_FINAL_PAUSE_MS;
+            speechPauseTimerRef.current = setTimeout(() => {
+              if (sid === sessionIdRef.current && sessionActiveRef.current) {
+                stop();
+              }
+            }, delayMs);
+          }
+        }
       },
       onEnd: () => {
         if (sid !== sessionIdRef.current || !sessionActiveRef.current) return;
         sessionActiveRef.current = false;
+        clearSpeechTimers();
         stopVadMonitor();
         setTranscribing(false);
         const combined = `${finalTextRef.current} ${latestInterimRef.current}`
@@ -223,10 +335,19 @@ export default function MicControl({
         cbRef.current.onSessionEnd?.(combined);
       },
       onError: (msg) => {
-        if (sid !== sessionIdRef.current) return;
+        if (sid !== sessionIdRef.current || !sessionActiveRef.current) return;
+        const combined = `${finalTextRef.current} ${latestInterimRef.current}`
+          .replace(/\s+/g, " ")
+          .trim();
         sessionActiveRef.current = false;
+        clearSpeechTimers();
         stopVadMonitor();
         setTranscribing(false);
+        if ((msg === "no-speech" || msg === "aborted") && combined) {
+          cbRef.current.onStop();
+          cbRef.current.onSessionEnd?.(combined);
+          return;
+        }
         playChime("error", mutedRef.current);
         cbRef.current.onError(msg);
       },
@@ -244,6 +365,7 @@ export default function MicControl({
     return () => {
       sessionIdRef.current += 1;
       sessionActiveRef.current = false;
+      clearSpeechTimers();
       stopVadMonitor();
       setTranscribing(false);
       impl.stop();
@@ -259,6 +381,7 @@ export default function MicControl({
   }
 
   function stop() {
+    clearSpeechTimers();
     stopVadMonitor();
     if (sessionActiveRef.current) {
       playChime("stop", mutedRef.current);

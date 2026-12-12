@@ -2,11 +2,13 @@ export type SpeechInputCallbacks = {
   onInterim?: (text: string) => void;
   onFinal?: (text: string) => void;
   onResult?: (finalChunk: string, interimText: string) => void;
+  onMediaStream?: (stream: MediaStream) => void;
   onError?: (message: string) => void;
   onEnd?: () => void;
 };
 
 export interface SpeechInputAdapter {
+  readonly managesOwnMicStream?: boolean;
   isSupported(): boolean;
   start(callbacks: SpeechInputCallbacks): void;
   stop(): void;
@@ -42,11 +44,20 @@ function getSpeechRecognitionCtor(): SpeechRecognitionCtor | null {
 }
 
 export class WebSpeechAdapter implements SpeechInputAdapter {
+  readonly managesOwnMicStream = false;
   private rec: InstanceType<SpeechRecognitionCtor> | null = null;
   private lang: string;
+  private stopTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(lang = "hi-IN") {
     this.lang = lang;
+  }
+
+  private clearStopTimer() {
+    if (this.stopTimer) {
+      clearTimeout(this.stopTimer);
+      this.stopTimer = null;
+    }
   }
 
   isSupported(): boolean {
@@ -62,6 +73,7 @@ export class WebSpeechAdapter implements SpeechInputAdapter {
     }
 
     if (this.rec) {
+      this.clearStopTimer();
       const prev = this.rec;
       this.rec = null;
       prev.onresult = null;
@@ -101,6 +113,7 @@ export class WebSpeechAdapter implements SpeechInputAdapter {
 
     rec.onend = () => {
       if (this.rec === rec) {
+        this.clearStopTimer();
         this.rec = null;
         callbacks.onEnd?.();
       }
@@ -108,6 +121,7 @@ export class WebSpeechAdapter implements SpeechInputAdapter {
 
     rec.onerror = (e: { error?: string }) => {
       const msg = e?.error || "speech error";
+      this.clearStopTimer();
       callbacks.onError?.(msg);
       if (this.rec === rec) {
         this.rec = null;
@@ -120,6 +134,7 @@ export class WebSpeechAdapter implements SpeechInputAdapter {
     } catch (err: unknown) {
       const name = err instanceof Error ? err.name : "";
       if (name !== "InvalidStateError") {
+        this.clearStopTimer();
         this.rec = null;
         callbacks.onError?.(err instanceof Error ? err.message : "speech start failed");
         callbacks.onEnd?.();
@@ -130,6 +145,14 @@ export class WebSpeechAdapter implements SpeechInputAdapter {
   stop(): void {
     const rec = this.rec;
     if (!rec) return;
+    this.clearStopTimer();
+    const callbacksRef = rec.onend;
+    this.stopTimer = setTimeout(() => {
+      if (this.rec === rec) {
+        this.rec = null;
+        callbacksRef?.();
+      }
+    }, 1200);
     try {
       rec.stop();
     } catch {
@@ -163,6 +186,7 @@ function pickRecorderMimeType(preferred?: string): string | undefined {
 }
 
 export class WhisperApiAdapter implements SpeechInputAdapter {
+  readonly managesOwnMicStream = true;
   private getLanguage?: () => string;
   private endpoint: string;
   private preferredMimeType?: string;
@@ -265,6 +289,7 @@ export class WhisperApiAdapter implements SpeechInputAdapter {
         return;
       }
       this.stream = stream;
+      callbacks.onMediaStream?.(stream);
 
       const chosenMime = pickRecorderMimeType(this.preferredMimeType);
       const recorder = chosenMime

@@ -34,12 +34,17 @@ await test("REC-13: html[lang='hi-Latn'], zero BYOK UI in Settings diagnostics, 
     assert.equal(await page.locator("#api-key").count(), 0);
     assert.equal(await page.evaluate(() => sessionStorage.getItem("vyaparvani.key")), null);
 
-    // 3. Optional voice controls + ambiguous draft Clarify/Cancel + mixed order/udhaar entry
+    // 3. Voice controls (auto-dictation active without gate) + compact box OK button + clarify/cancel + mixed entry
     await page.getByRole("button", { name: "More voice options" }).click();
-    await page.getByLabel(/Optional Wispr Flow dictation/i).waitFor({ timeout: 5000 });
+    await page.getByText("Voice & Wispr dictation: Auto-active").waitFor({ timeout: 5000 });
 
     const input = page.locator("#typed");
-    const submitBtn = page.getByRole("button", { name: "Bhejiye" });
+    const submitBtn = page.getByRole("button", { name: "OK", exact: true });
+    const okBox = await submitBtn.boundingBox();
+    assert.ok(
+      okBox && okBox.width >= 44 && okBox.height >= 44 && okBox.width <= 80,
+      `OK fallback button must be compact box >= 44x44px, got ${JSON.stringify(okBox)}`,
+    );
     await input.fill("chawal bhej do");
     await submitBtn.click();
     const draftCard = page.locator("article", { hasText: "Ye entry pakki nahi hai" }).first();
@@ -120,7 +125,7 @@ await test("REC-13: edited?: boolean & No-edit accuracy KPI pill (clarify stays 
     assert.equal((await kpi.innerText()).trim(), "No-edit accuracy: —");
 
     const input = page.locator("#typed");
-    const submitBtn = page.getByRole("button", { name: "Bhejiye" });
+    const submitBtn = page.getByRole("button", { name: "OK", exact: true });
 
     // 1st entry: typed entry confirmed without edit -> 100% (1/1)
     await input.fill("5 kg chawal Gupta store ko bhej do");
@@ -190,7 +195,7 @@ await test("Voice resilience: 'kg chawal gupta ji ko bhejdo', inline card Update
 
     // 1. "kg chawal gupta ji ko bhejdo" keeps Gupta Ji + 0 kg chawal (rice) and clarifies inline
     await page.locator("#typed").fill("kg chawal gupta ji ko bhejdo");
-    await page.getByRole("button", { name: "Bhejiye" }).click();
+    await page.getByRole("button", { name: "OK", exact: true }).click();
 
     const guptaCard = page.locator("article", { hasText: "Gupta Ji" }).first();
     await guptaCard.waitFor({ timeout: 10000 });
@@ -246,7 +251,7 @@ await test("Voice resilience: 'kg chawal gupta ji ko bhejdo', inline card Update
 
     // Counter stays responsive and typed fallback works right after speech error
     await page.locator("#typed").fill("5 kg chawal Verma store ko bhej do");
-    await page.getByRole("button", { name: "Bhejiye" }).click();
+    await page.getByRole("button", { name: "OK", exact: true }).click();
     await page.locator("article", { hasText: "Verma Store" }).first().waitFor({ timeout: 10000 });
   } finally {
     await browser.close();
@@ -286,7 +291,7 @@ await test("Built-in microphone permission denial explains recovery and keeps ty
     const alert = page.getByRole("alert");
     await alert.getByText(/Allow it in browser site settings, reload, or type below/i).waitFor();
     await page.locator("#typed").fill("5 kg chawal Verma store ko bhej do");
-    await page.getByRole("button", { name: "Bhejiye" }).click();
+    await page.getByRole("button", { name: "OK", exact: true }).click();
     await page.locator("article", { hasText: "Verma Store" }).first().waitFor({ timeout: 10000 });
     console.log("PASS microphone permission denial gives browser recovery steps and typed fallback remains functional");
   } finally {
@@ -348,8 +353,6 @@ await test("P0-2: Mic meter visible while listening, barge-in cancels speech, 1-
     });
 
     await page.goto(base, { waitUntil: "networkidle" });
-    await page.getByRole("button", { name: "More voice options" }).click();
-    await page.getByLabel(/Optional Wispr Flow dictation/i).check();
     await page.getByRole("button", { name: "Start recording" }).click();
 
     await page.getByRole("meter", { name: "Mic audio level" }).waitFor({ timeout: 3000 });
@@ -393,7 +396,7 @@ await test("P0-3: Mute toggle persists vv.muted, confirm speaks summary once, Su
     assert.equal(await muteBtn.getAttribute("aria-pressed"), "false");
 
     await page.locator("#typed").fill("5 kg chawal Gupta store ko bhej do");
-    await page.getByRole("button", { name: "Bhejiye" }).click();
+    await page.getByRole("button", { name: "OK", exact: true }).click();
     const card = page.locator("article", { hasText: "Gupta Store" }).first();
     await card.getByRole("button", { name: "Confirm & save" }).click();
 
@@ -420,10 +423,38 @@ await test("P0-3: Mute toggle persists vv.muted, confirm speaks summary once, Su
     });
 
     await page.locator("#typed").fill("Sharma kirana se 300 wasooli");
-    await page.getByRole("button", { name: "Bhejiye" }).click();
+    await page.getByRole("button", { name: "OK", exact: true }).click();
     const card2 = page.locator("article", { hasText: "Sharma Kirana" }).first();
     await card2.getByRole("button", { name: "Confirm & save" }).click();
     assert.equal(await page.evaluate(() => window.__spoken.length), 0, "Muted confirm must stay silent");
+  } finally {
+    await browser.close();
+  }
+});
+
+await test("Dictation auto-processes without ticking Wispr checkbox, while slow manual typing waits for OK", async () => {
+  const browser = await launchBrowser();
+  try {
+    const context = await browser.newContext({ viewport: { width: 1024, height: 900 } });
+    const page = await context.newPage();
+    await page.goto(base, { waitUntil: "networkidle" });
+
+    // 1. Dictation/Wispr burst into #typed without touching More voice options or clicking OK
+    const input = page.locator("#typed");
+    await input.fill("2 kg dal Patel mart ko bhej do");
+    await page.locator("article", { hasText: "Patel Mart" }).first().waitFor({ timeout: 5000 });
+
+    // 2. Manual char-by-char typing waits instead of auto-submitting mid-thought
+    await input.click();
+    await input.type("3 kg atta Verma store ko", { delay: 75 });
+    await page.waitForTimeout(1500);
+    assert.equal(
+      await page.locator("article", { hasText: "Verma Store" }).count(),
+      0,
+      "Slow manual typing must not prematurely auto-submit without clicking OK",
+    );
+    await page.getByRole("button", { name: "OK", exact: true }).click();
+    await page.locator("article", { hasText: "Verma Store" }).first().waitFor({ timeout: 5000 });
   } finally {
     await browser.close();
   }
@@ -452,7 +483,7 @@ await test("Live-audit fixes: mobile lang popover fit, cash-order labels & Whats
 
     // Price-denominated non-credit order must NOT show "Ledger udhaar"
     await page.locator("#typed").fill("50 rupaye ka tel Gupta store ko bhej do");
-    await page.getByRole("button", { name: "Bhejiye" }).click();
+    await page.getByRole("button", { name: "OK", exact: true }).click();
     const cashPriceCard = page.locator("article", { hasText: "Gupta Store" }).first();
     await cashPriceCard.waitFor({ state: "visible" });
     await cashPriceCard.getByText("Cash amount entered: ₹50", { exact: false }).waitFor({ state: "visible" });
@@ -461,7 +492,7 @@ await test("Live-audit fixes: mobile lang popover fit, cash-order labels & Whats
 
     // Noisy/low-confidence draft requires clarification (Confirm & save disabled until clarified)
     await page.locator("#typed").fill("26 kg 4 kg bhe bhezda");
-    await page.getByRole("button", { name: "Bhejiye" }).click();
+    await page.getByRole("button", { name: "OK", exact: true }).click();
     const noisyCard = page.locator("article").first();
     await noisyCard.waitFor({ state: "visible" });
     assert.equal(
@@ -473,7 +504,7 @@ await test("Live-audit fixes: mobile lang popover fit, cash-order labels & Whats
 
     // Confirmed cash order quick WhatsApp link labels the catalog estimate correctly.
     await page.locator("#typed").fill("5 kg chawal Gupta Store ko bhej do");
-    await page.getByRole("button", { name: "Bhejiye" }).click();
+    await page.getByRole("button", { name: "OK", exact: true }).click();
     const orderCard = page.locator("article", { hasText: "Gupta Store" }).first();
     await orderCard.getByRole("button", { name: "Confirm & save" }).click();
     const waHref = await orderCard.getByRole("link", { name: "WhatsApp pe bhejein" }).getAttribute("href");

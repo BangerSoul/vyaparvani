@@ -580,11 +580,12 @@ function EntryCard({
                 {entry.type === "order" && entry.items.length > 0 && onOpenBill && (
                   <button
                     type="button"
-                    aria-label="Kaccha Bill"
+                    aria-label="Bill / Print"
+                    title="Open printable counter bill"
                     onClick={() => onOpenBill(entry)}
-                    className="min-h-11 rounded-xl border border-line bg-surface px-3.5 py-2 text-sm font-bold text-ink hover:bg-[#F3EDE0]"
+                    className="min-h-11 rounded-xl border border-ink/25 bg-white px-3.5 py-2 text-sm font-bold text-ink hover:bg-[#F3EDE0]"
                   >
-                    Parchi
+                    Bill / Print
                   </button>
                 )}
                 {onSpeak && (
@@ -630,9 +631,9 @@ function EntryCard({
                 target="_blank"
                 rel="noopener noreferrer"
                 aria-label="WhatsApp pe bhejein"
-                className="inline-flex min-h-11 items-center justify-center rounded-xl border border-[#B4DABF] bg-[#E5F3E8] px-4 py-2 text-sm font-bold text-[#1E6B38] hover:opacity-90"
+                className="inline-flex min-h-11 items-center justify-center rounded-xl border border-line bg-surface px-3.5 py-2 text-sm font-semibold text-inkSoft hover:bg-[#F3EDE0] hover:text-ink"
               >
-                WhatsApp Parchi ↗
+                WhatsApp ↗
               </a>
             </>
           ) : (
