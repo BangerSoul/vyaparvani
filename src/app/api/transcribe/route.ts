@@ -16,36 +16,36 @@ const TRANSCRIBE_TIMEOUT_MS = 20000;
 const WHISPER_PROMPTS: Record<string, { prompt: string; whisperLang?: string }> = {
   hinglish: {
     prompt:
-      "5 kg chawal Gupta Store ko bhej do, atta, dal, chini, tel, namak, surf, packet, peti, darjan, udhaar, wasooli, bhejo.",
+      "5 kg chawal Gupta Store ko bhej do, chawal ka stock 200 kg kar do, Samir Bhai ka udhaar 49000 se 20000 kar do, Ashok account minus 7000, atta, dal, chini, tel, namak, surf, packet, peti, darjan, udhaar, wasooli, khata.",
   },
   hindi: {
     prompt:
-      "५ किलो चावल गुप्ता स्टोर को भेज दो, आटा, दाल, चीनी, तेल, नमक, सर्फ, उधार, वसूली।",
+      "५ किलो चावल गुप्ता स्टोर को भेज दो, चावल का स्टॉक 200 kg कर दो, समीर भाई का उधार 49000 से 20000 कर दो, अकाउंट में से 7000 माइनस कर दो, आटा, दाल, चीनी, तेल, नमक, सर्फ, उधार, वसूली, खाता।",
     whisperLang: "hi",
   },
   kannada: {
     prompt:
-      "akki, sakkare, bele, enne, uppu, haalu, tuppa, kg, packet, Gupta Store, Sharma Kirana, kalisi, kodi.",
+      "ಅಕ್ಕಿ, ಬೇಳೆ, ಸಕ್ಕರೆ, ಎಣ್ಣೆ, ಉಪ್ಪು, ಹಾಲು, ತುಪ್ಪ, ಕಿಲೋ, ಪ್ಯಾಕೆಟ್, ಖಾತೆ, ಅಕೌಂಟ್, ಸಾಲ, ಉಧಾರ್, ಬಾಕಿ, ವಸೂಲಿ, ಪ್ಲಸ್, ಮೈನಸ್, ಸ್ಟಾಕ್ 200 ಕಿಲೋ, ಅಣ್ಣ, ಅಂಗಡಿ, Gupta Store, Sharma Kirana, ಕಳುಹಿಸಿ, ಕೊಡಿ.",
     whisperLang: "kn",
   },
   tamil: {
     prompt:
-      "arisi, sakkarai, paruppu, ennai, uppu, paal, kg, packet, Sharma Store, Verma Store, anuppunga.",
+      "அரிசி, சர்க்கரை, பருப்பு, எண்ணெய், உப்பு, பால், கிலோ, பாக்கெட், கடன், பாக்கி, வசூல், கணக்கு, ஸ்டாக், Sharma Store, Verma Store, அனுப்புங்க.",
     whisperLang: "ta",
   },
   telugu: {
     prompt:
-      "biyyam, panchadara, pappu, noone, uppu, paalu, kg, Gupta Store, Reddy Kirana, pampandi.",
+      "బియ్యం, పంచదార, పప్పు, నూనె, ఉప్పు, పాలు, కిలో, ప్యాకెట్, ఖాతా, అకౌంట్, ఖాతాలో ప్లస్ చేయి, అప్పు, బాకీ, వసూలి, తీసేయి, తగ్గించు, స్టాక్, అన్న, గారు, Gupta Store, Reddy Kirana, Khizar anna khata lo 10000 plus cheyi, పంపండి.",
     whisperLang: "te",
   },
   marathi: {
     prompt:
-      "tandul, sakhar, dal, tel, kg, Sharma Store, Patel Mart, pathva, dya.",
+      "तांदूळ, साखर, डाळ, तेल, किलो, खाते, उधार, वसूली, स्टॉक, Sharma Store, Patel Mart, पाठवा, द्या.",
     whisperLang: "mr",
   },
   english: {
     prompt:
-      "2 kg rice and 1 litre oil to Patel Mart, sugar, flour, soap, credit, payment received.",
+      "2 kg rice and 1 litre oil to Patel Mart, set rice stock to 200 kg, sugar, flour, soap, khata credit, minus 7000, payment received.",
     whisperLang: "en",
   },
 };

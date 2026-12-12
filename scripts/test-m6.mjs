@@ -45,6 +45,13 @@ async function runApiChecks() {
       qty: 3,
     },
     {
+      utterance: "ఖిజార్ అన్న ఖాతాలో 10000 ప్లస్ చేయి",
+      lang: "telugu",
+      party: "Khizar Anna",
+      productSub: "",
+      qty: 0,
+    },
+    {
       utterance: "शर्मा स्टोर ला 2 किलो साखर पाठवा",
       lang: "marathi",
       party: "Sharma Store",
@@ -65,14 +72,18 @@ async function runApiChecks() {
       entry.party === c.party,
       `expected party=${c.party}, got ${entry.party} for "${c.utterance}"`,
     );
-    assert(
-      entry.items?.[0]?.product?.toLowerCase().includes(c.productSub),
-      `expected product containing ${c.productSub}, got ${JSON.stringify(entry.items)}`,
-    );
-    assert(
-      entry.items?.[0]?.quantity === c.qty,
-      `expected qty=${c.qty}, got ${entry.items?.[0]?.quantity}`,
-    );
+    if (c.productSub) {
+      assert(
+        entry.items?.[0]?.product?.toLowerCase().includes(c.productSub),
+        `expected product containing ${c.productSub}, got ${JSON.stringify(entry.items)}`,
+      );
+      assert(
+        entry.items?.[0]?.quantity === c.qty,
+        `expected qty=${c.qty}, got ${entry.items?.[0]?.quantity}`,
+      );
+    } else {
+      assert(entry.type === "ledger" && entry.amount === 10000, `expected ledger 10000, got ${JSON.stringify(entry)}`);
+    }
     console.log(`PASS  API regional [${c.lang}]: ${c.utterance}`);
   }
 }
