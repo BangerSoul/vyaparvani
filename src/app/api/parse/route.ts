@@ -135,6 +135,28 @@ export async function POST(req: NextRequest) {
     const demoFallback = !existingEntry ? parseDemoUtterance(utterance)[0] : null;
     return list.map((entry, idx) => {
       let next = entry;
+      // Backfill party deterministically if the cloud model omitted a clear single-entry customer name.
+      if (
+        list.length === 1 &&
+        idx === 0 &&
+        demoFallback &&
+        !next.party.trim() &&
+        demoFallback.party.trim() &&
+        next.type === demoFallback.type &&
+        demoFallback.confidence >= 0.7
+      ) {
+        const remainingMissing = next.missing.filter((m) => m !== "party");
+        next = {
+          ...next,
+          party: demoFallback.party,
+          missing: remainingMissing,
+          confidence:
+            remainingMissing.length === 0
+              ? Math.max(next.confidence, demoFallback.confidence)
+              : next.confidence,
+          clarification: remainingMissing.length === 0 ? "" : next.clarification,
+        };
+      }
       if (knownPartyNames.length > 0 && next.party.trim()) {
         const canonical = findCanonicalPartyName(next.party, knownPartyNames);
         if (canonical && canonical !== next.party) {
