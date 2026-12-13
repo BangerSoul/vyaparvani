@@ -141,7 +141,7 @@ export default function AskAiSheet({
         <div
           aria-hidden="true"
           onClick={() => onToggle(false)}
-          className="fixed inset-0 z-30 bg-ink/40 backdrop-blur-[2px] print:hidden"
+          className="fixed inset-0 z-30 bg-ink/35 print:hidden"
         />
       )}
 
@@ -149,7 +149,7 @@ export default function AskAiSheet({
         <section
           role="dialog"
           aria-label="Ask AI Actions and Suggestions"
-          className="animate-sheet-up fixed bottom-[82px] right-3 left-3 z-40 mx-auto max-w-lg rounded-[18px] border-2 border-ink bg-white/[0.98] p-4 shadow-neo-lg backdrop-blur-lg print:hidden sm:left-auto sm:w-[430px]"
+          className="animate-sheet-up fixed bottom-[82px] right-3 left-3 z-40 mx-auto max-w-lg rounded-card border-2 border-ink bg-white p-4 shadow-neo-lg print:hidden sm:left-auto sm:w-[430px]"
         >
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
@@ -166,7 +166,7 @@ export default function AskAiSheet({
               type="button"
               aria-label="Close Ask AI"
               onClick={() => onToggle(false)}
-              className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-xl border-[1.5px] border-ink bg-surface text-sm font-bold text-ink hover:bg-white"
+              className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-xl border border-lineSoft bg-surface text-sm font-bold text-ink hover:border-ink hover:bg-white"
             >
               <CloseIcon size={16} />
             </button>
@@ -190,7 +190,7 @@ export default function AskAiSheet({
               onChange={(e) => setPrompt(e.target.value)}
               placeholder="Boliye ya likhein (jaise: Chawal rate, Confirm)…"
               disabled={disabled || parsing}
-              className="min-h-11 flex-1 rounded-xl border-[1.5px] border-ink bg-surface px-3 py-2 text-sm font-medium text-ink placeholder:text-inkSoft"
+              className="min-h-11 flex-1 rounded-xl border border-lineSoft bg-surface px-3 py-2 text-sm font-medium text-ink placeholder:text-inkSoft focus:border-ink"
             />
             <button
               type="button"
@@ -219,7 +219,7 @@ export default function AskAiSheet({
                 key={item.id}
                 type="button"
                 onClick={item.onClick}
-                className="flex min-h-12 flex-col items-start justify-center rounded-xl border-[1.5px] border-ink bg-surface/90 px-3 py-2 text-left text-sm transition-transform hover:-translate-y-0.5 hover:bg-white"
+                className="flex min-h-12 flex-col items-start justify-center rounded-xl border border-lineSoft bg-surface px-3 py-2 text-left text-sm transition-colors hover:border-ink hover:bg-white"
               >
                 <span className="font-bold text-ink">{item.title}</span>
                 <span className="w-full truncate text-xs font-medium text-inkSoft">
@@ -236,7 +236,7 @@ export default function AskAiSheet({
                 <button
                   type="button"
                   onClick={() => onSpeakAnswer(voiceAnswer.answer)}
-                  className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border-[1.5px] border-ink bg-white px-3 py-2 text-sm font-bold text-ink"
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-lineSoft bg-white px-3 py-2 text-sm font-bold text-ink hover:border-ink"
                 >
                   <VolumeIcon size={15} />
                   <span>Speak</span>
@@ -279,7 +279,7 @@ export default function AskAiSheet({
               </div>
             </div>
           ) : (
-            <div className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-lineSoft bg-surface px-3 py-2.5">
+            <div className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-lineSoft bg-surface px-3 py-2">
               <span className="text-xs font-semibold text-inkSoft">
                 MTD summary &amp; customer sorting inside Khaata
               </span>

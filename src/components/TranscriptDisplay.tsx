@@ -53,7 +53,7 @@ const TranscriptDisplay = forwardRef<TranscriptDisplayHandle, Props>(function Tr
       {hint && (
         <p
           role="status"
-          className="mt-2 rounded-lg border-[1.5px] border-ink bg-[#FEF3C7] px-3 py-2 text-sm font-medium leading-5 text-[#92400E]"
+          className="mt-2 rounded-lg border border-[#F59E0B] bg-[#FFFBEB] px-3 py-2 text-sm font-medium leading-5 text-[#92400E]"
         >
           {hint}
         </p>

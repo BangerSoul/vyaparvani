@@ -104,20 +104,20 @@ function EntryCard({
   const statusPill = (() => {
     if (!isConfirmed) {
       if (entry.ledgerAction === "payment_received") {
-        return { text: "Wasooli Draft", cls: "border border-ink bg-[#DCFCE7] text-[#047857]" };
+        return { text: "Wasooli Draft", cls: "border border-[#A7F3D0] bg-[#ECFDF5] text-[#047857]" };
       }
       if (entry.type === "ledger" || entry.ledgerAction === "credit_given") {
-        return { text: "Udhaar Draft", cls: "border border-ink bg-[#FEF3C7] text-[#B45309]" };
+        return { text: "Udhaar Draft", cls: "border border-[#FCD34D] bg-[#FFFBEB] text-[#B45309]" };
       }
-      return { text: "Order Draft", cls: "border border-ink bg-[#EFF6FF] text-[#1D4ED8]" };
+      return { text: "Order Draft", cls: "border border-[#BFDBFE] bg-[#EFF6FF] text-[#1D4ED8]" };
     }
     if (entry.ledgerAction === "payment_received") {
-      return { text: "✓ Saved · Wasooli", cls: "border border-ink bg-[#DCFCE7] text-[#047857]" };
+      return { text: "✓ Saved · Wasooli", cls: "border border-[#6EE7B7] bg-[#ECFDF5] text-[#047857]" };
     }
     if (entry.ledgerAction === "credit_given" || entry.type === "ledger") {
-      return { text: "✓ Saved · Udhaar", cls: "border border-ink bg-[#FFEDD5] text-saffronDeep" };
+      return { text: "✓ Saved · Udhaar", cls: "border border-[#FDBA74] bg-[#FFF7ED] text-saffronDeep" };
     }
-    return { text: "✓ Saved · Paid", cls: "border border-ink bg-[#DCFCE7] text-[#047857]" };
+    return { text: "✓ Saved · Paid", cls: "border border-[#6EE7B7] bg-[#ECFDF5] text-[#047857]" };
   })();
 
   function beginEdit() {
@@ -225,14 +225,12 @@ function EntryCard({
     <article
       aria-label={entry.type === "order" ? "Order entry" : "Udhaar entry"}
       className={[
-        "glass-neo-card rounded-card p-4 transition-all",
+        "neo-card rounded-card p-4 transition-all",
         isClarifying
-          ? "border-2 border-saffron ring-2 ring-saffron/25"
+          ? "border-2 border-saffron ring-2 ring-saffron/20"
           : isHighlighted
-            ? "border-2 border-emeraldPop ring-2 ring-emeraldPop/25"
-            : !isConfirmed
-              ? "border-[1.5px] border-ink bg-white/90"
-              : "",
+            ? "border-2 border-emeraldPop ring-2 ring-emeraldPop/20"
+            : "",
       ].join(" ")}
     >
       <div className="flex items-start justify-between gap-3">
@@ -588,7 +586,7 @@ function EntryCard({
                     aria-label="Bill / Print"
                     title="Open printable counter bill"
                     onClick={() => onOpenBill(entry)}
-                    className="min-h-11 rounded-xl border border-ink/25 bg-white px-3.5 py-2 text-sm font-bold text-ink hover:bg-[#F3EDE0]"
+                    className="min-h-11 rounded-xl border border-lineSoft bg-white px-3.5 py-2 text-sm font-bold text-ink hover:border-ink hover:bg-surface"
                   >
                     Bill / Print
                   </button>
@@ -598,7 +596,7 @@ function EntryCard({
                     type="button"
                     onClick={() => onSpeak(entry)}
                     aria-label="Speak entry summary"
-                    className="min-h-11 rounded-xl border border-line bg-surface px-3.5 py-2 text-sm font-bold text-ink hover:bg-[#F3EDE0]"
+                    className="min-h-11 rounded-xl border border-lineSoft bg-surface px-3.5 py-2 text-sm font-bold text-ink hover:border-ink"
                   >
                     Suniye
                   </button>
@@ -608,7 +606,7 @@ function EntryCard({
                   aria-label="More actions"
                   aria-expanded={showMore}
                   onClick={() => setShowMore((v) => !v)}
-                  className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-xl border border-line bg-surface px-3 py-2 text-sm font-bold text-ink hover:bg-[#F3EDE0]"
+                  className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-xl border border-lineSoft bg-surface px-3 py-2 text-sm font-bold text-ink hover:border-ink"
                 >
                   ⋯
                 </button>
@@ -617,14 +615,14 @@ function EntryCard({
                     <button
                       type="button"
                       onClick={beginEdit}
-                      className="min-h-11 rounded-xl border border-line bg-white px-3.5 py-2 text-sm font-bold text-ink hover:bg-[#F3EDE0]"
+                      className="min-h-11 rounded-xl border border-lineSoft bg-white px-3.5 py-2 text-sm font-bold text-ink hover:border-ink"
                     >
                       Edit
                     </button>
                     <button
                       type="button"
                       onClick={() => onDelete(entry.id)}
-                      className="min-h-11 rounded-xl border border-[#D8A49A] bg-[#F8E9E5] px-3.5 py-2 text-sm font-bold text-[#A03325] hover:opacity-90"
+                      className="min-h-11 rounded-xl border border-[#FCA5A5] bg-[#FEF2F2] px-3.5 py-2 text-sm font-bold text-[#991B1B] hover:border-[#DC2626]"
                     >
                       Delete
                     </button>
@@ -636,7 +634,7 @@ function EntryCard({
                 target="_blank"
                 rel="noopener noreferrer"
                 aria-label="WhatsApp pe bhejein"
-                className="inline-flex min-h-11 items-center justify-center rounded-xl border border-line bg-surface px-3.5 py-2 text-sm font-semibold text-inkSoft hover:bg-[#F3EDE0] hover:text-ink"
+                className="inline-flex min-h-11 items-center justify-center rounded-xl border border-lineSoft bg-surface px-3.5 py-2 text-sm font-semibold text-inkSoft hover:border-ink hover:text-ink"
               >
                 WhatsApp ↗
               </a>
@@ -647,7 +645,7 @@ function EntryCard({
                 <button
                   type="button"
                   onClick={beginEdit}
-                  className="min-h-11 rounded-xl border border-line bg-surface px-3.5 py-2 text-sm font-bold text-ink hover:bg-[#F3EDE0]"
+                  className="min-h-11 rounded-xl border border-lineSoft bg-surface px-3.5 py-2 text-sm font-bold text-ink hover:border-ink"
                 >
                   Edit
                 </button>
@@ -656,7 +654,7 @@ function EntryCard({
                     type="button"
                     onClick={() => onSpeak(entry)}
                     aria-label="Speak entry summary"
-                    className="min-h-11 rounded-xl border border-line bg-surface px-3.5 py-2 text-sm font-bold text-ink hover:bg-[#F3EDE0]"
+                    className="min-h-11 rounded-xl border border-lineSoft bg-surface px-3.5 py-2 text-sm font-bold text-ink hover:border-ink"
                   >
                     Suniye
                   </button>
@@ -664,7 +662,7 @@ function EntryCard({
                 <button
                   type="button"
                   onClick={() => onDelete(entry.id)}
-                  className="min-h-11 rounded-xl border border-line bg-surface px-3.5 py-2 text-sm font-bold text-[#A03325] hover:bg-[#F8E9E5]"
+                  className="min-h-11 rounded-xl border border-lineSoft bg-surface px-3.5 py-2 text-sm font-bold text-[#991B1B] hover:border-[#DC2626]"
                 >
                   Delete
                 </button>

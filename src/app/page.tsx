@@ -1864,7 +1864,7 @@ export default function Home() {
       <div className={billEntry ? "print:hidden" : ""}>
         {/* 1. Top Business Header */}
         <div className="mx-auto max-w-4xl px-3.5 pt-3.5 sm:px-6 print:hidden">
-          <header className="glass-neo-card relative z-20 flex items-start justify-between gap-2 rounded-card px-3 py-3 sm:items-center sm:px-5">
+          <header className="neo-card relative z-20 flex items-start justify-between gap-2 rounded-card px-3 py-3 sm:items-center sm:px-5">
             <div className="flex min-w-0 flex-1 items-center gap-2.5 sm:gap-3">
               {shopLogo ? (
                 <img
@@ -1916,14 +1916,14 @@ export default function Home() {
                               : "Saved on this device"}
                     </span>
                   </span>
-                  <span className="rounded-full border border-ink/25 bg-[#ECFDF5] px-2 py-0.5 text-[11px] font-bold text-emeraldPop">
+                  <span className="rounded-full border border-lineSoft bg-surface px-2 py-0.5 text-[11px] font-bold text-emeraldPop">
                     {storeBackend === "upstash"
                       ? "Cloud · Upstash"
                       : storeBackend === "turso"
                         ? "Cloud · Turso"
                         : "Local"}
                   </span>
-                  <span className="rounded-full border border-ink/25 bg-[#EFF6FF] px-2 py-0.5 text-[11px] font-bold text-cobalt">
+                  <span className="rounded-full border border-lineSoft bg-[#EFF6FF] px-2 py-0.5 text-[11px] font-bold text-cobalt">
                     Pro
                   </span>
                   {(syncStatus === "offline" ||
@@ -2006,7 +2006,7 @@ export default function Home() {
               aria-label="Aaj ka Hisaab"
               className="grid grid-cols-3 gap-2 sm:gap-3"
             >
-              <div className="glass-neo-card min-w-0 rounded-card px-2.5 py-2.5 sm:px-4 sm:py-3">
+              <div className="neo-card min-w-0 rounded-card px-2.5 py-2.5 sm:px-4 sm:py-3">
                 <div className="flex items-center justify-between gap-1">
                   <p className="truncate text-xs font-bold text-inkSoft sm:text-sm">Aaj Billed</p>
                   <span className="h-2 w-2 shrink-0 rounded-full bg-cobalt" />
@@ -2018,7 +2018,7 @@ export default function Home() {
                   Till Date ₹{mtdSummary.salesBilledTillDate}
                 </p>
               </div>
-              <div className="glass-neo-card min-w-0 rounded-card px-2.5 py-2.5 sm:px-4 sm:py-3">
+              <div className="neo-card min-w-0 rounded-card px-2.5 py-2.5 sm:px-4 sm:py-3">
                 <div className="flex items-center justify-between gap-1">
                   <p className="text-xs font-bold text-inkSoft sm:text-sm">Aaj Udhaar</p>
                   <span className="h-2 w-2 shrink-0 rounded-full bg-amberPop" />
@@ -2033,7 +2033,7 @@ export default function Home() {
                   Till Date ₹{mtdSummary.creditTillDate}
                 </p>
               </div>
-              <div className="glass-neo-card min-w-0 rounded-card px-2.5 py-2.5 sm:px-4 sm:py-3">
+              <div className="neo-card min-w-0 rounded-card px-2.5 py-2.5 sm:px-4 sm:py-3">
                 <div className="flex items-center justify-between gap-1">
                   <p className="truncate text-xs font-bold text-inkSoft sm:text-sm">Aaj Wasooli</p>
                   <span className="h-2 w-2 shrink-0 rounded-full bg-emeraldPop" />
@@ -2052,7 +2052,7 @@ export default function Home() {
         {/* 3. MIDDLE: Full-Width Edge-to-Edge Box Mic Card */}
         <section
           aria-label="Voice entry"
-          className="mt-3 w-full border-y-2 border-ink bg-white/90 py-3.5 shadow-[0_4px_0_rgba(17,24,39,0.08)] backdrop-blur-md sm:py-4 print:hidden"
+          className="mt-3 w-full border-y-[1.5px] border-ink bg-white py-3.5 sm:py-4 print:hidden"
         >
           <div className="mx-auto max-w-4xl px-3.5 sm:px-6">
             <div className="flex items-start gap-3 sm:gap-4">
@@ -2136,7 +2136,7 @@ export default function Home() {
                   </span>
                 </div>
 
-                <div className="rounded-xl border-[1.5px] border-ink/25 bg-surface/85 px-3 py-2">
+                <div className="rounded-xl border border-lineSoft bg-surface px-3 py-2">
                   <TranscriptDisplay
                     ref={transcriptBoxRef}
                     listening={listening}
@@ -2240,7 +2240,7 @@ export default function Home() {
                         }, delayMs);
                       }
                     }}
-                    className="min-h-12 w-full rounded-xl border-[1.5px] border-ink bg-white px-3.5 py-2.5 text-base text-ink placeholder:text-inkSoft"
+                    className="min-h-12 w-full rounded-xl border border-lineSoft bg-surface px-3.5 py-2.5 text-base text-ink placeholder:text-inkSoft focus:border-ink focus:bg-white"
                     placeholder={
                       clarifyingEntry
                         ? "Jawaab likhein (jaise: 5 kg Verma store)..."
@@ -2262,7 +2262,7 @@ export default function Home() {
                   type="button"
                   aria-expanded={showVoiceOptions}
                   onClick={() => setShowVoiceOptions((v) => !v)}
-                  className="min-h-12 shrink-0 rounded-xl border-[1.5px] border-ink bg-surface px-3.5 py-2 text-sm font-bold text-ink hover:bg-white"
+                  className="min-h-12 shrink-0 rounded-xl border border-lineSoft bg-white px-3.5 py-2 text-sm font-bold text-ink hover:border-ink hover:bg-surface"
                 >
                   {showVoiceOptions ? "Hide voice options" : "More voice options"}
                 </button>
@@ -2275,9 +2275,9 @@ export default function Home() {
               )}
 
               {showVoiceOptions && (
-                <div className="mt-3 space-y-3 rounded-xl border-[1.5px] border-ink bg-surface p-4 text-sm">
+                <div className="mt-3 space-y-3 rounded-xl border border-lineSoft bg-surface p-4 text-sm">
                   <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-                    <span className="inline-flex min-h-11 items-center gap-2 rounded-xl border-[1.5px] border-ink bg-[#DCFCE7] px-3 py-2 font-bold text-[#047857]">
+                    <span className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-[#6EE7B7] bg-[#ECFDF5] px-3 py-2 font-bold text-[#047857]">
                       Voice &amp; Wispr dictation: Auto-active
                     </span>
 
@@ -2405,7 +2405,7 @@ export default function Home() {
             <section
               role="region"
               aria-label="Voice assistant answer"
-              className="glass-neo-card mb-3.5 rounded-card p-4 print:hidden"
+              className="neo-card mb-3.5 rounded-card p-4 print:hidden"
             >
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
@@ -2469,7 +2469,7 @@ export default function Home() {
             <section
               role="region"
               aria-label="Confirm WhatsApp contact"
-              className="glass-neo-card mb-3.5 rounded-card border-emeraldPop bg-[#ECFDF5] p-4 print:hidden"
+              className="neo-card mb-3.5 rounded-card border-emeraldPop bg-[#ECFDF5] p-4 print:hidden"
             >
               <p className="text-xs font-extrabold uppercase tracking-wider text-emeraldPop">
                 WhatsApp Bill Confirmation
@@ -2545,7 +2545,7 @@ export default function Home() {
           {stockHydrated && lowStockItems.length > 0 && filter !== "stock" && filter !== "setup" && (
             <div
               aria-label="Low stock alert"
-              className="glass-neo-soft mb-3.5 flex flex-wrap items-center justify-between gap-2.5 rounded-card bg-[#FFF7ED] px-4 py-3 text-sm print:hidden"
+              className="neo-soft mb-3.5 flex flex-wrap items-center justify-between gap-2.5 rounded-card bg-[#FFF7ED] px-4 py-3 text-sm print:hidden"
             >
               <div className="flex flex-wrap items-center gap-2 font-bold text-saffronDeep">
                 {lowStockItems.map((item) => (
@@ -2603,10 +2603,10 @@ export default function Home() {
                         type="button"
                         onClick={() => setSubFilter(sf)}
                         className={[
-                          "min-h-11 rounded-full border-[1.5px] border-ink px-4 py-2 text-sm font-bold transition-colors",
+                          "min-h-11 rounded-full border px-4 py-2 text-sm font-bold transition-colors",
                           subFilter === sf
-                            ? "bg-ink text-white shadow-neo-sm"
-                            : "bg-white/85 text-inkSoft hover:text-ink",
+                            ? "border-[1.5px] border-ink bg-ink text-white shadow-neo-sm"
+                            : "border-lineSoft bg-white text-inkSoft hover:border-ink hover:text-ink",
                         ].join(" ")}
                       >
                         {sf === "all" ? "Sab" : sf === "order" ? "Orders" : "Udhaar / Wasooli"}
@@ -2635,7 +2635,7 @@ export default function Home() {
                 <div
                   role="status"
                   aria-label="Parsing draft"
-                  className="glass-neo-card mb-4 animate-pulse space-y-2 rounded-card p-4"
+                  className="neo-card mb-4 animate-pulse space-y-2 rounded-card p-4"
                 >
                   <div className="flex items-center justify-between">
                     <div className="h-4 w-28 rounded bg-lineSoft" />
@@ -2648,7 +2648,7 @@ export default function Home() {
 
               {!hydrated ? null : filter === "setup" ? (
                 <section aria-label="Setup" className="space-y-4">
-                  <div className="glass-neo-card rounded-card p-4 sm:p-5">
+                  <div className="neo-card rounded-card p-4 sm:p-5">
                     <h2 className="text-base font-extrabold text-ink">Business Profile &amp; Custom Logo</h2>
                     <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
                       <div className="flex-1">
@@ -2697,7 +2697,7 @@ export default function Home() {
                     </div>
                   </div>
 
-                  <div className="glass-neo-card rounded-card p-4 sm:p-5">
+                  <div className="neo-card rounded-card p-4 sm:p-5">
                     <h2 className="text-base font-extrabold text-ink">Counter Voice Language</h2>
                     <p className="mt-1 text-sm text-inkSoft">
                       Select primary language for voice recognition &amp; spoken confirmations:
@@ -2728,7 +2728,7 @@ export default function Home() {
                     </div>
                   </div>
 
-                  <div className="glass-neo-card rounded-card p-4 sm:p-5">
+                  <div className="neo-card rounded-card p-4 sm:p-5">
                     <div className="flex flex-wrap items-center justify-between gap-3">
                       <div>
                         <h2 className="text-base font-extrabold text-ink">Voice &amp; Oral Readback</h2>
@@ -2811,7 +2811,7 @@ export default function Home() {
                     </details>
                   </div>
 
-                  <div className="glass-neo-card flex flex-wrap items-center justify-between gap-3 rounded-card p-4 sm:p-5">
+                  <div className="neo-card flex flex-wrap items-center justify-between gap-3 rounded-card p-4 sm:p-5">
                     <div className="flex items-center gap-3">
                       <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border-[1.5px] border-ink bg-[#DCFCE7] text-emeraldPop">
                         <ShieldIcon size={18} />
@@ -2833,7 +2833,7 @@ export default function Home() {
                   {stockHydrated && (
                     <section
                       aria-label="Stock pulse"
-                      className="glass-neo-card rounded-card p-4 sm:p-5 print:hidden"
+                      className="neo-card rounded-card p-4 sm:p-5 print:hidden"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex flex-wrap items-center gap-2">
@@ -3017,10 +3017,10 @@ export default function Home() {
                             <div
                               key={item.sku}
                               className={[
-                                "rounded-card border-[1.5px] p-3.5 text-sm shadow-neo-sm",
+                                "rounded-card border p-3.5 text-sm",
                                 isLow
-                                  ? "border-saffron bg-[#FFF7ED]"
-                                  : "border-ink bg-surface",
+                                  ? "border-[1.5px] border-saffron bg-[#FFF7ED] shadow-neo-sm"
+                                  : "border-lineSoft bg-surface",
                               ].join(" ")}
                             >
                               <div className="flex items-center justify-between gap-1">
@@ -3075,7 +3075,7 @@ export default function Home() {
                   )}
 
                   {/* Day Close & Distributor Exports */}
-                  <div className="glass-neo-card space-y-4 rounded-card p-5">
+                  <div className="neo-card space-y-4 rounded-card p-5">
                     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-ink/20 pb-3">
                       <div>
                         <h2 className="text-base font-extrabold uppercase tracking-wider text-ink">
@@ -3242,7 +3242,7 @@ export default function Home() {
                     aria-label="MTD Summary"
                     className="grid grid-cols-3 gap-2 sm:gap-3"
                   >
-                    <div className="glass-neo-card min-w-0 rounded-card p-3 sm:p-3.5">
+                    <div className="neo-card min-w-0 rounded-card p-3 sm:p-3.5">
                       <p className="text-xs font-bold text-inkSoft">
                         Billing ({mtdSummary.monthLabel})
                       </p>
@@ -3250,7 +3250,7 @@ export default function Home() {
                         ₹{mtdSummary.billingMtd}
                       </p>
                     </div>
-                    <div className="glass-neo-card min-w-0 rounded-card p-3 sm:p-3.5">
+                    <div className="neo-card min-w-0 rounded-card p-3 sm:p-3.5">
                       <p className="text-xs font-bold text-inkSoft">
                         Udhaar ({mtdSummary.monthLabel})
                       </p>
@@ -3258,7 +3258,7 @@ export default function Home() {
                         ₹{mtdSummary.udhaarMtd}
                       </p>
                     </div>
-                    <div className="glass-neo-card min-w-0 rounded-card p-3 sm:p-3.5">
+                    <div className="neo-card min-w-0 rounded-card p-3 sm:p-3.5">
                       <p className="text-xs font-bold text-inkSoft">
                         Wasooli ({mtdSummary.monthLabel})
                       </p>
@@ -3272,7 +3272,7 @@ export default function Home() {
                   {displayedMtdCustomers.length > 0 && (
                     <section
                       aria-label="MTD Customer Ledger"
-                      className="glass-neo-card rounded-card p-3.5 sm:p-4"
+                      className="neo-card rounded-card p-3.5 sm:p-4"
                     >
                       <div className="mb-2 flex flex-wrap items-center justify-between gap-2 border-b border-ink/15 pb-2">
                         <span className="text-xs font-extrabold uppercase tracking-wider text-inkSoft">
@@ -3325,7 +3325,7 @@ export default function Home() {
                   )}
 
                   {displayedPartyBalances.length === 0 ? (
-                    <div className="glass-neo-card rounded-card p-8 text-center">
+                    <div className="neo-card rounded-card p-8 text-center">
                       <p className="text-base font-bold text-ink">
                         Abhi kisi party ka confirmed khata nahi hai.
                       </p>
@@ -3339,7 +3339,7 @@ export default function Home() {
                         <article
                           key={summary.partyKey}
                           aria-label={`Khata summary for ${summary.party}`}
-                          className="glass-neo-card rounded-card p-4"
+                          className="neo-card rounded-card p-4"
                         >
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <div>
@@ -3418,7 +3418,7 @@ export default function Home() {
                 </div>
               ) : filtered.length === 0 ? (
                 <div className="flex flex-col items-center justify-center py-10 text-center">
-                  <div className="glass-neo-soft grid h-12 w-12 place-items-center rounded-xl text-cobalt">
+                  <div className="neo-soft grid h-12 w-12 place-items-center rounded-xl text-cobalt">
                     <WaveIcon size={22} />
                   </div>
                   <p className="mt-3 text-base font-extrabold text-ink">Counter Ready</p>
@@ -3522,7 +3522,7 @@ export default function Home() {
         <nav
           role="tablist"
           aria-label="Filter entries"
-          className="fixed bottom-0 inset-x-0 z-30 border-t-[1.5px] border-ink bg-white/95 backdrop-blur-md print:hidden"
+          className="fixed bottom-0 inset-x-0 z-30 border-t-[1.5px] border-ink bg-white print:hidden"
         >
           <div className="mx-auto max-w-4xl px-2 py-1.5">
             <div className="relative grid grid-cols-4 gap-1">
