@@ -29,6 +29,8 @@ const MODEL_TIMEOUT_MS = 15000;
 const TOTAL_BUDGET_MS = 25000;
 const MIN_RETRY_ATTEMPT_MS = 1200;
 const MAX_429_RETRIES = 2;
+const MAX_TRANSIENT_RETRIES = 1;
+const TRANSIENT_BACKOFF_MS = 250;
 const BASE_BACKOFF_MS = 600;
 const LEGACY_KEY_HEADER = "x-openai-key";
 const KEY_HEADER = "x-api-key";
@@ -276,6 +278,10 @@ export async function POST(req: NextRequest) {
     }, voiceBudgetMs);
   });
 
+  // A provider 404 is usually a transient upstream/router fault (seen under parallel load),
+  // not a bad request. Retry it once, then degrade to the local parser instead of a 502.
+  let transientRetries = 0;
+
   const modelWork = (async (): Promise<NextResponse> => {
     for (let attempt = 0; attempt <= MAX_429_RETRIES; attempt++) {
       const remainingBudget = Math.min(TOTAL_BUDGET_MS, voiceBudgetMs) - (Date.now() - started);
@@ -366,6 +372,34 @@ export async function POST(req: NextRequest) {
             return buildDegradedResponse();
           }
           continue;
+        }
+
+        if (statusCode === 404 || statusCode === 408) {
+          if (transientRetries < MAX_TRANSIENT_RETRIES) {
+            transientRetries += 1;
+            const remainingAfterWait =
+              Math.min(TOTAL_BUDGET_MS, voiceBudgetMs) -
+              (Date.now() - started) -
+              TRANSIENT_BACKOFF_MS;
+            if (remainingAfterWait >= MIN_RETRY_ATTEMPT_MS) {
+              try {
+                await sleepWithAbort(TRANSIENT_BACKOFF_MS, combinedController.signal);
+              } catch {
+                return buildDegradedResponse();
+              }
+              continue;
+            }
+          }
+          console.warn(
+            JSON.stringify({
+              event: "provider_transient_error",
+              provider: resolved.provider,
+              statusCode,
+              retries: transientRetries,
+              degraded: true,
+            }),
+          );
+          return buildDegradedResponse();
         }
 
         return NextResponse.json(
