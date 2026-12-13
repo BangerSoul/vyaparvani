@@ -196,6 +196,122 @@ async function runUiChecks() {
   }
 }
 
+async function runVoiceKiranaWorkflowChecks() {
+  const browser = await launchBrowser();
+  try {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    const page = await context.newPage();
+    await page.addInitScript(() => {
+      window.__spokenM6 = [];
+      const proto = window.speechSynthesis && Object.getPrototypeOf(window.speechSynthesis);
+      if (proto) {
+        proto.getVoices = () => [{ name: "Hindi Default", lang: "hi-IN" }];
+        proto.cancel = () => {};
+        proto.speak = (u) => {
+          window.__spokenM6.push(u?.text || "");
+        };
+      }
+    });
+
+    await page.goto(base, { waitUntil: "networkidle" });
+    const input = page.locator("#typed");
+    const submitBtn = page.getByRole("button", { name: "OK", exact: true });
+    const answerRegion = page.getByRole("region", { name: "Voice assistant answer" });
+
+    // 1. "total Stocks Kithne he ?" asks which SKU -> follow-up "chawal" replies exact stock
+    await input.fill("total Stocks Kithne he ?");
+    await submitBtn.click();
+    await page.waitForFunction(() => {
+      const txt = document.querySelector('[aria-label="Voice assistant answer"]')?.textContent || "";
+      return txt.includes("8 SKUs") && /Kaunsa product ya SKU/i.test(txt);
+    });
+    await input.fill("chawal");
+    await submitBtn.click();
+    await page.waitForFunction(() => {
+      const txt = document.querySelector('[aria-label="Voice assistant answer"]')?.textContent || "";
+      return txt.includes("25 kg");
+    });
+
+    // 2. "Chawal Kithna Baki he ?" -> answers exact available stock (not Khata)
+    await input.fill("Chawal Kithna Baki he ?");
+    await submitBtn.click();
+    await page.waitForFunction(() => {
+      const txt = document.querySelector('[aria-label="Voice assistant answer"]')?.textContent || "";
+      return txt.includes("Chawal Kithna Baki he") && txt.includes("25 kg") && txt.includes("₹58");
+    });
+    console.log("PASS  UI Voice Q&A handles 'total Stocks Kithne he ?' follow-up & 'Chawal Kithna Baki he ?'");
+
+    // 3. Unlisted SKU "kya poha hai?" -> confirms missing & accepts voice qty + rate "10 kg rate 45"
+    await input.fill("kya poha hai?");
+    await submitBtn.click();
+    await answerRegion.getByRole("button", { name: /\+ Add .*poha.*SKU/i }).waitFor({ timeout: 5000 });
+    await input.fill("10 kg rate 45");
+    await submitBtn.click();
+    await page.getByRole("tab", { name: /Stock & Galla/i }).click();
+    await page.getByRole("tabpanel", { name: /Stock & Galla/i }).getByText("poha", { exact: true }).waitFor({ timeout: 5000 });
+    console.log("PASS  UI Unlisted SKU check offers & saves voice SKU qty + rate");
+
+    // 4. Voice rate change + voice SKU delete + Undo
+    await input.fill("chawal ka rate 65 kar do");
+    await submitBtn.click();
+    await page.waitForFunction(() => document.querySelector('input[aria-label="Rate chawal"]')?.value === "65");
+    await input.fill("poha sku delete kar do");
+    await submitBtn.click();
+    await page.waitForFunction(() => {
+      const panel = document.querySelector('[role="tabpanel"]');
+      return panel && !Array.from(panel.querySelectorAll("span")).some((s) => s.textContent?.trim() === "poha");
+    });
+    await page.getByRole("button", { name: "Undo stock change" }).click();
+    await page.getByRole("tabpanel", { name: /Stock & Galla/i }).getByText("poha", { exact: true }).waitFor({ timeout: 5000 });
+    console.log("PASS  UI Voice price update, SKU deletion, and Undo work");
+
+    // 5. Oral clarify prompt speaks without handsFree + voice "confirm" confirms draft
+    await page.getByRole("tab", { name: /Aaj ka Hisaab/i }).click();
+    await page.evaluate(() => {
+      window.__spokenM6 = [];
+    });
+    await input.fill("chawal bhej do");
+    await submitBtn.click();
+    await page.locator("article", { hasText: "Clarify kijiye" }).first().waitFor({ timeout: 10000 });
+    const clarifySpoken = await page.evaluate(() => window.__spokenM6.slice());
+    assert(clarifySpoken.some((s) => /chahiye|matra|kitna/i.test(s)), `Expected oral clarify speech, got: ${clarifySpoken.join(" | ")}`);
+
+    await input.fill("5 kg chawal Gupta store ko bhej do");
+    await submitBtn.click();
+    const guptaDraft = page.locator("article", { hasText: "Gupta Store" }).first();
+    await guptaDraft.getByRole("button", { name: "Confirm & save" }).waitFor({ timeout: 10000 });
+    await input.fill("confirm");
+    await submitBtn.click();
+    await guptaDraft.getByText("✓ Saved", { exact: false }).waitFor({ timeout: 5000 });
+    console.log("PASS  UI Oral clarify speech + voice 'confirm' action");
+
+    // 6. Voice party history ("what took / khata so far" vs no history) + WhatsApp contact confirmation
+    await input.fill("Gupta Store ne ab tak kya liya hai?");
+    await submitBtn.click();
+    await page.waitForFunction(() => {
+      const txt = document.querySelector('[aria-label="Voice assistant answer"]')?.textContent || "";
+      return txt.includes("Gupta Store") && txt.includes("5 kg chawal") && txt.includes("₹325");
+    });
+    await input.fill("Amit ne ab tak kya liya hai?");
+    await submitBtn.click();
+    await page.waitForFunction(() => {
+      const txt = document.querySelector('[aria-label="Voice assistant answer"]')?.textContent || "";
+      return txt.includes("Amit") && /koi bill ya khata record nahi hai/i.test(txt);
+    });
+
+    await input.fill("Gupta store ko bill WhatsApp pe bhejo");
+    await submitBtn.click();
+    const waConfirm = page.getByRole("region", { name: "Confirm WhatsApp contact" });
+    await waConfirm.waitFor({ timeout: 5000 });
+    await waConfirm.getByText(/Gupta Store/i).waitFor({ timeout: 5000 });
+    await waConfirm.getByRole("button", { name: "Cancel" }).click();
+    console.log("PASS  UI Voice party history + empty customer message + WhatsApp contact confirmation");
+  } finally {
+    await browser.close();
+  }
+}
+
 await runApiChecks();
 await runUiChecks();
+await runVoiceKiranaWorkflowChecks();
 console.log("\nAll M6 Pan-India & Voice Q&A checks passed!");
