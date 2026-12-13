@@ -624,7 +624,7 @@ def render_chart(cv: canvas.Canvas, slide: dict, _root: Path) -> None:
         )
         t2 = make_style("c2t", font="VV-Bold", size=10.5, leading=13, color=PALETTE["accent"])
         b2 = make_style("c2b", font="VV-Regular", size=10.0, leading=14, color=PALETTE["text"])
-        draw_para(cv, "Live gpt-4o-mini Eval", px2 + 14, cy + 11, panel_w - 28, t2)
+        draw_para(cv, "Cloud AI (Groq + Budget Guard)", px2 + 14, cy + 11, panel_w - 28, t2)
         draw_para(cv, comp.get("live", ""), px2 + 14, cy + 29, panel_w - 28, b2)
 
 
@@ -897,7 +897,7 @@ def build_deck(deck_path: Path, out_path: Path) -> None:
     cv = canvas.Canvas(str(out_path), pagesize=(PAGE_W, PAGE_H), pageCompression=1)
     cv.setTitle(deck.get("title", "VyaparVani"))
     cv.setAuthor("VyaparVani")
-    cv.setSubject("VyaparVani — Scaler x Wispr Flow Round 2 Deck")
+    cv.setSubject("VyaparVani — Scaler x Wispr Flow Finale Deck")
 
     total = len(slides)
     for idx, slide in enumerate(slides, start=1):

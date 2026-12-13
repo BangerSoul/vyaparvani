@@ -32,7 +32,7 @@ India's 13 million neighborhood kirana stores still hold ~88% of grocery retail,
 |---|---|
 | Regional & mixed Hinglish speech | Parses **Hinglish, Devanagari, Kannada, Tamil, Telugu & Marathi** (`"ondu kg akki"`, `"udhaar pe"`, `"500/- wasooli"`) |
 | Paper bill & udhaar calculation | Editable **SKU Rate Card** computes itemized bills & supports **1-tap Bill-to-Khata** or spoken `"udhaar pe bhej do"` |
-| "How much does Gupta Store owe?" | **Voice Q&A** answers balance, stock level & daily sale summaries on screen and aloud (`hi-IN` TTS) without making a draft |
+| "How much does Gupta Store owe?" | **Voice Q&A** answers balance, stock level & daily sale summaries on screen and aloud (localized browser TTS) without making a draft |
 | Hands-free order capture | One-tap built-in microphone (adaptive VAD + pause auto-stop) **and** auto-detected Wispr Flow / device dictation both auto-process spoken utterances without checkboxes; compact **`OK`** box serves as fallback for manual typing |
 | Private shop records | Shop-owner writes are authenticated; public QR sharing and all Live View reads are disabled |
 | Zero API key / poor shop Wi-Fi | Starts cleanly with the **Offline Local Parser**, optional external dictation, and **PWA offline cache** |
@@ -41,11 +41,20 @@ India's 13 million neighborhood kirana stores still hold ~88% of grocery retail,
 
 ## Core Capabilities
 
-- **Server AI + Offline Local Backup:** Uses **Groq** (`GROQ_API_KEY` → `openai/gpt-oss-20b` with `qwen/qwen3.8-27b` fallback + `whisper-large-v3-turbo`) as the default server-managed cloud provider (with optional Gemini or OpenAI server fallback), requiring zero user API keys in the browser. Automatically degrades to the deterministic pan-India rule parser (`96/96` exact match) offline or on slow responses.
-- **Pan-India Languages & Voice Q&A:** Supports Hinglish, Hindi Devanagari, Kannada (`ಅಕ್ಕಿ`/`akki`), Tamil (`அரிசி`/`arisi`), Telugu (`బియ్యం`/`biyyam`), and Marathi (`साखर`/`sakhar`). Asking *"Gupta store ka kitna baki hai?"*, *"Chawal kitna bacha hai?"*, or *"Aaj ki total sale aur hisaab batao"* renders an instant answer card + voice readback.
+- **Target Beachhead & Expansion:** Focused on **single-counter neighborhood kirana & provision stores** handling high-frequency repeat credit (*Khata*), loose weights, and phone/WhatsApp rush orders — with the same counter flow fitting paan shops, stationery counters, and small FMCG micro-distributors.
+- **Server AI + Offline Local Backup:** Uses **Groq** (`GROQ_API_KEY` → `openai/gpt-oss-20b` with `qwen/qwen3.8-27b` fallback + `whisper-large-v3-turbo`) as the default server-managed cloud provider (with optional Gemini or OpenAI server fallback), requiring zero user API keys in the browser. Races a `2400ms` voice budget with `404`/`408` transient retry, `429` exponential backoff, and automatic degradation to the deterministic pan-India rule parser (`96/96` exact match) offline or on slow responses.
+- **Pan-India Languages, Voice Q&A & Regional Accuracy:** Supports Hinglish, Hindi Devanagari, Kannada (`ಅಕ್ಕಿ`/`akki`), Tamil (`அரிசி`/`arisi`), Telugu (`బియ్యం`/`biyyam`), Marathi (`साखर`/`sakhar`), and English — backed by Brahmic script transliteration, per-language Whisper vocabulary prompts, and localized speech readback. Asking *"Gupta store ka kitna baki hai?"*, *"Chawal kitna bacha hai?"*, or *"Aaj ki total sale aur hisaab batao"* renders an instant answer card + spoken reply.
+- **Smart Khata Reconciliation & Stock `Set` + Undo:** Parses `<from> se <to> kar do` net adjustments (*"Samir Bhai ka udhaar 49,000 se 20,000 kar do"* → `Wasooli ₹29,000`), regional additions/subtractions (*"Ashok k account me se 7000 minus kardo"*, Telugu *"Khizar anna khata lo 10000 plus cheyi"*), phonetic canonical party matching (`findCanonicalPartyName` + `reconcileEntries`), and stock `set` vs `add` (*"chawal ka stock 200 kg kar do"*, including `"Store k"` ASR repair) with an inline **1-tap `Undo`** toast.
 - **SKU Rate Card, Empty Add SKU & Printable Kaccha Bill:** Default prices per SKU with inline live rate editing (`₹/unit`), clean **`+ Add SKU`** (empty Item name, Qty & Rate boxes with clear external labels), auto-computed order bills, **`Add ₹... to Khata`**, and **`Bill / Print`** opening a print-isolated professional **Kaccha Bill** sheet (Business Name letterhead, `# | Item | Qty | Rate | Amount` table, signatory footer, **`Print Bill`**, **`Download PNG`**, and secondary **`WhatsApp`**). The bill distinguishes estimates from entered amounts and states it is not a tax invoice.
-- **Khata & Stock Pulse:** Signed party ledger (`Credit` vs `Wasooli`), 1-tap settlement, real-time stock deductions on confirmation, low-stock pills + WhatsApp distributor reorder, and `No-edit accuracy` live KPI tracking.
-- **Private Sync & Offline PWA:** Authenticated shop-owner writes to `/api/store` (`local-json` by default; optional Upstash Redis or Turso HTTP drivers for cloud deployments) and a PWA service worker (`public/sw.js`). Public reads, legacy/signed Live View URLs, and share-link creation return unavailable.
+- **Khata Safety, Stock Pulse & Private Sync:** Review-first draft cards (never mutates ledgers silently), signed party ledger (`Credit` vs `Wasooli`), 1-tap settlement, real-time stock deductions with confirmed-order delete rollback, low-stock pills + WhatsApp distributor reorder, `No-edit accuracy` KPI tracking, authenticated owner `PUT /api/store` (`local-json`, Upstash Redis, or Turso), and PWA offline cache (`public/sw.js`). Public reads, `/live` views, and share links remain disabled (`410`).
+
+### Measured Unit Economics (CPS — Cost Per Store / Month)
+
+Measured from live Groq `openai/gpt-oss-20b` token telemetry (`~2,250` input / `~140` output tokens per parse at `$0.17/1M` input, `$0.36/1M` output), Groq `whisper-large-v3-turbo` (`$0.04/hr`), and Upstash Pay-As-You-Go (`$0.20/100k` commands):
+
+- **Per Cloud Utterance:** `~$0.00043` (`~₹0.037`) NL parse + `~$0.000044` (`~₹0.004` per 4s Whisper clip). Browser Web Speech & the `96/96` local parser cost `₹0`.
+- **Variable CPS:** **`~₹123/store/mo`** (`~$1.45/mo`) at heavy `100` full-cloud entries/day (`3,000/mo`, plus ~`9,000` Upstash cmds ≈ `₹1.5/mo`); **`~₹45–₹60/store/mo`** in realistic Web Speech + local hybrid usage (`~60` entries/day).
+- **Pricing Model:** **₹0** Offline / Browser-Speech Starter · **₹99–₹149/mo** Cloud AI Pro · **₹499–₹999/mo** FMCG Distributor channel tier (sponsoring linked retail counters).
 
 ---
 
@@ -165,7 +174,7 @@ GROQ_API_KEY=gsk_... node scripts/eval-audio.mjs http://127.0.0.1:3000
 ## Counter Workflow
 
 1. **Multi-Language & Auto-Credit Order:** Speak *"Gupta store ko 5 kg chawal udhaar pe bhej do"* or *"ಗುಪ್ತಾ ಸ್ಟೋರ್ ಗೆ 3 ಕಿಲೋ ಸಕ್ಕರೆ ಕೊಡಿ"* → billed automatically from the SKU Rate Card (`₹58/kg = ₹290`), stock deducted, Khata credited on Confirm.
-2. **Voice Q&A:** Ask *"Gupta store ka kitna baki hai?"* or *"Chawal kitna bacha hai?"* → instant on-screen answer card + `hi-IN` spoken response without creating a draft.
+2. **Voice Q&A:** Ask *"Gupta store ka kitna baki hai?"* or *"Chawal kitna bacha hai?"* → instant on-screen answer card + localized spoken response without creating a draft.
 3. **Printable Bill & Clarify:** Tap **Bill / Print** on a confirmed entry to open the print-isolated **Kaccha Bill** invoice sheet (**Print Bill**, **Download PNG**, secondary **WhatsApp**); or trigger **Clarify kijiye** on `"chawal bhej do"` to patch an incomplete draft in place.
 4. **Day Close & Private Records:** Download the **Day Close CSV**. Counter data remains in the shop owner's authenticated workspace; there is no public QR or Live View sharing.
 
@@ -223,7 +232,7 @@ vyaparvani/
 
 ## Known Limitations
 
-- **Real phone audio WER pending field recording:** `eval/audio/` currently includes 6 synthetic WAV placeholders (`--transcripts` passes `6/6` in CI); replace/append real counter recordings to measure live Whisper WER.
+- **Field Validation & Noisy-Device Acoustics Pending:** `eval/audio/` ships 6 synthetic WAV placeholders (`--transcripts` passes `6/6` in CI); Day-30 counter retention, noisy rush-hour bazaar WER on budget ₹6k–₹8k phones, and distributor co-pay willingness remain open field experiments.
 - **Public Live View and QR sharing:** disabled. Legacy shop-only links, previously signed links, and new share requests do not return shop data.
 - **Serverless persistence without Redis/Turso:** On Vercel without `UPSTASH_REDIS_REST_*` or `TURSO_*` env vars, `/api/store` stores snapshots in ephemeral container `/tmp` (`local-json`); local `docker compose up` persists in the container filesystem.
 - **Browser speech support and permissions:** Speech recognition and microphone access vary by browser, language, HTTPS, and permission settings. When browser speech is unavailable or stalls, the app automatically falls over to configured server-side Whisper; if microphone permission is denied, allow it in browser site settings or type in the counter box. External dictation apps (such as Wispr Flow or OS voice typing) focused into the counter box auto-process on utterance bursts/pauses without needing a toggle checkbox, while slow manual typing uses **`OK`** / `Enter`. Hands-free readback is opt-in.

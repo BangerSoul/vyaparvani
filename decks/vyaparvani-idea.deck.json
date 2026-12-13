@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "title": "VyaparVani — build for the way India talks",
+  "title": "VyaparVani — Scaler x Wispr Finale",
   "theme": {
     "background": "#FAF6EE",
     "surface": "#FFFFFF",
@@ -15,67 +15,67 @@
   "slides": [
     {
       "layout": "cover",
-      "kicker": "Wispr x Scaler Hackathon — Round 3 Finale",
+      "kicker": "Scaler × Wispr Finale · India Runs on Voice",
       "title": "VyaparVani",
-      "subtitle": "Bolo, samajh gaya, likh diya. A voice-first counter, billing, khata, and stock product for India's kirana stores — zero-key ready.",
+      "subtitle": "Bolo, samajh gaya, likh diya. Voice-first billing, Khata, stock & printable Kaccha Bills for single-counter kiranas — live on Groq + Upstash.",
       "chips": [
-        { "label": "Pan-India (7 Languages)", "tone": "accent" },
-        { "label": "VAD + Multi-Turn + Q&A", "tone": "accent2" },
-        { "label": "96/96 Golden Eval", "tone": "neutral" }
+        { "label": "7 Languages + Hinglish", "tone": "accent" },
+        { "label": "2.4s Budget + 96/96 Backup", "tone": "accent2" },
+        { "label": "~₹123/mo Max Cloud CPS", "tone": "neutral" }
       ],
-      "notes": "Demonstrate the counter: speak an order or regional phrase, review the draft, confirm it, then show auto-billing, branded Kaccha Bill, and Voice Q&A."
+      "notes": "Start with the live counter at https://vyaparvani-iota.vercel.app: speak an order or Khata adjustment, review the draft, confirm, and open the print-isolated Kaccha Bill."
     },
     {
       "layout": "statement",
-      "kicker": "The problem",
-      "title": "Kirana owners keep stock and udhaar in their heads",
-      "highlight": "in their heads",
-      "body": "13 million neighborhood stores run on notebooks and memory — text-heavy apps interrupt service, so they go unused. [1]",
-      "notes": "The competition isn't other apps; it's the notebook and memory. Anything that demands typing mid-transaction loses to them.",
+      "kicker": "25% · Problem & User Focus",
+      "title": "Single-counter kiranas lose udhaar in rush hours",
+      "highlight": "lose udhaar in rush hours",
+      "body": "Beachhead: single-counter kirana & provision owners handling loose weights, WhatsApp lists & repeat Khata daily (expandable to pan shops, stationery & small FMCG distributors). Primary field shop interviews in progress before finale evaluation. [1]",
+      "notes": "Clarify exact beachhead user (not 'everyone'): 1-person kirana counters can't stop weighing goods to type POS forms. Note honestly what primary field validation is completed/ongoing today.",
       "sources": [
         { "title": "Invest India — Modernization of Kirana Stores in India (2021)", "url": "https://www.investindia.gov.in/team-india-blogs/modernization-kirana-stores-india" }
       ]
     },
     {
       "layout": "stats",
-      "title": "Informal retail is the market, not the fringe",
-      "body": "Kiranas still hold ~88% of Indian retail, and stores are closing under quick-commerce pressure — the cost of doing nothing is rising. [1][2]",
+      "title": "13M kiranas hold ~88% retail under rising leaks",
+      "body": "Every evening rush creates missed credit entries, handwritten pricing errors, and unrecorded stock drops — while form-heavy POS apps go unused. [1][2]",
       "stats": [
-        { "value": "13M", "label": "kirana and neighborhood stores in India" },
-        { "value": "88%", "label": "of retail is unorganized / informal" },
-        { "value": "$608B", "label": "Indian grocery retail in 2020 (Forrester)" },
-        { "value": "2 lakh", "label": "stores claimed closed in 2024 under quick-commerce pressure" }
+        { "value": "13M", "label": "kirana stores in India (primary retail beachhead)" },
+        { "value": "88%", "label": "of Indian grocery retail remains unorganized" },
+        { "value": "$608B", "label": "Indian grocery market opportunity (Forrester)" },
+        { "value": "2 lakh", "label": "stores reported closed in 2024 under quick-commerce pressure" }
       ],
       "sources": [
         { "title": "Invest India — Modernization of Kirana Stores in India (2021)", "url": "https://www.investindia.gov.in/team-india-blogs/modernization-kirana-stores-india" },
         { "title": "The Hindu BusinessLine — AICPDF on kirana closures (Oct 2024)", "url": "https://www.thehindubusinessline.com/companies/aicpdf-claims-rise-of-quick-commerce-economic-pressures-have-led-to-kirana-store-closures/article68805343.ece" }
       ],
-      "notes": "The pressure point: quick commerce is eating top-up purchases. Digitized billing and khata help kiranas compete without slowing the counter."
+      "notes": "Quick commerce wins on speed & digital receipts; VyaparVani gives traditional kiranas instant voice billing & clean Khata without slowing the counter."
     },
     {
       "layout": "split",
-      "title": "Speak in 6 languages, run the whole counter",
-      "body": "VyaparVani turns spoken Hinglish, Devanagari, Kannada, Tamil, Telugu, or Marathi into reviewable orders, Khata balances, low-stock alerts, branded Kaccha Bills, Day Close registers, and Voice Q&A answers.",
+      "title": "Voice-first counter: Bills, Khata, Stock & Kaccha Bills",
+      "body": "Speak in Hinglish, Hindi, Kannada, Tamil, Telugu, Marathi, or Indian English. Every entry lands as a reviewable draft — never silent ledger writes.",
       "bullets": [
-        "Multi-AI: Groq Llama 3.3, Gemini 2.5 Flash, OpenAI & Demo (₹0)",
-        "SKU Rate Card, Auto-Billing, Kaccha Bill & Day Close CSV",
-        "Voice Q&A for party balance, stock levels & daily sales + TTS",
-        "Authenticated shop-owner persistence, PWA offline cache & Docker"
+        "1-tap VAD Mic + auto-dictation (no checkboxes) + compact OK fallback",
+        "Khata range math ('49k se 20k kar do') & phonetic party merge",
+        "Stock 'set' vs 'add' + 'Store k' ASR repair + 1-tap Undo toast",
+        "Branded print-isolated Kaccha Bill (1520px PNG + WhatsApp) & CSV"
       ],
       "image": "decks/assets/ui-screenshot.png",
-      "imageCaption": "Counter Desk UI — Aaj ka Hisaab, Rate Card billing, branded Kaccha Bill",
-      "notes": "Walk through the product: Business Name setting, built-in voice input and typed fallback, Stock & Rate Card, Aaj ka Hisaab, entries, Khata, and Day Close register."
+      "imageCaption": "Production Counter UI (1b1daf7) — Draft clarify guard, Aaj ka Hisaab & Kaccha Bill",
+      "notes": "Show how Business Name, SKU Rate Card, low-stock alerts, and clarify-in-place work together cleanly for senior shopkeepers (>=44px touch targets)."
     },
     {
       "layout": "diagram",
-      "title": "Four steps, under ten seconds at the counter",
+      "title": "Speak → Hybrid Parse → Review Draft → Print & Sync",
       "diagram": {
         "kind": "flow",
         "nodes": [
-          { "id": "speak", "label": "Boliye", "body": "Built-in mic or typing", "icon": "phone" },
-          { "id": "parse", "label": "Understand", "body": "6 languages + Q&A + zod", "icon": "cpu" },
-          { "id": "review", "label": "Bill & Check", "body": "SKU rates, clarify, TTS", "icon": "eye" },
-          { "id": "save", "label": "Confirm & Sync", "body": "Khata, stock, branded Kaccha Bill", "icon": "check" }
+          { "id": "speak", "label": "Boliye", "body": "RMS VAD mic, barge-in & OS dictation", "icon": "phone" },
+          { "id": "parse", "label": "Hybrid Parse", "body": "Groq 2.4s budget + 96/96 engine", "icon": "cpu" },
+          { "id": "review", "label": "Review", "body": "Canonical Khata, rates & clarify", "icon": "eye" },
+          { "id": "save", "label": "Confirm & Print", "body": "Upstash sync, Undo & Kaccha Bill", "icon": "check" }
         ],
         "edges": [
           { "from": "speak", "to": "parse" },
@@ -84,93 +84,93 @@
         ],
         "highlight": "parse"
       },
-      "notes": "Built-in mic or typing -> Multi-provider AI or offline rule parser (Hinglish, Hindi, Kannada, Tamil, Telugu, Marathi) -> Review a rate-card bill or Voice Q&A card -> Explicit confirmation updates Khata and stock; branded Kaccha Bill can be printed, downloaded, or shared via WhatsApp."
-    },
-    {
-      "layout": "chart",
-      "title": "Measured across 96 cases, 6 audio clips & 1ms latency",
-      "body": "96 golden utterances across 7 languages (Hinglish, Hindi, Kannada, Tamil, Telugu, Marathi, English), Voice Q&A & continuations — 100% exact match in Demo mode. Measured N=30 parse latency: 1ms server p50 / 3ms client RTT, bounded by a 1400ms voice budget; audio harness passes 6/6 synthetic clips (--transcripts). [1]",
-      "chart": {
-        "type": "bar",
-        "labels": ["Orders & Cont (n=60)", "Ledger (n=15)", "Mixed & Q&A (n=12)", "Safety / clarify (n=9)"],
-        "series": [{ "name": "Demo Regex Eval", "values": [100, 100, 100, 100] }],
-        "unit": "% exact-match",
-        "highlight": 2,
-        "comparison": {
-          "demo": "96/96 (100%), N=30 server p50=1ms / RTT p50=3ms, audio --transcripts 6/6",
-          "live": "Multi-provider --llm harness (Groq / Gemini / OpenAI) + 1400ms voice budget"
-        }
-      },
-      "sources": [
-        { "title": "VyaparVani 96-case eval, N=30 bench-latency & 6-clip audio harness, Dec 2026", "url": "https://github.com/BangerSoul/vyaparvani" }
-      ],
-      "notes": "96/96 exact-match (100%) across 7 languages + continuations, N=30 latency p50=1ms server / 3ms RTT, audio eval 6/6 synthetic manifest (--transcripts)."
+      "notes": "End-to-end voice completion: one sentence triggers Web Speech or Groq Whisper ASR -> openai/gpt-oss-20b + deterministic fallback -> draft card + localized TTS confirmation -> synced ledger & invoice."
     },
     {
       "layout": "features",
-      "title": "What the finished product ships",
+      "title": "What we built on top of the APIs (not just a wrapper)",
       "items": [
-        { "icon": "phone", "title": "VAD Mic, Chimes & 7 Languages", "body": "1.2s RMS silence auto-stop, WAV chimes, barge-in cancel & localized TTS." },
-        { "icon": "cpu", "title": "1.4s Budget & Continuations", "body": "Voices race 1400ms budget to demo fallback; multi-turn 'aur 2 kilo chini' merges in place." },
-        { "icon": "message", "title": "SKU Rate Card & Kaccha Bill", "body": "Editable unit rates, 1-tap Bill-to-Khata, printable/WhatsApp Parchi & Day Close." },
-        { "icon": "shield", "title": "Private Owner Sync & PWA", "body": "writeToken-protected PUT /api/store; public reads and Live View sharing are disabled." },
-        { "icon": "gauge", "title": "96-Case Eval, Audio & Preflight", "body": "96/96 eval, N=30 latency bench, 6-clip audio eval, preflight & Docker CI." }
+        { "icon": "cpu", "title": "7-Language Hybrid Engine", "body": "Brahmic script transliteration (KN/TE/TA/HI/MR), Indian fractions & 96/96 offline backup." },
+        { "icon": "gauge", "title": "2.4s Voice Budget & Retries", "body": "Groq gpt-oss-20b races 2400ms timer with 404/429 retry + Whisper audio failover." },
+        { "icon": "message", "title": "Phonetic Khata Guard", "body": "Consonant-skeleton party snapping ('Sameer'/'Samir') & deterministic 49k→20k delta math." },
+        { "icon": "phone", "title": "Safety & 1-Tap Undo", "body": "Draft-before-confirm passbook, low-conf clarify gate, stock set/add & 1-tap Undo." },
+        { "icon": "shield", "title": "Private Sync & Print Engine", "body": "SHA-256 device-token PUT /api/store (Upstash), disabled /live & 1520px Canvas PNG." }
       ],
-      "notes": "Every bullet links directly to shipped modules verified in CI: MicControl, languages.ts, ai-provider.ts, parse/route.ts, demo-parser.ts, BillModal.tsx, server-store.ts, and preflight.mjs."
+      "notes": "Answers Round 1 mentor Q: 'Which parts did you build yourselves?' Highlight deterministic reconciliation, multi-turn merges, canonical party matching, VAD barge-in, and zero-key fallback."
+    },
+    {
+      "layout": "chart",
+      "title": "Verified across 96 evals, 11 E2E suites & parallel bursts",
+      "body": "100% (96/96) exact match across 7 languages + Q&A + continuations; 18/18 P0 checks; 7/7 preflight; 11/11 Playwright suites; 6/6 audio --transcripts clips; 4/4 parallel Groq production burst 200 OK. Demo server p50=1ms (RTT p50=3ms); Groq ~200-1200ms within 2.4s budget. [1]",
+      "chart": {
+        "type": "bar",
+        "labels": ["Orders & Cont (n=60)", "Ledger (n=15)", "Mixed & Q&A (n=12)", "Safety / Clarify (n=9)"],
+        "series": [{ "name": "Golden Eval + Production Burst Verified", "values": [100, 100, 100, 100] }],
+        "unit": "% exact-match",
+        "highlight": 2,
+        "comparison": {
+          "demo": "96/96 (100%), N=30 server p50=1ms / RTT 3ms, audio --transcripts 6/6",
+          "live": "Groq gpt-oss-20b + Whisper live on Vercel; 3/3 backfill + 4/4 burst 200 OK"
+        }
+      },
+      "sources": [
+        { "title": "VyaparVani commit 1b1daf7 local CI + live Vercel verification, Dec 13, 2026", "url": "https://github.com/BangerSoul/vyaparvani" }
+      ],
+      "notes": "Honest distinction: golden eval (96/96) & 11 Playwright suites verify deterministic engine + UI; live Groq checked on health, reconciliation, burst & real E2E; real bazaar phone audio WER pending field clips."
     },
     {
       "layout": "table",
-      "title": "Downstream dependencies: cost, limits & outage fallback",
+      "title": "Unit economics (~₹123/mo max cloud CPS), risks & unknowns",
       "table": {
-        "columns": ["Layer", "Provider & Est. Cost", "429 / Outage Fallback", "Swap Path"],
+        "columns": ["Risk / Cost Area", "Measured Cost / Exposure", "Built Fallback & Safeguard", "What We Don't Know Yet"],
         "rows": [
-          ["Voice capture", "Built-in Web Speech + Whisper fallback", "Browser permission/support recovery + clear typed fallback; optional external dictation", "SpeechInputAdapter (WebSpeech / Multi-ASR)"],
-          ["NL parsing", "999 prompt + ~80 out tokens (~₹0.017 GPT-4o-mini / ₹0.056 Groq)", "1400ms VOICE_BUDGET_MS timer + 2x 429 backoff degrades to ₹0 rule parser", "ai-provider.ts + zod schema"],
-          ["Shop sync", "Local JSON (₹0) / Upstash / Turso", "Authenticated owner PUT writeToken (403 on mismatch); public reads disabled", "server-store.ts REST drivers"],
-          ["Public viewing", "Disabled", "Legacy and signed Live View URLs return no shop data; share creation is unavailable", "/api/store + /api/store/share"]
+          ["API Cost (CPS)", "₹0.037/parse (2250in/140out) + ₹0.004/4s Whisper; ₹45-123/store/mo", "2.4s budget + 404/429 retry -> ₹0 local rule parser", "Peak load latency & Pro vs free mix"],
+          ["ASR & Dialects", "Noisy counters, mixed regional names, Store/Stock slips", "Whisper hints, clarify gate, Store k repair & phonetic snap", "Bazaar WER on ₹6k Android phones"],
+          ["Consent & Safety", "Accidental Udhaar writes or customer balance exposure", "Review-first draft, Undo, Not-Tax-Invoice notice, /live 410", "Day-30 retention on first-time users"],
+          ["Store Infra & GTM", "Upstash ~₹1.5/mo/store (9k cmds); ₹0 starter, ₹99+ Pro", "Local JSON + PWA offline cache; FMCG distributor tier ₹499+", "Distributor co-pay conversion rate"]
         ]
       },
-      "callout": "Measured prompt size: buildSystemPrompt is 3,994 chars (~999 tokens) + ~20 user + ~80 JSON output tokens (~₹0.017/entry GPT-4o-mini at $0.15/$0.60/1M, ~₹0.056 Groq Llama 3.3, ₹0 Demo Mode / Gemini free tier). Zero keys required to run docker compose up.",
-      "notes": "All token estimates computed directly from actual buildSystemPrompt char length (3,994 chars / 4)."
+      "callout": "CPS math (Groq + Upstash): openai/gpt-oss-20b ($0.17/$0.36 per 1M) + whisper-large-v3-turbo ($0.04/hr) + Upstash ($0.20/100k cmds) = ~$1.45 (₹123)/mo at 100 cloud clips/day, or ~₹45-60/mo in Web Speech hybrid.",
+      "notes": "Directly addresses all Criterion 4 points: API cost, accuracy, consent, fallback for each, and explicitly what we don't know yet."
     },
     {
       "layout": "metric",
-      "kicker": "Why this wins",
-      "title": "Zero typing beats zero features",
+      "kicker": "25% · Competitive Edge & Moat",
+      "title": "Why voice wins over paper, Khatabook & Vyapar",
       "stats": [
-        { "value": "0", "label": "keystrokes typed for a billed & synced order" },
-        { "value": "7", "label": "Indian languages + English supported out of the box" },
-        { "value": "100%", "label": "exact match across 96 golden eval cases (demo mode)" }
+        { "value": "0", "label": "form fields typed for a spoken bill + Khata update" },
+        { "value": "3x", "label": "Trust + Local Khata Data + Distributor GTM moat" },
+        { "value": "7", "label": "Indian languages & scripts ready at day one" }
       ],
-      "body": "Competing POS apps demand form-filling mid-transaction. VyaparVani meets the shopkeeper at the counter: speak, review the draft and auto-computed bill, then confirm — Khata, stock, and receipt update together.",
+      "body": "Paper bahi-khata forgets totals. Khatabook & OkCredit still require manual typing; Vyapar overwhelms 1-person rush counters. VyaparVani builds Trust (review + Undo + offline guarantee), local SKU/Khata Data lock-in, and Distributor-led onboarding.",
       "sources": [
-        { "title": "VyaparVani 78-case eval & Playwright E2E suite, Dec 2026", "url": "https://github.com/BangerSoul/vyaparvani" }
+        { "title": "VyaparVani product & CI verification suite (commit 1b1daf7)", "url": "https://github.com/BangerSoul/vyaparvani" }
       ],
-      "notes": "Live No-edit accuracy KPI pill tracks how many entries confirm without manual edits."
+      "notes": "Key differentiation: zero-form voice flow built specifically for hands-busy kiranas, not accountants."
     },
     {
       "layout": "timeline",
-      "title": "Go-to-market: through the distributor, not the app store",
+      "title": "Adoption plan: 15 pilots → 1,000 stores in 12 mo",
       "items": [
-        { "tag": "Now", "title": "Stage-Ready Product (Round 3 Finale)", "body": "96-case eval, 6-clip audio harness, 1ms p50 demo / 1.4s voice budget, VAD chimes, Kaccha Bill & preflight." },
-        { "tag": "Phase 2", "title": "10 friendly kiranas + 1 FMCG distributor", "body": "Pilot with real SKU rate cards and regional speech; track No-edit accuracy." },
-        { "tag": "Phase 3", "title": "Distributor-led distribution", "body": "Salesmen already visit weekly — they can onboard the store with a guided setup." },
-        { "tag": "Phase 4", "title": "Monetize the order flow", "body": "Free for shopkeeper billing & khata; charge distributors for digitized reorder demand." }
+        { "tag": "Now", "title": "15–25 Local Pilot Stores", "body": "Measure bazaar WER on budget phones & Day-7 weekly active retention (₹0 starter)." },
+        { "tag": "M1–M3", "title": "50 Weekly Active Counters", "body": "Cluster rollout via 2 wholesale lanes; test ₹99–₹149/mo Cloud AI Pro conversion." },
+        { "tag": "M4–M8", "title": "5 Distributors (200+ Shops)", "body": "Each FMCG micro-distributor onboards ~40 kiranas using shared SKU sheets (₹499+/mo)." },
+        { "tag": "M9–M12", "title": "750–1,000 Active Stores", "body": "Compounded by WhatsApp Kaccha Bills & one-tap distributor reorders across regions." }
       ],
-      "notes": "GTM thesis: kiranas don't buy SaaS, but FMCG distributors need clean daily demand and faster payments."
+      "notes": "Bottom-up target (not claimed traction): kiranas discover via visiting FMCG salesmen and shared WhatsApp bills, avoiding expensive consumer ad CAC."
     },
     {
       "layout": "quote",
-      "quote": "5 kg chawal Gupta store ko udhaar pe bhej do.",
-      "author": "One sentence — draft reviewed, auto-billed (₹290), deducted from stock, credited to Khata",
-      "notes": "Show how one natural sentence creates a reviewable order, applies rate-card pricing, and updates Khata and inventory only after confirmation."
+      "quote": "Samir Bhai ka udhaar 49,000 se 20,000 kar do.",
+      "author": "Live Groq + Guardrails: drafts Wasooli ₹29,000 (₹49,000 → ₹20,000) cleanly without wiping ledger history",
+      "notes": "Live demo hook showing semantic arithmetic + financial safety."
     },
     {
       "layout": "closing",
       "title": "Bolo, samajh gaya, likh diya.",
-      "subtitle": "VyaparVani — Pan-India voice orders, Voice Q&A, SKU Rate Card, branded Kaccha Bill, Day Close, Multi-AI (Groq/Gemini/OpenAI/Demo), authenticated owner sync & offline PWA.",
+      "subtitle": "VyaparVani · Live: https://vyaparvani-iota.vercel.app · GitHub: BangerSoul/vyaparvani · 96/96 Offline Backup · Groq + Upstash",
       "command": "docker compose up --build",
-      "notes": "Demo with disposable local data: voice-first entry, explicit review and confirmation, branded billing, and private shop-owner sync."
+      "notes": "Ready for live Q&A and stage demo."
     }
   ]
 }
