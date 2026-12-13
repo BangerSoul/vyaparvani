@@ -116,9 +116,18 @@ const KNOWN_PRODUCTS = new Set(Object.keys(PRODUCT_FIXES));
 const TIME_WORDS = new Set(["kal", "aaj", "parso", "abhi", "tak", "tomorrow", "today", "ivattu", "naale", "repu", "eeroju"]);
 
 const QUERY_WORDS = new Set([
-  "kitna", "kitni", "kitne", "eshtu", "evvalavu", "entha", "kitti",
+  "kitna", "kitni", "kitne", "kithna", "kithne", "eshtu", "evvalavu", "entha", "kitti",
   "batao", "bataiye", "bacha", "bache", "balance", "hisaab", "hisab",
-  "sale", "sales", "kamai", "status", "check", "remaining",
+  "sale", "sales", "kamai", "status", "check", "remaining", "available",
+  "kya", "kaun", "kaunsa", "liya", "history", "record", "what", "how", "much", "many",
+]);
+
+const NON_QUERY_PRODUCT_TOKENS = new Set([
+  "stocks", "he", "item", "items", "sku", "skus", "product", "products",
+  "maal", "samaan", "saaman", "person", "list", "detail", "details",
+  "till", "now", "there", "have", "any", "did", "take", "took", "has",
+  "until", "far", "so", "what", "their", "they", "them", "else", "any",
+  "ne", "pe", "par", "mein", "me", "hai", "hain", "ko", "ka", "ki", "ke", "baki", "batao",
 ]);
 
 const ACTION_VERBS = new Set([
@@ -639,6 +648,7 @@ function extractPartySpan(tokens: string[]): { party: string; span: [number, num
       tokens[i] === "ki" ||
       tokens[i] === "se" ||
       tokens[i] === "ko" ||
+      tokens[i] === "ne" ||
       tokens[i] === "ge" ||
       tokens[i] === "ku" ||
       tokens[i] === "la" ||
@@ -735,25 +745,52 @@ export function parseDemo(input: string): ParsedEntry {
   const missing: string[] = [];
 
   // Voice Q&A query detection (never intercepts actual transaction commands)
-  const hasQuerySignal = tokensAll.some((t) => QUERY_WORDS.has(t));
+  const hasQuerySignal =
+    tokensAll.some((t) => QUERY_WORDS.has(t)) ||
+    (/\b(?:stock|stocks|inventory|khata)\b/.test(lower) && /[?]$/.test(input.trim()));
   const hasActionSignal = tokensAll.some((t) => ACTION_VERBS.has(t));
   if (hasQuerySignal && !hasActionSignal) {
     const queryTokens = tokensAll.filter((t) => !TIME_WORDS.has(t));
-    const { party: queryParty } = extractPartySpan(queryTokens);
+    let { party: queryParty } = extractPartySpan(queryTokens);
     const queryProductTok = queryTokens.find((t) => KNOWN_PRODUCTS.has(t));
-    const queryProduct = queryProductTok ? PRODUCT_FIXES[queryProductTok] ?? queryProductTok : null;
+    let queryProduct = queryProductTok ? PRODUCT_FIXES[queryProductTok] ?? queryProductTok : null;
 
     const asksSummary =
       /\b(sale|sales|hisaab|hisab|kamai|summary)\b/.test(lower) ||
       (/\b(aaj|today)\b/.test(lower) && /\btotal\b/.test(lower));
-    const asksStock =
-      /\b(stock|inventory|bacha|bache|remaining)\b/.test(lower) ||
-      (Boolean(queryProduct) && !/\b(udhaar|udhar|baki|khata|balance)\b/.test(lower));
+    let asksStock =
+      /\b(stock|stocks|inventory|bacha|bache|remaining|available)\b/.test(lower) ||
+      (Boolean(queryProduct) &&
+        !queryParty &&
+        !/\b(udhaar|udhar|udri|khata|account|credit|wasooli|jama)\b/.test(lower));
+
+    // Also match English party history phrasing like "what did Ramesh take until now" when no Hindi postposition was used.
+    if (!queryParty && !queryProduct && !asksStock && !asksSummary) {
+      const englishDidMatch = input.match(/\b(?:what\s+did|what\s+khata)\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)\b/);
+      if (englishDidMatch) {
+        queryParty = englishDidMatch[1];
+      }
+    }
+
+    // Detect unlisted SKU availability queries like "kya poha hai?" or "kurkure kitna baki hai?"
+    if (!queryProduct && !queryParty && !asksSummary && !/\b(udhaar|udhar|udri|khata|account|credit|wasooli|jama)\b/.test(lower)) {
+      const unlistedCandidate = queryTokens.find(
+        (t) =>
+          t.length >= 3 &&
+          /^[a-z]+$/.test(t) &&
+          !NON_PARTY_WORDS.has(t) &&
+          !NON_QUERY_PRODUCT_TOKENS.has(t),
+      );
+      if (unlistedCandidate && /\b(stock|stocks|bacha|bache|baki|available|hai|he|kya|kitna|kitni|kitne|kithna|kithne)\b/.test(lower)) {
+        queryProduct = unlistedCandidate;
+        asksStock = true;
+      }
+    }
 
     let queryKind: ParsedEntry["queryKind"] = "general";
     if (asksSummary && !queryParty) queryKind = "daily_summary";
-    else if (asksStock) queryKind = "stock_level";
-    else if (queryParty || /\b(udhaar|udhar|udri|baki|khata|balance)\b/.test(lower)) {
+    else if (asksStock && !queryParty) queryKind = "stock_level";
+    else if (queryParty || /\b(udhaar|udhar|udri|baki|khata|balance|liya|history|record)\b/.test(lower)) {
       queryKind = "party_balance";
     }
 

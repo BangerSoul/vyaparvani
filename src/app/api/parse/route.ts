@@ -183,6 +183,25 @@ export async function POST(req: NextRequest) {
           balanceTarget: demoFallback.balanceTarget,
         };
       }
+      // Keep stock-level queries deterministic when a product/stock phrase like "Chawal Kithna Baki he ?" or
+      // "total Stocks Kithne he ?" was phrased with "baki" or "kitne" and misclassified as party_balance.
+      if (
+        idx === 0 &&
+        demoFallback &&
+        demoFallback.intent === "query" &&
+        demoFallback.queryKind === "stock_level" &&
+        next.intent === "query" &&
+        next.queryKind !== "stock_level" &&
+        knownPartyNames.every((kp) => kp.toLowerCase() !== next.party.trim().toLowerCase())
+      ) {
+        next = {
+          ...next,
+          queryKind: "stock_level",
+          type: "order",
+          party: "",
+          items: next.items.length > 0 ? next.items : demoFallback.items,
+        };
+      }
       return next;
     });
   };

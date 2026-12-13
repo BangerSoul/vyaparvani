@@ -357,4 +357,30 @@ await test("Telugu & Kannada script transliteration, numerals, Khata & orders", 
   assert.equal(kn3.data.entries[0].party, "Ramesh");
 });
 
+await test("Real-world kirana queries: total stocks, chawal kitna baki, unlisted SKU, party history", async () => {
+  const q1 = await postParse({ utterance: "total Stocks Kithne he ?" });
+  assert.equal(q1.status, 200);
+  assert.equal(q1.data.entries[0].intent, "query");
+  assert.equal(q1.data.entries[0].queryKind, "stock_level");
+  assert.deepEqual(q1.data.entries[0].items, []);
+
+  const q2 = await postParse({ utterance: "Chawal Kithna Baki he ?" });
+  assert.equal(q2.status, 200);
+  assert.equal(q2.data.entries[0].intent, "query");
+  assert.equal(q2.data.entries[0].queryKind, "stock_level");
+  assert.equal(q2.data.entries[0].items[0]?.product, "chawal (rice)");
+
+  const q3 = await postParse({ utterance: "kya poha hai?" });
+  assert.equal(q3.status, 200);
+  assert.equal(q3.data.entries[0].intent, "query");
+  assert.equal(q3.data.entries[0].queryKind, "stock_level");
+  assert.equal(q3.data.entries[0].items[0]?.product, "poha");
+
+  const q4 = await postParse({ utterance: "Gupta Store ne ab tak kya liya hai?" });
+  assert.equal(q4.status, 200);
+  assert.equal(q4.data.entries[0].intent, "query");
+  assert.equal(q4.data.entries[0].queryKind, "party_balance");
+  assert.equal(q4.data.entries[0].party, "Gupta Store");
+});
+
 console.log(`\nAll ${passed} P0 verification checks passed!`);

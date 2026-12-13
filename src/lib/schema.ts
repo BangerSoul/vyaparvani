@@ -363,7 +363,10 @@ export function buildSystemPrompt(
 Today's date in IST (Asia/Kolkata) is ${istTodayIso}.${ctxSection}
 Each result is either:
 - intent "entry": type "order" (goods to send/deliver) or "ledger" (credit/udhaar/collection), OR
-- intent "query": shopkeeper asking about live khata balance, stock level, or today's sales summary (e.g. "Gupta store ka kitna baki hai?", "Chawal kitna bacha hai?", "Aaj ki total sale kitni hai?", "Gupta store balance eshtu?"). Set queryKind to "party_balance", "stock_level", "daily_summary", or "general", extract party or product item (quantity 0) if mentioned, and set confidence >= 0.85.
+- intent "query": shopkeeper asking about live khata balance/history, stock level, or today's sales summary. Rules for queryKind:
+  - "stock_level": if asking total stock ("total stocks kitne hain?" -> items: []), stock availability for a listed OR unlisted product ("chawal kitna baki/bacha hai?", "kya poha hai?", "Sakkare stock eshtu baki?" -> items: [{ product, quantity: 0, unit: "" }]). NEVER label a product stock question like "chawal kitna baki hai?" as party_balance.
+  - "party_balance": if asking a person/store's balance or what they took so far ("Gupta store ka kitna baki hai?", "Ramesh ne ab tak kya liya?", "Gupta store balance eshtu?"). Set party to the customer name.
+  - "daily_summary": if asking aaj ki total sale/hisaab/kamai. Set confidence >= 0.85.
 Usually an utterance is one entry; if it clearly contains two separate instructions (for example an order for one party and udhaar for another person), return both entries in spoken order. Never split a single instruction into multiple entries.
 Rules:
 - Use the glossary of local units and regional product equivalents provided (map regional product names like akki/arisi/biyyam/tandul -> "chawal (rice)", sakkare/sakkarai/panchadara/sakhar -> "chini (sugar)", etc.).

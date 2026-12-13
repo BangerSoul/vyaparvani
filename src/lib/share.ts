@@ -47,11 +47,20 @@ export function buildEntryWhatsAppMessage(
   return parts.join(" ");
 }
 
+export function normalizeWhatsAppPhone(phone?: string | null): string {
+  const digits = String(phone ?? "").replace(/\D/g, "");
+  if (digits.length === 10) return `91${digits}`;
+  if (digits.length === 12 && digits.startsWith("91")) return digits;
+  return digits.length >= 10 ? digits : "";
+}
+
 export function buildEntryWhatsAppUrl(
   entry: Entry,
   billTotal?: number | null,
+  phone?: string | null,
 ): string {
-  return `https://wa.me/?text=${encodeURIComponent(buildEntryWhatsAppMessage(entry, billTotal))}`;
+  const targetDigits = normalizeWhatsAppPhone(phone);
+  return `https://wa.me/${targetDigits}?text=${encodeURIComponent(buildEntryWhatsAppMessage(entry, billTotal))}`;
 }
 
 export function buildKhataWhatsAppMessage(summary: PartyKhataSummary): string {
@@ -64,8 +73,9 @@ export function buildKhataWhatsAppMessage(summary: PartyKhataSummary): string {
   return `Namaste ${summary.party} ji, aapke khate mein ₹${Math.abs(summary.netBalance)} advance jama hai. Dhanyavaad! — VyaparVani`;
 }
 
-export function buildKhataWhatsAppUrl(summary: PartyKhataSummary): string {
-  return `https://wa.me/?text=${encodeURIComponent(buildKhataWhatsAppMessage(summary))}`;
+export function buildKhataWhatsAppUrl(summary: PartyKhataSummary, phone?: string | null): string {
+  const targetDigits = normalizeWhatsAppPhone(phone);
+  return `https://wa.me/${targetDigits}?text=${encodeURIComponent(buildKhataWhatsAppMessage(summary))}`;
 }
 
 export function escapeCsvCell(value: string): string {

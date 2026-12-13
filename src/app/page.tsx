@@ -18,7 +18,9 @@ import {
 import {
   buildDayCloseCsv,
   buildDistributorCsv,
+  buildEntryWhatsAppUrl,
   buildKhataWhatsAppUrl,
+  normalizeWhatsAppPhone,
 } from "@/lib/share";
 import {
   DEFAULT_STOCK,
@@ -33,12 +35,14 @@ import {
   normalizeSkuKey,
   parseRestockIntent,
   parseStockOperation,
+  removeSkuItem,
   saveStock,
   snapshotOrderItems,
   stripRestockBoilerplate,
   updateSkuPrice,
   type StockItem,
 } from "@/lib/inventory";
+import { extractPhoneDigits, parseVoiceCommand } from "@/lib/voice-commands";
 import { getIstDate, type ParsedEntry } from "@/lib/schema";
 import {
   LANG_STORAGE_KEY,
@@ -127,7 +131,19 @@ export default function Home() {
     question: string;
     answer: string;
     kind: NonNullable<ParsedEntry["queryKind"]>;
+    missingSku?: string;
   } | null>(null);
+  const [pendingMissingSku, setPendingMissingSku] = useState<{ sku: string; at: number } | null>(null);
+  const [awaitingStockSkuQuery, setAwaitingStockSkuQuery] = useState<{ at: number } | null>(null);
+  const [partyPhones, setPartyPhones] = useState<Record<string, string>>({});
+  const [pendingWhatsAppConfirm, setPendingWhatsAppConfirm] = useState<{
+    party: string;
+    amount: number | null;
+    entry: Entry;
+    billTotal: number | null;
+    phone: string;
+  } | null>(null);
+  const [blockedWhatsAppUrl, setBlockedWhatsAppUrl] = useState<string>("");
   const [handsFree, setHandsFree] = useState(false);
   const [showDictionary, setShowDictionary] = useState(false);
   const [useWhisperFallback, setUseWhisperFallback] = useState(false);
@@ -254,6 +270,14 @@ export default function Home() {
 
       const savedName = localStorage.getItem("vyaparvani.shopName.v1");
       if (savedName && savedName.trim()) setShopName(savedName.trim());
+
+      const savedPhones = localStorage.getItem("vv.partyPhones.v1");
+      if (savedPhones) {
+        const parsedPhones = JSON.parse(savedPhones);
+        if (parsedPhones && typeof parsedPhones === "object" && !Array.isArray(parsedPhones)) {
+          setPartyPhones(parsedPhones as Record<string, string>);
+        }
+      }
 
       const savedToken = localStorage.getItem("vyaparvani.writeToken.v1");
       const finalToken = (savedToken && savedToken.trim()) || generateWriteToken();
@@ -653,64 +677,182 @@ export default function Home() {
       : `${party}, ${parts.join(" aur ") || "entry"}. Confirm karein?`;
   }
 
-  function buildVoiceQueryAnswer(query: ParsedEntry): string {
+  function persistPartyPhone(party: string, phone: string) {
+    const cleanPhone = normalizeWhatsAppPhone(phone);
+    const key = party.trim().toLowerCase();
+    if (!key || !cleanPhone) return;
+    setPartyPhones((prev) => {
+      const next = { ...prev, [key]: cleanPhone };
+      try {
+        localStorage.setItem("vv.partyPhones.v1", JSON.stringify(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  }
+
+  function openConfirmedWhatsApp(
+    target: { party: string; entry: Entry; billTotal: number | null; phone: string },
+    overridePhone?: string,
+  ) {
+    const finalPhone = (overridePhone ?? target.phone).trim();
+    if (finalPhone) {
+      persistPartyPhone(target.party, finalPhone);
+    }
+    const url = buildEntryWhatsAppUrl(target.entry, target.billTotal, finalPhone);
+    setPendingWhatsAppConfirm(null);
+    let opened: Window | null = null;
+    try {
+      opened = window.open(url, "_blank", "noopener,noreferrer");
+    } catch {
+      opened = null;
+    }
+    if (opened) {
+      setBlockedWhatsAppUrl("");
+      setToast(`${target.party} ke liye WhatsApp khul gaya.`);
+    } else {
+      setBlockedWhatsAppUrl(url);
+      setToast(`${target.party} WhatsApp link ready hai — neeche link par tap karein.`);
+    }
+    speakHinglishSummary(`WhatsApp par ${target.party} ka bill bhejne ke liye taiyaar hai.`);
+  }
+
+  function findStockMatch(rawProduct: string): StockItem | undefined {
+    const rawTrim = rawProduct.trim();
+    if (!rawTrim) return undefined;
+    const sku = normalizeSkuKey(rawTrim);
+    const lower = rawTrim.toLowerCase();
+    return (
+      stockRef.current.find(
+        (s) =>
+          s.sku === sku ||
+          s.sku.toLowerCase() === lower ||
+          s.label.toLowerCase() === lower,
+      ) ??
+      stockRef.current.find(
+        (s) =>
+          s.label.toLowerCase().includes(lower) ||
+          s.sku.toLowerCase().includes(lower),
+      )
+    );
+  }
+
+  function buildVoiceQueryAnswer(query: ParsedEntry): {
+    answer: string;
+    missingSku?: string;
+    needsSkuPrompt?: boolean;
+  } {
     const kind = query.queryKind ?? "general";
 
     if (kind === "party_balance") {
       const target = query.party.trim();
       if (target) {
-        const lower = target.toLowerCase();
+        const knownNames = Array.from(
+          new Set([
+            ...partyBalances.map((p) => p.party),
+            ...entriesRef.current.map((e) => e.party.trim()).filter(Boolean),
+          ]),
+        );
+        const canonical = findCanonicalPartyName(target, knownNames) || target;
+        const lower = canonical.toLowerCase();
         const match =
           partyBalances.find((p) => p.partyKey === lower) ??
           partyBalances.find(
             (p) => p.party.toLowerCase().includes(lower) || lower.includes(p.party.toLowerCase()),
           );
-        if (!match) {
-          return `${target} ka abhi koi confirmed khata balance nahi hai.`;
+        const confirmedForParty = entriesRef.current
+          .filter(
+            (e) =>
+              e.status === "confirmed" &&
+              (e.party.trim().toLowerCase() === lower ||
+                (match && e.party.trim().toLowerCase() === match.partyKey)),
+          )
+          .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+        const draftCount = entriesRef.current.filter(
+          (e) => e.status === "draft" && e.party.trim().toLowerCase() === lower,
+        ).length;
+
+        if (!match && confirmedForParty.length === 0) {
+          return {
+            answer:
+              draftCount > 0
+                ? `${canonical} ka abhi koi confirmed khata nahi hai (${draftCount} unconfirmed draft pending hai).`
+                : `${canonical} ka abhi tak koi bill ya khata record nahi hai.`,
+          };
         }
-        if (match.netBalance > 0) {
-          return `${match.party} ka ₹${match.netBalance} baki hai (udhaar ₹${match.creditTotal}, wasooli ₹${match.paidTotal}).`;
-        }
-        if (match.netBalance < 0) {
-          return `${match.party} ke ₹${Math.abs(match.netBalance)} advance jama hain.`;
-        }
-        return `${match.party} ka hisaab clear hai (₹0 baki).`;
+
+        const snippets = confirmedForParty.slice(0, 3).map((e) => {
+          if (e.type === "order" && e.items.length > 0) {
+            const bill = computeOrderBill(e.items, stockRef.current).total || e.amount || 0;
+            const itemStr = e.items
+              .map((it) => [it.quantity, it.unit, it.product].filter(Boolean).join(" "))
+              .join(", ");
+            return bill > 0 ? `${itemStr} (₹${bill})` : itemStr;
+          }
+          if (e.ledgerAction === "payment_received") return `Wasooli ₹${e.amount ?? 0}`;
+          return `Udhaar ₹${e.amount ?? 0}`;
+        });
+
+        const bal = match?.netBalance ?? 0;
+        const creditTotal = match?.creditTotal ?? 0;
+        const paidTotal = match?.paidTotal ?? 0;
+        const balStr =
+          bal > 0
+            ? `₹${bal} baki hai`
+            : bal < 0
+              ? `₹${Math.abs(bal)} advance jama hai`
+              : "hisaab clear hai (₹0 baki)";
+        const historyPart = snippets.length > 0 ? ` — ${snippets.join("; ")}` : "";
+        return {
+          answer: `${canonical}: ab tak ${confirmedForParty.length} entries${historyPart}. Kul udhaar ₹${creditTotal}, wasooli ₹${paidTotal}, ${balStr}.`,
+        };
       }
       const pending = partyBalances.filter((p) => p.netBalance > 0);
       const totalPending = pending.reduce((sum, p) => sum + p.netBalance, 0);
       if (pending.length === 0) {
-        return "Abhi kisi bhi party par udhaar baki nahi hai.";
+        return { answer: "Abhi kisi bhi party par udhaar baki nahi hai." };
       }
-      return `Kul ${pending.length} parties par ₹${totalPending} baki hai.`;
+      return { answer: `Kul ${pending.length} parties par ₹${totalPending} baki hai.` };
     }
 
     if (kind === "stock_level") {
       const rawProd = query.items[0]?.product?.trim() ?? "";
       if (rawProd) {
-        const sku = normalizeSkuKey(rawProd);
-        const found =
-          stock.find((s) => s.sku === sku) ??
-          stock.find(
-            (s) =>
-              s.label.toLowerCase().includes(rawProd.toLowerCase()) ||
-              rawProd.toLowerCase().includes(s.sku),
-          );
+        const found = findStockMatch(rawProd);
         if (found) {
-          return `${found.label} stock mein ${found.quantity} ${found.unit} bacha hai${
-            found.quantity <= found.lowThreshold ? " (Low stock alert!)" : "."
-          }`;
+          return {
+            answer: `${found.label} stock mein ${found.quantity} ${found.unit} bacha hai (₹${found.unitPrice}/${found.unit})${
+              found.quantity <= found.lowThreshold ? " — Low stock alert!" : "."
+            }`,
+          };
         }
-        return `${rawProd} abhi Stock Pulse mein tracked nahi hai.`;
+        return {
+          answer: `Nahi, '${rawProd}' abhi stock list mein nahi hai. Kya naya SKU add karna hai — kitna quantity aur rate rakhna hai? Boliye (jaise: '10 kg rate 45'), ya neeche Add SKU dabayein.`,
+          missingSku: rawProd,
+        };
       }
-      if (lowStockItems.length > 0) {
-        return `Low stock alerts (${lowStockItems.length}): ${lowStockItems
-          .map((i) => `${i.sku} (${i.quantity} ${i.unit})`)
-          .join(", ")}.`;
-      }
-      return `Sabhi ${stock.length} SKUs stock mein available hain.`;
+      const preview = stockRef.current
+        .slice(0, 4)
+        .map((s) => `${s.sku}: ${s.quantity} ${s.unit}`)
+        .join(", ");
+      const lowStr =
+        lowStockItems.length > 0
+          ? ` Low stock (${lowStockItems.length}): ${lowStockItems
+              .map((i) => `${i.sku} ${i.quantity} ${i.unit}`)
+              .join(", ")}.`
+          : "";
+      return {
+        answer: `Kul ${stockRef.current.length} SKUs tracked hain (${preview}${
+          stockRef.current.length > 4 ? ", ..." : ""
+        }).${lowStr} Kaunsa product ya SKU check karna hai? Naam boliye.`,
+        needsSkuPrompt: true,
+      };
     }
 
-    return `Aaj ${dailySummary.confirmedCount} confirmed entries hain: kul sale ₹${dailySummary.salesBilledToday}, udhaar ₹${dailySummary.creditToday}, wasooli ₹${dailySummary.wasooliToday}. Kul baki ₹${dailySummary.totalOutstanding}, low stock: ${lowStockItems.length} SKUs.`;
+    return {
+      answer: `Aaj ${dailySummary.confirmedCount} confirmed entries hain: kul sale ₹${dailySummary.salesBilledToday}, udhaar ₹${dailySummary.creditToday}, wasooli ₹${dailySummary.wasooliToday}. Kul baki ₹${dailySummary.totalOutstanding}, low stock: ${lowStockItems.length} SKUs.`,
+    };
   }
 
   async function parseAndAdd(
@@ -731,6 +873,271 @@ export default function Home() {
       setClarifyingEntryId(null);
       setLastDraftMeta(null);
     }
+
+    const clearInputAndReset = () => {
+      transcriptBoxRef.current?.clear();
+      if (textRef.current) textRef.current.value = "";
+      setStatus("idle");
+      parsingLockRef.current = false;
+    };
+
+    // Handle active voice follow-ups & explicit voice action commands locally with zero latency
+    if (!activeClarify && !options?.resetClarify) {
+      if (pendingWhatsAppConfirm) {
+        if (/^(?:nahi|cancel|mat\s*bhejo|ruko|band\s*karo)$/i.test(utterance)) {
+          setPendingWhatsAppConfirm(null);
+          clearInputAndReset();
+          setToast("WhatsApp bhejna cancel ho gaya.");
+          speakHinglishSummary("WhatsApp send cancel ho gaya.");
+          return;
+        }
+        const spokenDigits = extractPhoneDigits(utterance);
+        const hasSendConfirmWord = /\b(?:confirm|haan|han|yes|ok|bhej|bhejo|send|karo|kar\s*do)\b/i.test(
+          utterance,
+        );
+        if (spokenDigits && !hasSendConfirmWord && !pendingWhatsAppConfirm.phone) {
+          persistPartyPhone(pendingWhatsAppConfirm.party, spokenDigits);
+          setPendingWhatsAppConfirm((prev) => (prev ? { ...prev, phone: spokenDigits } : null));
+          clearInputAndReset();
+          setToast(`Number ${spokenDigits} set ho gaya — bhejne ke liye 'confirm' bolein.`);
+          speakHinglishSummary(
+            `${pendingWhatsAppConfirm.party} ka number ${spokenDigits} set ho gaya. Bhejne ke liye confirm bolein.`,
+          );
+          return;
+        }
+        if (hasSendConfirmWord || (spokenDigits && pendingWhatsAppConfirm.phone)) {
+          openConfirmedWhatsApp(pendingWhatsAppConfirm, spokenDigits || undefined);
+          clearInputAndReset();
+          return;
+        }
+      }
+
+      if (pendingMissingSku && Date.now() - pendingMissingSku.at <= 45_000) {
+        if (/^(?:nahi|no|cancel|mat\s*add|rehne\s*do)$/i.test(utterance)) {
+          setPendingMissingSku(null);
+          clearInputAndReset();
+          setToast("SKU add cancel ho gaya.");
+          speakHinglishSummary("Theek hai, SKU add nahi kiya.");
+          return;
+        }
+        const followupAdd = parseVoiceCommand(
+          `add sku ${pendingMissingSku.sku} ${utterance}`,
+          { knownSkus: stockRef.current.map((s) => s.sku) },
+        );
+        if (followupAdd?.kind === "add_sku" && followupAdd.quantity !== null && followupAdd.price !== null) {
+          const skuName = pendingMissingSku.sku;
+          setStockUndo({ prevStock: stockRef.current.map((s) => ({ ...s })) });
+          setStock((prev) =>
+            addCustomSku(prev, {
+              label: skuName,
+              quantity: followupAdd.quantity!,
+              unit: followupAdd.unit,
+              unitPrice: followupAdd.price!,
+            }),
+          );
+          setPendingMissingSku(null);
+          setVoiceAnswer(null);
+          clearInputAndReset();
+          const msg = `SKU added: ${skuName} (${followupAdd.quantity} ${followupAdd.unit} @ ₹${followupAdd.price})`;
+          setToast(msg);
+          speakHinglishSummary(
+            `Naya SKU ${skuName} add ho gaya — ${followupAdd.quantity} ${followupAdd.unit}, rate ₹${followupAdd.price}.`,
+          );
+          return;
+        }
+      }
+
+      if (awaitingStockSkuQuery && Date.now() - awaitingStockSkuQuery.at <= 30_000) {
+        const cleanReply = utterance.replace(/[?!।]+/g, "").trim();
+        const wordCount = cleanReply.split(/\s+/).filter(Boolean).length;
+        const looksLikeBareItem =
+          wordCount >= 1 &&
+          wordCount <= 3 &&
+          !/\d/.test(cleanReply) &&
+          !/\b(?:confirm|whatsapp|delete|add|rate|price|udhaar|wasooli|khata|bhej|karo)\b/i.test(
+            cleanReply,
+          );
+        if (looksLikeBareItem) {
+          setAwaitingStockSkuQuery(null);
+          const syntheticQuery: ParsedEntry = {
+            intent: "query",
+            queryKind: "stock_level",
+            language: selectedLangIdRef.current,
+            billToKhata: false,
+            type: "order",
+            ledgerAction: null,
+            items: [{ product: cleanReply, quantity: 0, unit: "" }],
+            party: "",
+            dueDate: "",
+            amount: null,
+            confidence: 0.9,
+            missing: [],
+            clarification: "",
+          };
+          const resQ = buildVoiceQueryAnswer(syntheticQuery);
+          if (resQ.missingSku) {
+            setPendingMissingSku({ sku: resQ.missingSku, at: Date.now() });
+          } else {
+            setPendingMissingSku(null);
+          }
+          setVoiceAnswer({
+            question: utterance,
+            answer: resQ.answer,
+            kind: "stock_level",
+            ...(resQ.missingSku ? { missingSku: resQ.missingSku } : {}),
+          });
+          clearInputAndReset();
+          speakHinglishSummary(resQ.answer);
+          return;
+        }
+      }
+
+      const voiceCmd = parseVoiceCommand(utterance, {
+        knownSkus: stockRef.current.map((s) => s.sku),
+      });
+      if (voiceCmd) {
+        if (voiceCmd.kind === "confirm_latest") {
+          const targetDraft =
+            clarifyingEntry ?? entriesRef.current.find((e) => e.status === "draft") ?? null;
+          clearInputAndReset();
+          if (!targetDraft) {
+            setToast("Abhi confirm karne ke liye koi pending draft nahi hai.");
+            speakHinglishSummary("Abhi confirm karne ke liye koi pending draft nahi hai.");
+            return;
+          }
+          if (targetDraft.confidence < 0.6 || targetDraft.missing.length > 0) {
+            clarify(targetDraft);
+            return;
+          }
+          confirmEntry(targetDraft.id);
+          return;
+        }
+
+        if (voiceCmd.kind === "update_price") {
+          const match = findStockMatch(voiceCmd.product);
+          clearInputAndReset();
+          if (!match) {
+            const msg = `${voiceCmd.product} stock list mein nahi hai — 'add sku ${voiceCmd.product} 10 kg rate ${voiceCmd.price}' bolein.`;
+            setPendingMissingSku({ sku: voiceCmd.product, at: Date.now() });
+            setVoiceAnswer({
+              question: utterance,
+              answer: msg,
+              kind: "stock_level",
+              missingSku: voiceCmd.product,
+            });
+            speakHinglishSummary(msg);
+            return;
+          }
+          setStockUndo({ prevStock: stockRef.current.map((s) => ({ ...s })) });
+          setStock((prev) => updateSkuPrice(prev, match.sku, voiceCmd.price));
+          setToast(`Rate updated: ${match.sku} ₹${match.unitPrice} -> ₹${voiceCmd.price}/${match.unit}`);
+          speakHinglishSummary(`${match.sku} ka rate ₹${voiceCmd.price} per ${match.unit} kar diya.`);
+          return;
+        }
+
+        if (voiceCmd.kind === "add_sku") {
+          clearInputAndReset();
+          if (voiceCmd.quantity !== null && voiceCmd.price !== null) {
+            setStockUndo({ prevStock: stockRef.current.map((s) => ({ ...s })) });
+            setStock((prev) =>
+              addCustomSku(prev, {
+                label: voiceCmd.name,
+                quantity: voiceCmd.quantity!,
+                unit: voiceCmd.unit,
+                unitPrice: voiceCmd.price!,
+              }),
+            );
+            setPendingMissingSku(null);
+            setToast(
+              `SKU added: ${voiceCmd.name} (${voiceCmd.quantity} ${voiceCmd.unit} @ ₹${voiceCmd.price})`,
+            );
+            speakHinglishSummary(
+              `Naya SKU ${voiceCmd.name} add ho gaya — ${voiceCmd.quantity} ${voiceCmd.unit}, rate ₹${voiceCmd.price}.`,
+            );
+          } else {
+            setFilter("stock");
+            setShowAddSku(true);
+            setNewSkuName(voiceCmd.name);
+            setNewSkuQty(voiceCmd.quantity !== null ? String(voiceCmd.quantity) : "");
+            setNewSkuPrice(voiceCmd.price !== null ? String(voiceCmd.price) : "");
+            setNewSkuUnit(voiceCmd.unit);
+            setNewSkuError("");
+            setPendingMissingSku({ sku: voiceCmd.name, at: Date.now() });
+            const askTxt = `${voiceCmd.name} add karne ke liye kitna quantity aur rate rakhna hai? Boliye ya neeche bhariye.`;
+            setToast(askTxt);
+            speakHinglishSummary(askTxt);
+          }
+          return;
+        }
+
+        if (voiceCmd.kind === "delete_sku") {
+          const { nextStock, removed } = removeSkuItem(stockRef.current, voiceCmd.product);
+          clearInputAndReset();
+          if (removed) {
+            setStockUndo({ prevStock: stockRef.current.map((s) => ({ ...s })) });
+            setStock(nextStock);
+            setToast(`SKU removed: ${removed.sku}`);
+            speakHinglishSummary(`${removed.sku} stock list se hata diya.`);
+          } else {
+            setToast(`${voiceCmd.product} stock list mein nahi mila.`);
+            speakHinglishSummary(`${voiceCmd.product} stock list mein nahi mila.`);
+          }
+          return;
+        }
+
+        if (voiceCmd.kind === "whatsapp_bill") {
+          clearInputAndReset();
+          const allKnownNames = Array.from(
+            new Set([
+              ...partyBalances.map((p) => p.party),
+              ...entriesRef.current.map((e) => e.party.trim()).filter(Boolean),
+            ]),
+          );
+          const resolvedParty = voiceCmd.party
+            ? findCanonicalPartyName(voiceCmd.party, allKnownNames) || voiceCmd.party
+            : "";
+          const targetEntry = resolvedParty
+            ? entriesRef.current.find(
+                (e) =>
+                  e.status === "confirmed" &&
+                  e.party.trim().toLowerCase() === resolvedParty.toLowerCase(),
+              ) ??
+              entriesRef.current.find(
+                (e) => e.party.trim().toLowerCase() === resolvedParty.toLowerCase(),
+              )
+            : entriesRef.current.find((e) => e.status === "confirmed") ?? entriesRef.current[0];
+
+          if (!targetEntry) {
+            const msg = `${resolvedParty || "Customer"} ka abhi koi bill ya khata entry nahi mili.`;
+            setToast(msg);
+            speakHinglishSummary(msg);
+            return;
+          }
+          const finalParty = targetEntry.party.trim() || resolvedParty || "Customer";
+          const billTotal =
+            targetEntry.type === "order" && targetEntry.items.length > 0
+              ? computeOrderBill(targetEntry.items, stockRef.current).total || targetEntry.amount
+              : targetEntry.amount;
+          const savedPhone =
+            voiceCmd.phone || partyPhones[finalParty.toLowerCase()] || "";
+          if (voiceCmd.phone) persistPartyPhone(finalParty, voiceCmd.phone);
+          setPendingWhatsAppConfirm({
+            party: finalParty,
+            amount: billTotal,
+            entry: targetEntry,
+            billTotal: billTotal ?? null,
+            phone: savedPhone,
+          });
+          const confirmSpeech = savedPhone
+            ? `${finalParty} ka ${billTotal ? `₹${billTotal} bill` : "parchi"} number ${savedPhone} par WhatsApp karne ke liye confirm bolein ya button dabayein.`
+            : `${finalParty} ka ${billTotal ? `₹${billTotal} bill` : "parchi"} WhatsApp par bhejna hai. Contact number bataiye ya confirm bolein.`;
+          setToast(`${finalParty} WhatsApp bill confirm kijiye.`);
+          speakHinglishSummary(confirmSpeech);
+          return;
+        }
+      }
+    }
+
     const stockOp = !activeClarify ? parseStockOperation(utterance) : null;
     const isRestock = stockOp !== null;
     const parseInput = stockOp ? stockOp.cleanUtterance || utterance : utterance;
@@ -855,18 +1262,29 @@ export default function Home() {
 
       if (!activeClarify && !isRestock && parsed.entries[0]?.intent === "query") {
         const queryEntry = parsed.entries[0];
-        const answerText = buildVoiceQueryAnswer(queryEntry);
+        const queryResult = buildVoiceQueryAnswer(queryEntry);
+        if (queryResult.missingSku) {
+          setPendingMissingSku({ sku: queryResult.missingSku, at: Date.now() });
+        } else {
+          setPendingMissingSku(null);
+        }
+        if (queryResult.needsSkuPrompt) {
+          setAwaitingStockSkuQuery({ at: Date.now() });
+        } else {
+          setAwaitingStockSkuQuery(null);
+        }
         setVoiceAnswer({
           question: utterance,
-          answer: answerText,
+          answer: queryResult.answer,
           kind: queryEntry.queryKind ?? "general",
+          ...(queryResult.missingSku ? { missingSku: queryResult.missingSku } : {}),
         });
         transcriptBoxRef.current?.clear();
         if (textRef.current) {
           textRef.current.value = "";
         }
         setStatus("idle");
-        speakHinglishSummary(answerText);
+        speakHinglishSummary(queryResult.answer);
         return;
       }
 
@@ -888,11 +1306,21 @@ export default function Home() {
                 : `${u.sku} (+${u.added} -> ${u.quantity} ${u.unit})`,
             )
             .join(", ");
+          const spokenStock = updated
+            .map((u) =>
+              u.mode === "set"
+                ? `${u.sku} stock ${u.quantity} ${u.unit} kar diya`
+                : `${u.sku} mein ${u.added} ${u.unit} add hua, total ${u.quantity} ${u.unit}`,
+            )
+            .join(", ");
           setToast(`Stock updated: ${summary}`);
-          if (handsFreeRef.current) speakHinglishSummary("Stock update ho gaya.");
+          speakHinglishSummary(spokenStock);
         } else {
           setStockUndo(null);
-          setToast("Stock update ke liye item aur matra bataiye (jaise '10 kg chawal stock mein add karo' ya 'chawal ka stock 200 kg kar do').");
+          const errStockTxt =
+            "Stock update ke liye item aur matra bataiye (jaise '10 kg chawal stock mein add karo' ya 'chawal ka stock 200 kg kar do').";
+          setToast(errStockTxt);
+          speakHinglishSummary(errStockTxt);
         }
         return;
       }
@@ -960,7 +1388,7 @@ export default function Home() {
               ? "Entry update hui — ek aur sawaal baaki hai."
               : "Entry clear ho gayi, confirm kijiye.",
         );
-        if (handsFreeRef.current) {
+        if (stillUnsure || handsFreeRef.current) {
           speakHinglishSummary(summarizeEntryForSpeech(patched, { stockSnapshot: stock }));
         }
         return;
@@ -1032,7 +1460,7 @@ export default function Home() {
       setStatus("idle");
       const unsure = drafts.some((d) => d.confidence < 0.6 || d.missing.length > 0);
       setToast(unsure ? "Entry bani hai — ek sawaal poochhna hai." : "Entry ban gayi, confirm kijiye.");
-      if (handsFreeRef.current && parsed.entries.length > 0) {
+      if ((unsure || handsFreeRef.current) && parsed.entries.length > 0) {
         speakHinglishSummary(summarizeEntryForSpeech(parsed.entries[0]));
       }
     } catch (err) {
@@ -1882,7 +2310,26 @@ export default function Home() {
               <p className="mt-1 text-xs text-inkSoft">&ldquo;{voiceAnswer.question}&rdquo;</p>
               <p className="mt-1 text-base font-bold text-ink">{voiceAnswer.answer}</p>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {voiceAnswer.missingSku && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const skuTarget = voiceAnswer.missingSku!;
+                    setFilter("stock");
+                    setShowAddSku(true);
+                    setNewSkuName(skuTarget);
+                    setNewSkuQty("");
+                    setNewSkuPrice("");
+                    setNewSkuUnit("kg");
+                    setNewSkuError("");
+                    setVoiceAnswer(null);
+                  }}
+                  className="min-h-11 rounded-xl bg-saffron px-3.5 py-2 text-sm font-bold text-white hover:bg-saffronDeep"
+                >
+                  + Add &ldquo;{voiceAnswer.missingSku}&rdquo; SKU
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => speakHinglishSummary(voiceAnswer.answer)}
@@ -1893,7 +2340,11 @@ export default function Home() {
               <button
                 type="button"
                 aria-label="Dismiss voice answer"
-                onClick={() => setVoiceAnswer(null)}
+                onClick={() => {
+                  setVoiceAnswer(null);
+                  setPendingMissingSku(null);
+                  setAwaitingStockSkuQuery(null);
+                }}
                 className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-xl border border-line bg-white px-3 py-2 text-base text-inkSoft hover:text-ink"
               >
                 ✕
@@ -1901,6 +2352,83 @@ export default function Home() {
             </div>
           </div>
         </section>
+      )}
+
+      {pendingWhatsAppConfirm && (
+        <section
+          role="region"
+          aria-label="Confirm WhatsApp contact"
+          className="mt-3.5 rounded-2xl border-2 border-[#2E6B2E] bg-[#F2F9F3] p-4 shadow-sm"
+        >
+          <p className="text-xs font-bold uppercase tracking-wider text-[#1E6B38]">
+            WhatsApp Bill Confirmation
+          </p>
+          <p className="mt-1 text-base font-extrabold text-ink">
+            {pendingWhatsAppConfirm.party}
+            {pendingWhatsAppConfirm.amount ? ` · ₹${pendingWhatsAppConfirm.amount}` : ""}
+          </p>
+          <div className="mt-3 flex flex-wrap items-end gap-2">
+            <div className="min-w-[180px] flex-1">
+              <label htmlFor="wa-contact-phone" className="block text-xs font-bold text-inkSoft">
+                Contact number (optional 10-digit WhatsApp mobile)
+              </label>
+              <input
+                id="wa-contact-phone"
+                type="tel"
+                inputMode="numeric"
+                value={pendingWhatsAppConfirm.phone}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setPendingWhatsAppConfirm((prev) => (prev ? { ...prev, phone: val } : null));
+                }}
+                placeholder="10-digit number ya seedha confirm karein"
+                className="mt-1 min-h-11 w-full rounded-xl border border-line bg-white px-3 py-2 text-sm text-ink"
+              />
+            </div>
+            <button
+              type="button"
+              onClick={() => openConfirmedWhatsApp(pendingWhatsAppConfirm)}
+              className="min-h-11 rounded-xl bg-[#1E6B38] px-4 py-2 text-sm font-bold text-white hover:opacity-90"
+            >
+              Confirm &amp; Open WhatsApp ↗
+            </button>
+            <button
+              type="button"
+              onClick={() => setPendingWhatsAppConfirm(null)}
+              className="min-h-11 rounded-xl border border-line bg-white px-3.5 py-2 text-sm font-bold text-ink hover:bg-[#F3EDE0]"
+            >
+              Cancel
+            </button>
+          </div>
+        </section>
+      )}
+
+      {blockedWhatsAppUrl && (
+        <div
+          role="status"
+          className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#B4DABF] bg-[#E5F3E8] px-4 py-2.5 text-sm font-semibold text-[#1E6B38]"
+        >
+          <span>Popup block hua — WhatsApp yahan se kholein:</span>
+          <div className="flex items-center gap-2">
+            <a
+              href={blockedWhatsAppUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={() => setBlockedWhatsAppUrl("")}
+              className="inline-flex min-h-11 items-center rounded-xl bg-[#1E6B38] px-4 py-2 text-sm font-bold text-white"
+            >
+              Open WhatsApp ↗
+            </a>
+            <button
+              type="button"
+              aria-label="Close WhatsApp link"
+              onClick={() => setBlockedWhatsAppUrl("")}
+              className="min-h-11 min-w-11 rounded-xl px-2 font-bold text-[#1E6B38]"
+            >
+              ×
+            </button>
+          </div>
+        </div>
       )}
 
       {/* Slim 3-Card Summary Strip */}
@@ -2628,7 +3156,10 @@ export default function Home() {
           className="fixed bottom-4 left-1/2 z-50 flex w-[calc(100%-2rem)] max-w-md -translate-x-1/2 items-center justify-between gap-2 rounded-card bg-ink px-4 py-3 text-sm font-semibold text-white shadow-lg print:hidden"
         >
           <span className="flex-1 text-center">{toast}</span>
-          {stockUndo && toast.startsWith("Stock updated:") && (
+          {stockUndo &&
+            (toast.startsWith("Stock updated:") ||
+              toast.startsWith("Rate updated:") ||
+              toast.startsWith("SKU ")) && (
             <button
               type="button"
               aria-label="Undo stock change"

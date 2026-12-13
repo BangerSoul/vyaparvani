@@ -277,7 +277,7 @@ const STOCK_DIGIT_MAP: Record<string, string> = {
   "౫": "5", "౬": "6", "౭": "7", "౮": "8", "౯": "9",
 };
 
-function normalizeStockPhrase(raw: string): string {
+export function normalizeStockPhrase(raw: string): string {
   let s = raw
     .replace(/[०-९೦-೯౦-౯]/g, (d) => STOCK_DIGIT_MAP[d] ?? d)
     .replace(/[।॥]/g, " ")
@@ -556,6 +556,18 @@ export function computeOrderBill(items: EntryItem[], stock: StockItem[]): OrderB
 export function updateSkuPrice(stock: StockItem[], sku: string, unitPrice: number): StockItem[] {
   const cleanPrice = Number.isFinite(unitPrice) && unitPrice >= 0 ? Math.round(unitPrice) : 0;
   return stock.map((s) => (s.sku === sku ? { ...s, unitPrice: cleanPrice } : s));
+}
+
+export function removeSkuItem(stock: StockItem[], sku: string): { nextStock: StockItem[]; removed: StockItem | null } {
+  const targetKey = normalizeSkuKey(sku);
+  const idx = stock.findIndex(
+    (s) => s.sku.toLowerCase() === sku.trim().toLowerCase() || s.sku === targetKey,
+  );
+  if (idx < 0) return { nextStock: stock, removed: null };
+  return {
+    nextStock: [...stock.slice(0, idx), ...stock.slice(idx + 1)],
+    removed: stock[idx],
+  };
 }
 
 export function addCustomSku(
