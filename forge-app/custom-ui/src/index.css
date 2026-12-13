@@ -1,0 +1,62 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --surface: #fafafb;
+  --card: #ffffff;
+  --ink: #111827;
+  --ink-soft: #52525b;
+  --line: #111827;
+  --line-soft: #d4d4d8;
+  --saffron: #ff5c1c;
+  --cobalt: #2563eb;
+  --emerald: #059669;
+  --amber: #d97706;
+}
+
+body {
+  background: var(--surface);
+  color: var(--ink);
+  min-height: 100vh;
+}
+
+.neo-card {
+  background: #ffffff;
+  border: 1.5px solid #111827;
+  box-shadow: 3px 3px 0 #111827;
+}
+
+.neo-soft {
+  background: #ffffff;
+  border: 1.5px solid #111827;
+  box-shadow: 2px 2px 0 #111827;
+}
+
+@media print {
+  @page {
+    size: auto;
+    margin: 12mm;
+  }
+
+  body.vv-printing-bill * {
+    visibility: hidden !important;
+  }
+
+  body.vv-printing-bill .vv-bill-print-root,
+  body.vv-printing-bill .vv-bill-print-root * {
+    visibility: visible !important;
+  }
+
+  body.vv-printing-bill .vv-bill-print-root {
+    position: fixed !important;
+    inset: 0 !important;
+    background: #ffffff !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+
+  body.vv-printing-bill .vv-print-hidden {
+    display: none !important;
+  }
+}

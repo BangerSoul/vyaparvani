@@ -1,0 +1,22 @@
+{
+  "name": "vyaparvani-forge-app",
+  "version": "1.0.0",
+  "private": true,
+  "description": "VyaparVani for Jira & Rovo — Voice-first 7-language Indian retail, distributor order & Khata context desk on Atlassian Forge.",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "node -e 'require(\"./custom-ui/node_modules/esbuild\").buildSync({entryPoints:[\"tests/counter-service.test.ts\"],bundle:true,platform:\"node\",format:\"cjs\",outfile:\"/tmp/vv-forge-test.cjs\"})' && node --test /tmp/vv-forge-test.cjs",
+    "build:ui": "npm --prefix custom-ui run build",
+    "build": "npm run typecheck && npm run build:ui"
+  },
+  "dependencies": {
+    "@forge/api": "^6.4.0",
+    "@forge/kvs": "^1.1.0",
+    "@forge/resolver": "^1.7.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "typescript": "^5.8.0"
+  }
+}
