@@ -36,9 +36,9 @@ try {
   });
 
   await page.goto(base, { waitUntil: "networkidle" });
-  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("tab", { name: /^Setup$/i }).click();
   await page.getByLabel("Business name").fill("Sync Retry Test Shop");
-  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("tab", { name: /^Hisaab$/i }).click();
   await page.locator("#typed").fill("5 kg chawal Gupta store ko bhej do");
   await page.getByRole("button", { name: "OK", exact: true }).click();
   await page.getByRole("status", { name: "Store synchronization status" }).getByText("Saved on this device; cloud sync pending.").waitFor({ timeout: 8000 });
@@ -46,9 +46,9 @@ try {
   await page.getByRole("button", { name: "Retry sync" }).click();
   await page.getByRole("status", { name: "Store synchronization status" }).getByText("Saved to cloud").waitFor({ timeout: 8000 });
   assert.equal(putCount, 2, "retry should submit the pending snapshot");
-  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("tab", { name: /^Setup$/i }).click();
   await page.getByLabel("Business name").fill("Sync Timeout Test Shop");
-  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("tab", { name: /^Hisaab$/i }).click();
   await page.getByRole("status", { name: "Store synchronization status" }).getByText("Cloud sync failed; saved on this device.").waitFor({ timeout: 12_000 });
   await page.getByRole("button", { name: "Retry sync" }).click();
   await page.getByRole("status", { name: "Store synchronization status" }).getByText("Saved to cloud").waitFor({ timeout: 8000 });

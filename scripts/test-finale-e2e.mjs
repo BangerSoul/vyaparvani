@@ -29,7 +29,7 @@ try {
 
   // Pre-check: Diagnostics hold fallback status, zero BYOK inputs, and initial KPI
   await page.goto(base, { waitUntil: "networkidle" });
-  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("tab", { name: /^Setup$/i }).click();
   await page.getByText("Voice & counter diagnostics").click();
   await page.getByText("Offline fallback status").waitFor({ timeout: 10000 });
   assert.equal(await page.locator("#api-key").count(), 0);
@@ -38,6 +38,7 @@ try {
   assert.equal((await kpi.innerText()).trim(), "No-edit accuracy: —");
   console.log("PASS  Pre-check: Offline fallback status, zero BYOK inputs, No-edit accuracy: —");
 
+  await page.getByRole("tab", { name: /^Hisaab$/i }).click();
   const input = page.locator("#typed");
   const submitBtn = page.getByRole("button", { name: "OK", exact: true });
 
@@ -55,14 +56,17 @@ try {
   await guptaCard.getByRole("button", { name: "Confirm & save" }).click();
   await guptaCard.getByText("✓ Saved · Udhaar", { exact: true }).waitFor({ timeout: 5000 });
 
-  assert.equal((await kpi.innerText()).trim(), "No-edit accuracy: 100% (1/1)");
   const lowAlert = page.getByLabel("Low stock alert");
   await lowAlert.getByText("Low stock: surf (1 packet bacha)", { exact: true }).waitFor({ timeout: 5000 });
   const reorderHref = await lowAlert.getByRole("link", { name: "Reorder on WhatsApp" }).getAttribute("href");
   assert.ok(reorderHref && reorderHref.startsWith("https://wa.me/?text="));
+  await page.getByRole("tab", { name: /^Setup$/i }).click();
+  await page.getByText("Voice & counter diagnostics").click();
+  assert.equal((await page.getByLabel("No-edit accuracy").innerText()).trim(), "No-edit accuracy: 100% (1/1)");
   console.log("PASS  Beat 1: Mixed order + udhaar confirmed, 100% (1/1), low-stock surf pulse");
 
   // Beat 2: Incomplete utterance -> inline "Clarify kijiye" patch in place -> confirm
+  await page.getByRole("tab", { name: /^Hisaab$/i }).click();
   await input.fill("chawal bhej do");
   await submitBtn.click();
   const draftCard = page.locator("article", { hasText: "Ye entry pakki nahi hai" }).first();
@@ -86,12 +90,16 @@ try {
 
   await vermaCard.getByRole("button", { name: "Confirm & save" }).click();
   await vermaCard.getByText("✓ Saved · Paid", { exact: true }).waitFor({ timeout: 5000 });
-  assert.equal((await kpi.innerText()).trim(), "No-edit accuracy: 100% (2/2)");
+  await page.getByRole("tab", { name: /^Setup$/i }).click();
+  await page.getByText("Voice & counter diagnostics").click();
+  assert.equal((await page.getByLabel("No-edit accuracy").innerText()).trim(), "No-edit accuracy: 100% (2/2)");
   console.log("PASS  Beat 2: Inline Clarify patch in place, confirmed, No-edit accuracy 100% (2/2)");
 
-  // Beat 3: Customers (Khata) net balance + Stock & Galla tab + Reload persistence
-  await page.getByRole("tab", { name: /Customers \(Khata\)/i }).click();
+  // Beat 3: Khaata (with MTD) net balance + Stock tab + Reload persistence
+  await page.getByRole("tab", { name: /^Khaata$/i }).click();
   await page.locator("h2", { hasText: "Khata (Parties)" }).waitFor({ timeout: 5000 });
+  await page.getByRole("region", { name: "MTD Summary" }).waitFor({ timeout: 5000 });
+  await page.getByRole("region", { name: "MTD Customer Ledger" }).getByText("Gupta Store").waitFor({ timeout: 5000 });
 
   const khataGupta = page.locator("article", { hasText: "Gupta Store" }).first();
   await khataGupta.waitFor({ timeout: 5000 });
@@ -100,7 +108,7 @@ try {
   });
   await khataGupta.getByText("₹200 baki", { exact: true }).waitFor({ timeout: 5000 });
 
-  await page.getByRole("tab", { name: /Stock & Galla/i }).click();
+  await page.getByRole("tab", { name: /^Stock$/i }).click();
   const stockPulse = page.getByLabel("Stock pulse");
   const surfTile = stockPulse
     .locator("div.rounded-card")
@@ -114,17 +122,17 @@ try {
 
   await page.reload({ waitUntil: "networkidle" });
   await page.getByLabel("Low stock alert").getByText("Low stock: surf (1 packet bacha)", { exact: true }).waitFor({ timeout: 10000 });
-  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("tab", { name: /^Setup$/i }).click();
   await page.getByText("Voice & counter diagnostics").click();
   assert.equal((await page.getByLabel("No-edit accuracy").innerText()).trim(), "No-edit accuracy: 100% (2/2)");
-  await page.getByRole("tab", { name: /Stock & Galla/i }).click();
+  await page.getByRole("tab", { name: /^Stock$/i }).click();
   await chawalTile.getByText("20 kg", { exact: true }).waitFor({ timeout: 5000 });
 
-  await page.getByRole("tab", { name: /Customers \(Khata\)/i }).click();
+  await page.getByRole("tab", { name: /^Khaata$/i }).click();
   await khataGupta.getByText("₹200 baki", { exact: true }).waitFor({ timeout: 5000 });
-  console.log("PASS  Beat 3: Khata balance, Stock & Galla (surf 1 packet Low, chawal 20 kg), reload persistence");
+  console.log("PASS  Beat 3: Khata + MTD balance, Stock (surf 1 packet Low, chawal 20 kg), reload persistence");
 
-  // Beat 4: 1-tap WhatsApp slip + Distributor CSV export & clipboard inside Stock & Galla
+  // Beat 4: 1-tap WhatsApp slip + Distributor CSV export & clipboard inside Stock
   const khataWaHref = await khataGupta.getByRole("link", { name: "WhatsApp pe bhejein" }).getAttribute("href");
   assert.ok(khataWaHref && khataWaHref.startsWith("https://wa.me/?text="));
   const khataText = new URL(khataWaHref).searchParams.get("text") || "";
@@ -133,7 +141,7 @@ try {
   assert.ok(khataText.includes("Udhaar: ₹200"), `Unexpected Khata WA text: ${khataText}`);
   assert.ok(khataText.includes("VyaparVani"), `Unexpected Khata WA text: ${khataText}`);
 
-  await page.getByRole("tab", { name: /Aaj ka Hisaab/i }).click();
+  await page.getByRole("tab", { name: /^Hisaab$/i }).click();
   const entryGupta = page.locator("article", { hasText: "Gupta Store" }).first();
   await entryGupta.waitFor({ timeout: 5000 });
   const entryWaHref = await entryGupta.getByRole("link", { name: "WhatsApp pe bhejein" }).getAttribute("href");
@@ -145,7 +153,7 @@ try {
   assert.ok(entryText.includes("SKU rate-card estimate: ₹66") && entryText.includes("not a tax invoice"), `Entry message should explain estimate basis: ${entryText}`);
   assert.ok(entryText.includes("VyaparVani"), `Unexpected Entry WA text: ${entryText}`);
 
-  await page.getByRole("tab", { name: /Stock & Galla/i }).click();
+  await page.getByRole("tab", { name: /^Stock$/i }).click();
   const [download] = await Promise.all([
     page.waitForEvent("download"),
     page.getByRole("button", { name: "Distributor Order Sheet (CSV)" }).click(),

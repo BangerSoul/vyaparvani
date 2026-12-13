@@ -5,13 +5,17 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
-        surface: "#FAF6EE",
-        ink: "#1F2A24",
-        inkSoft: "#4A5550",
-        saffron: "#C7660A",
-        saffronDeep: "#9E5006",
-        card: "#FFFFFF",
-        line: "#E7DFCE",
+        surface: "#F4F6FA",
+        ink: "#111827",
+        inkSoft: "#4B5563",
+        saffron: "#FF5C1C",
+        saffronDeep: "#D94308",
+        cobalt: "#2563EB",
+        emeraldPop: "#059669",
+        amberPop: "#D97706",
+        card: "rgba(255, 255, 255, 0.84)",
+        line: "#111827",
+        lineSoft: "#D5DCE6",
       },
       fontFamily: {
         sans: [
@@ -24,7 +28,12 @@ const config: Config = {
         ],
       },
       borderRadius: {
-        card: "12px",
+        card: "14px",
+      },
+      boxShadow: {
+        neo: "3px 3px 0 #111827",
+        "neo-sm": "2px 2px 0 #111827",
+        "neo-lg": "4px 4px 0 #111827",
       },
     },
   },

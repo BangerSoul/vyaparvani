@@ -117,7 +117,7 @@ export default function BillModal({ entry, bill, shopName, onClose }: Props) {
       aria-label="Kaccha Bill"
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-3 sm:p-5 print:static print:block print:bg-white print:p-0"
     >
-      <div className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-card border border-line bg-white p-5 shadow-2xl sm:p-7 print:max-h-none print:max-w-none print:overflow-visible print:rounded-none print:border print:border-[#CFC5B4] print:p-6 print:shadow-none">
+      <div className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-card border-2 border-ink bg-white p-5 shadow-neo-lg sm:p-7 print:max-h-none print:max-w-none print:overflow-visible print:rounded-none print:border print:border-[#CFC5B4] print:p-6 print:shadow-none">
         {/* Letterhead */}
         <div className="flex flex-col gap-4 border-b-2 border-[#181B18] pb-4 sm:flex-row sm:items-start sm:justify-between">
           <div>

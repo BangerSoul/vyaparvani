@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { WebSpeechAdapter, type SpeechInputAdapter } from "@/lib/speech-adapter";
 import { playChime } from "@/lib/sound-chimes";
+import { MicIcon } from "@/components/Icons";
 
 // Voice Activity Detection (VAD) tuning for counter environments.
 const VAD_MIN_SPEECH_RMS = 0.016; // Minimum RMS level above ambient noise floor required to detect speech
@@ -392,7 +393,7 @@ export default function MicControl({
   }
 
   return (
-    <div className="flex flex-col items-center gap-3">
+    <div className="flex flex-col items-center gap-2">
       <button
         type="button"
         onClick={listening ? stop : start}
@@ -400,16 +401,15 @@ export default function MicControl({
         aria-pressed={listening}
         aria-label={listening ? "Stop recording" : "Start recording"}
         className={[
-          "flex h-28 w-28 items-center justify-center rounded-full text-white transition-colors",
-          listening ? "bg-saffronDeep mic-listening" : "bg-saffron hover:bg-saffronDeep",
-          "disabled:opacity-40 disabled:cursor-not-allowed",
+          "flex h-[68px] w-[68px] flex-col items-center justify-center gap-1 rounded-[11px] border-[1.5px] border-ink text-sm font-extrabold text-white shadow-neo transition-all active:translate-x-[1px] active:translate-y-[1px]",
+          listening ? "bg-cobalt mic-listening" : "bg-saffron hover:bg-saffronDeep",
+          "disabled:cursor-not-allowed disabled:opacity-40",
         ].join(" ")}
       >
-        <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
-          <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
-          <line x1="12" y1="19" x2="12" y2="22" />
-        </svg>
+        <MicIcon size={24} />
+        <span className="text-[11px] font-bold leading-none tracking-wider">
+          {listening ? "STOP" : "BOX MIC"}
+        </span>
       </button>
 
       {listening && (
@@ -419,18 +419,18 @@ export default function MicControl({
           aria-valuemin={0}
           aria-valuemax={100}
           aria-valuenow={Math.round(rmsLevel * 100)}
-          className="w-36 space-y-1"
+          className="w-[68px] space-y-1"
         >
-          <div className="h-2 w-full overflow-hidden rounded-full bg-surface">
+          <div className="h-1.5 w-full overflow-hidden rounded-full border border-ink/30 bg-surface">
             <div
-              className="h-full rounded-full bg-saffron transition-[width] duration-75"
-              style={{ width: `${Math.max(8, Math.round(rmsLevel * 100))}%` }}
+              className="h-full rounded-full bg-cobalt transition-[width] duration-75"
+              style={{ width: `${Math.max(10, Math.round(rmsLevel * 100))}%` }}
             />
           </div>
           {autoStopSilence && silenceProgress > 0.08 && (
-            <div className="h-1 w-full overflow-hidden rounded-full bg-[#EFEAE0]">
+            <div className="h-1 w-full overflow-hidden rounded-full bg-lineSoft">
               <div
-                className="h-full rounded-full bg-[#2E6B2E] transition-[width] duration-75"
+                className="h-full rounded-full bg-emeraldPop transition-[width] duration-75"
                 style={{ width: `${Math.round(silenceProgress * 100)}%` }}
               />
             </div>
@@ -438,7 +438,7 @@ export default function MicControl({
         </div>
       )}
 
-      <p className="text-center text-sm text-inkSoft" role="status">
+      <p className="sr-only" role="status">
         {!supported
           ? "Is browser mein voice nahi chalta — neeche type karke bhi try kijiye."
           : transcribing

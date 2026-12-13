@@ -104,20 +104,20 @@ function EntryCard({
   const statusPill = (() => {
     if (!isConfirmed) {
       if (entry.ledgerAction === "payment_received") {
-        return { text: "Wasooli Draft", cls: "bg-[#E5F0E4] text-[#2E6B2E]" };
+        return { text: "Wasooli Draft", cls: "border border-ink bg-[#DCFCE7] text-[#047857]" };
       }
       if (entry.type === "ledger" || entry.ledgerAction === "credit_given") {
-        return { text: "Udhaar Draft", cls: "bg-[#FFF0CC] text-[#8A5300]" };
+        return { text: "Udhaar Draft", cls: "border border-ink bg-[#FEF3C7] text-[#B45309]" };
       }
-      return { text: "Order Draft", cls: "bg-[#F3EDE0] text-inkSoft" };
+      return { text: "Order Draft", cls: "border border-ink bg-[#EFF6FF] text-[#1D4ED8]" };
     }
     if (entry.ledgerAction === "payment_received") {
-      return { text: "✓ Saved · Wasooli", cls: "bg-[#E5F0E4] text-[#2E6B2E]" };
+      return { text: "✓ Saved · Wasooli", cls: "border border-ink bg-[#DCFCE7] text-[#047857]" };
     }
     if (entry.ledgerAction === "credit_given" || entry.type === "ledger") {
-      return { text: "✓ Saved · Udhaar", cls: "bg-[#FBF1E3] text-saffronDeep" };
+      return { text: "✓ Saved · Udhaar", cls: "border border-ink bg-[#FFEDD5] text-saffronDeep" };
     }
-    return { text: "✓ Saved · Paid", cls: "bg-[#E5F0E4] text-[#2E6B2E]" };
+    return { text: "✓ Saved · Paid", cls: "border border-ink bg-[#DCFCE7] text-[#047857]" };
   })();
 
   function beginEdit() {
@@ -225,14 +225,14 @@ function EntryCard({
     <article
       aria-label={entry.type === "order" ? "Order entry" : "Udhaar entry"}
       className={[
-        "rounded-2xl border bg-card p-4 shadow-sm transition-colors",
+        "glass-neo-card rounded-card p-4 transition-all",
         isClarifying
-          ? "border-2 border-saffron bg-[#FFFCF6] ring-2 ring-saffron/20"
+          ? "border-2 border-saffron ring-2 ring-saffron/25"
           : isHighlighted
-            ? "border-2 border-[#2E6B2E] ring-2 ring-[#2E6B2E]/20"
+            ? "border-2 border-emeraldPop ring-2 ring-emeraldPop/25"
             : !isConfirmed
-              ? "border-2 border-saffron bg-[#FFFCF6]"
-              : "border-line",
+              ? "border-[1.5px] border-ink bg-white/90"
+              : "",
       ].join(" ")}
     >
       <div className="flex items-start justify-between gap-3">
@@ -675,7 +675,7 @@ function EntryCard({
                 disabled={lowConfidence}
                 title={lowConfidence ? "Pehle Clarify ya Edit kijiye" : undefined}
                 onClick={() => onConfirm(entry.id)}
-                className="min-h-12 rounded-xl bg-ink px-5 py-2.5 text-sm font-bold text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
+                className="min-h-12 rounded-xl border-[1.5px] border-ink bg-saffron px-5 py-2.5 text-sm font-extrabold text-white shadow-neo-sm hover:bg-saffronDeep disabled:cursor-not-allowed disabled:opacity-45"
               >
                 ✓ Confirm &amp; Save
               </button>

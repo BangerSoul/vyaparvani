@@ -117,8 +117,8 @@ try {
     await snap(page, "08-kaccha-bill.png");
     await page.getByRole("button", { name: "Close Kaccha Bill" }).click();
 
-    // 6. Customers (Khata) tab
-    await page.getByRole("tab", { name: /Customers \(Khata\)/i }).click();
+    // 6. Khaata (with MTD) tab
+    await page.getByRole("tab", { name: /^Khaata$/i }).click();
     await page.locator("h2", { hasText: "Khata (Parties)" }).waitFor({ timeout: 5000 });
     await snap(page, "09-khata.png");
 
