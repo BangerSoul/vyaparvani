@@ -202,6 +202,10 @@ export function extractPartyHintFromIssue(issue: {
     const candidate = vvMatch[1].trim();
     if (!/^low stock/i.test(candidate)) return candidate;
   }
+  const dashMatch = summary.match(/^(.+?)\s+(?:—|-|–)\s+(?:kirana|order|udhaar|wasooli|khata|bill)\b/i);
+  if (dashMatch?.[1]) {
+    return dashMatch[1].trim();
+  }
   const partyLabel = (issue.labels || []).find((l) => l.startsWith("party-"));
   if (partyLabel) {
     return partyLabel

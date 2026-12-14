@@ -262,4 +262,11 @@ test("Rovo & MCP lifecycle: create Jira order, deduct stock, warn credit thresho
     }),
     "Gupta Store",
   );
+  assert.equal(
+    extractPartyHintFromIssue({
+      summary: "Gupta Store - Kirana Order",
+      labels: [],
+    }),
+    "Gupta Store",
+  );
 });

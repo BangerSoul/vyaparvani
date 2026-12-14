@@ -160,8 +160,29 @@ const resolver = new Resolver();
 
 resolver.define("getBootstrap", async (req) => {
   const ctxJira = req.context?.extension as { project?: { key?: string }; issue?: { key?: string } } | undefined;
-  const projectKey = str((req.payload as { projectKey?: string } | undefined)?.projectKey) || ctxJira?.project?.key || "";
   const issueKey = str((req.payload as { issueKey?: string } | undefined)?.issueKey) || ctxJira?.issue?.key || "";
+  let projectKey =
+    str((req.payload as { projectKey?: string } | undefined)?.projectKey) ||
+    ctxJira?.project?.key ||
+    (issueKey.includes("-") ? issueKey.split("-")[0] : "");
+
+  if (!projectKey) {
+    try {
+      const projRes = await api.asUser().requestJira(route`/rest/api/3/project/search?maxResults=1`, {
+        method: "GET",
+        headers: { Accept: "application/json" },
+      });
+      if (projRes.ok) {
+        const projJson = (await projRes.json()) as { values?: Array<{ key?: string }> };
+        if (projJson.values?.[0]?.key) {
+          projectKey = projJson.values[0].key;
+        }
+      }
+    } catch {
+      // ignore if user opened outside project scope without list access
+    }
+  }
+
   const state = await loadWorkspaceState(kvsAdapter, projectKey);
   const jira = createForgeJiraAdapter();
 

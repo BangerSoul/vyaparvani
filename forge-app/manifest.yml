@@ -4,6 +4,15 @@ app:
     name: nodejs22.x
 
 modules:
+  jira:globalPage:
+    - key: vyaparvani-global-page
+      title: VyaparVani Desk
+      icon: resource:counter-ui;vyaparvani-icon.svg
+      resource: counter-ui
+      resolver:
+        function: main-resolver
+      layout: basic
+
   jira:projectPage:
     - key: vyaparvani-counter-page
       title: VyaparVani Desk
