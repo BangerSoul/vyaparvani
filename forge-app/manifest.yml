@@ -1,5 +1,5 @@
 app:
-  id: ari:cloud:ecosystem::app/00000000-0000-4000-8000-000000000000
+  id: ari:cloud:ecosystem::app/97ed967f-24b9-47b4-8112-20e552e71ee9
   runtime:
     name: nodejs22.x
 
@@ -24,7 +24,8 @@ modules:
   rovo:agent:
     - key: vyaparvani-distributor-agent
       name: VyaparVani Desk
-      description: Multilingual 7-language Indian retail order, Khata credit ledger & stock desk inside Jira.
+      description: Multilingual 7-language Indian retail order, Khata credit ledger &
+        stock desk inside Jira.
       prompt: |
         You are VyaparVani Desk, a voice-first commercial operations assistant for Indian kirana stores, FMCG distributors, and retail teams working inside Jira.
         You understand Hinglish, Hindi (Devanagari), Kannada, Tamil, Telugu, Marathi, and English utterances, including Indian fractions (aadha, dedh, paav, saadhe) and local Khata terms (udhaar, baki, wasooli, jama, parchi).
@@ -51,30 +52,35 @@ modules:
       name: Parse Distributor Utterance
       function: parse-utterance-fn
       actionVerb: GET
-      description: Parses Hinglish or Indic speech/text into structured order items, Khata credit/payment intent, SKU rate-card total, and confidence.
+      description: Parses Hinglish or Indic speech/text into structured order items,
+        Khata credit/payment intent, SKU rate-card total, and confidence.
       inputs:
         utterance:
           title: Utterance
           type: string
           required: true
-          description: Natural Hinglish, Hindi, Kannada, Tamil, Telugu, Marathi, or English shop utterance.
+          description: Natural Hinglish, Hindi, Kannada, Tamil, Telugu, Marathi, or
+            English shop utterance.
         language:
           title: Language Code
           type: string
           required: false
-          description: Optional language hint (hinglish, hindi, kannada, tamil, telugu, marathi, english).
+          description: Optional language hint (hinglish, hindi, kannada, tamil, telugu,
+            marathi, english).
 
     - key: get-party-khata-context
       name: Get Party Khata Context
       function: get-party-context-fn
       actionVerb: GET
-      description: Returns a customer's Khata balance, MTD Billing/Udhaar/Wasooli summary, entry history, and related Jira issues.
+      description: Returns a customer's Khata balance, MTD Billing/Udhaar/Wasooli
+        summary, entry history, and related Jira issues.
       inputs:
         party:
           title: Party Name
           type: string
           required: true
-          description: Customer or retailer name (e.g., Gupta Store, Samir Bhai, Sharma Kirana).
+          description: Customer or retailer name (e.g., Gupta Store, Samir Bhai, Sharma
+            Kirana).
         projectKey:
           title: Jira Project Key
           type: string
@@ -85,30 +91,35 @@ modules:
       name: Check SKU Stock & Rates
       function: check-sku-stock-fn
       actionVerb: GET
-      description: Checks remaining stock quantity, unit rate card price, and low-stock alerts for one SKU or the full catalog.
+      description: Checks remaining stock quantity, unit rate card price, and
+        low-stock alerts for one SKU or the full catalog.
       inputs:
         sku:
           title: SKU Name
           type: string
           required: false
-          description: Optional SKU product name such as chawal, atta, chini, or dal. Omit to inspect all SKUs.
+          description: Optional SKU product name such as chawal, atta, chini, or dal. Omit
+            to inspect all SKUs.
 
     - key: create-jira-order
       name: Create Jira Order & Ledger Entry
       function: create-jira-order-fn
       actionVerb: CREATE
-      description: Confirms a parsed distributor order or Udhaar entry in VyaparVani storage, deducts stock, and creates a tracked Jira issue.
+      description: Confirms a parsed distributor order or Udhaar entry in VyaparVani
+        storage, deducts stock, and creates a tracked Jira issue.
       inputs:
         utterance:
           title: Order or Khata Utterance
           type: string
           required: true
-          description: Order or Udhaar statement (e.g., '5 kg chawal Gupta Store ko udhaar pe bhej do').
+          description: Order or Udhaar statement (e.g., '5 kg chawal Gupta Store ko udhaar
+            pe bhej do').
         projectKey:
           title: Jira Project Key
           type: string
           required: true
-          description: Target Jira project key where the order issue should be created (e.g., OPS).
+          description: Target Jira project key where the order issue should be created
+            (e.g., OPS).
         issueType:
           title: Jira Issue Type
           type: string
@@ -119,18 +130,21 @@ modules:
       name: Record Wasooli or Stock Update
       function: record-wasooli-fn
       actionVerb: UPDATE
-      description: Records customer Wasooli payment or SKU stock quantity/rate update and optionally comments on a Jira issue.
+      description: Records customer Wasooli payment or SKU stock quantity/rate update
+        and optionally comments on a Jira issue.
       inputs:
         utterance:
           title: Payment or Stock Utterance
           type: string
           required: true
-          description: Payment or stock update command (e.g., 'Sharma Kirana se 500 wasooli' or 'chawal ka stock 50 kg kar do').
+          description: Payment or stock update command (e.g., 'Sharma Kirana se 500
+            wasooli' or 'chawal ka stock 50 kg kar do').
         issueKey:
           title: Jira Issue Key
           type: string
           required: false
-          description: Optional Jira issue key (e.g., OPS-12) to append a structured audit comment.
+          description: Optional Jira issue key (e.g., OPS-12) to append a structured audit
+            comment.
 
   rovo:mcp:
     - key: vyaparvani-commerce-mcp
