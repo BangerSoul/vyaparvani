@@ -1,4 +1,7 @@
-import { mergeDemoClarification, parseDemoUtterance } from "../../src/lib/demo-parser";
+import {
+  normalizeHeldBillsList,
+  type HeldBillSession,
+} from "../../src/lib/held-bills";
 import {
   DEFAULT_STOCK,
   applyOrderStockDeduction,
@@ -13,8 +16,23 @@ import {
   type OrderBill,
   type StockItem,
 } from "../../src/lib/inventory";
+import {
+  answerLocalAskAi,
+  buildAskAiGroundingContext,
+  type AskAiContext,
+  type AskAiResult,
+} from "../../src/lib/local-ask-ai";
+import {
+  mergeLocalClarification,
+  parseLocalUtterance,
+} from "../../src/lib/local-nlu";
 import { computeMtdAndTillDate, type MtdAndTillDateSummary } from "../../src/lib/mtd";
-import { coerceParsedResponse, type ParsedEntry } from "../../src/lib/schema";
+import {
+  buildSystemPrompt,
+  coerceParsedResponse,
+  getIstTodayIso,
+  type ParsedEntry,
+} from "../../src/lib/schema";
 import {
   computePartyBalances,
   findCanonicalPartyName,
@@ -36,9 +54,36 @@ const GROQ_CHAT_URL = "https://api.groq.com/openai/v1/chat/completions";
 const GROQ_PARSE_MODEL = "openai/gpt-oss-20b";
 const VOICE_BUDGET_MS = 2400;
 
+const JSON_RESPONSE_CONTRACT = `Return ONLY a valid JSON object matching:
+{
+  "entries": [
+    {
+      "intent": "entry" | "query",
+      "queryKind": "party_balance" | "stock_level" | "daily_summary" | "general" | null,
+      "language": "hinglish" | "hindi" | "kannada" | "tamil" | "telugu" | "marathi" | "english",
+      "billToKhata": boolean,
+      "type": "order" | "ledger",
+      "ledgerAction": "credit_given" | "payment_received" | null,
+      "items": [{ "product": string, "quantity": number, "unit": string }],
+      "party": string,
+      "dueDate": "YYYY-MM-DD" | "",
+      "amount": number | null,
+      "confidence": number,
+      "missing": string[],
+      "clarification": string
+    }
+  ]
+}`;
+
 export type ShopWorkspaceState = {
   shopName: string;
   businessLogoDataUrl?: string;
+  upiId?: string;
+  shopPhone?: string;
+  shopAddress?: string;
+  theme?: "light" | "dark";
+  heldBills?: HeldBillSession[];
+  partyPhones?: Record<string, string>;
   defaultProjectKey: string;
   autoSyncJira: boolean;
   creditAlertThreshold: number;
@@ -58,10 +103,31 @@ export function stateStorageKey(projectKey?: string): string {
   return `vv:state:${clean || "DEFAULT"}`;
 }
 
+function normalizeEntryMode(entry: Entry): Entry {
+  return entry.mode === "model" ? entry : { ...entry, mode: "local" };
+}
+
+function normalizePartyPhones(raw: unknown): Record<string, string> {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    const key = k.trim();
+    const val = typeof v === "string" ? v.trim() : "";
+    if (key && val) out[key] = val;
+  }
+  return out;
+}
+
 export function createInitialWorkspaceState(projectKey = ""): ShopWorkspaceState {
   return {
     shopName: "Apni Dukaan",
     businessLogoDataUrl: "",
+    upiId: "",
+    shopPhone: "",
+    shopAddress: "",
+    theme: "light",
+    heldBills: [],
+    partyPhones: {},
     defaultProjectKey: projectKey.trim().toUpperCase(),
     autoSyncJira: true,
     creditAlertThreshold: DEFAULT_CREDIT_ALERT_THRESHOLD,
@@ -82,8 +148,14 @@ export async function loadWorkspaceState(kvs: KvsAdapter, projectKey?: string): 
   return {
     ...base,
     ...existing,
+    upiId: typeof existing.upiId === "string" ? existing.upiId.trim() : base.upiId,
+    shopPhone: typeof existing.shopPhone === "string" ? existing.shopPhone.trim() : base.shopPhone,
+    shopAddress: typeof existing.shopAddress === "string" ? existing.shopAddress.trim() : base.shopAddress,
+    theme: existing.theme === "dark" ? "dark" : "light",
+    heldBills: normalizeHeldBillsList(existing.heldBills),
+    partyPhones: normalizePartyPhones(existing.partyPhones),
     defaultProjectKey: (existing.defaultProjectKey ?? projectKey ?? "").trim().toUpperCase(),
-    entries: Array.isArray(existing.entries) ? existing.entries : base.entries,
+    entries: Array.isArray(existing.entries) ? existing.entries.map(normalizeEntryMode) : base.entries,
     stock: Array.isArray(existing.stock) && existing.stock.length > 0 ? existing.stock : base.stock,
     jiraLinks:
       existing.jiraLinks && typeof existing.jiraLinks === "object"
@@ -99,6 +171,13 @@ export async function saveWorkspaceState(
 ): Promise<ShopWorkspaceState> {
   const next: ShopWorkspaceState = {
     ...state,
+    upiId: typeof state.upiId === "string" ? state.upiId.trim() : "",
+    shopPhone: typeof state.shopPhone === "string" ? state.shopPhone.trim() : "",
+    shopAddress: typeof state.shopAddress === "string" ? state.shopAddress.trim() : "",
+    theme: state.theme === "dark" ? "dark" : "light",
+    heldBills: normalizeHeldBillsList(state.heldBills),
+    partyPhones: normalizePartyPhones(state.partyPhones),
+    entries: Array.isArray(state.entries) ? state.entries.map(normalizeEntryMode) : [],
     defaultProjectKey: (state.defaultProjectKey || projectKey || "").trim().toUpperCase(),
     updatedAt: new Date().toISOString(),
   };
@@ -106,14 +185,20 @@ export async function saveWorkspaceState(
   return next;
 }
 
-export function createSeededDemoWorkspace(projectKey = ""): ShopWorkspaceState {
+export function createSeededSampleWorkspace(projectKey = ""): ShopWorkspaceState {
   const now = Date.now();
   const isoAt = (minsAgo: number) => new Date(now - minsAgo * 60_000).toISOString();
   const base = createInitialWorkspaceState(projectKey);
   base.shopName = "Shree Ganesh Kirana";
+  base.upiId = "ganeshkirana@upi";
+  base.shopPhone = "9820144120";
+  base.shopAddress = "Main Bazaar Road";
+  base.partyPhones = {
+    "gupta store": "9820144120",
+  };
   base.entries = [
     {
-      id: "demo-1",
+      id: "sample-1",
       createdAt: isoAt(120),
       status: "confirmed",
       type: "order",
@@ -127,11 +212,11 @@ export function createSeededDemoWorkspace(projectKey = ""): ShopWorkspaceState {
       missing: [],
       clarification: "",
       source: "5 kg chawal Gupta Store ko udhaar pe bhej do",
-      mode: "demo",
+      mode: "local",
       billToKhata: true,
     },
     {
-      id: "demo-2",
+      id: "sample-2",
       createdAt: isoAt(65),
       status: "confirmed",
       type: "ledger",
@@ -145,10 +230,10 @@ export function createSeededDemoWorkspace(projectKey = ""): ShopWorkspaceState {
       missing: [],
       clarification: "",
       source: "Samir Bhai ka udhaar 20000 likh do",
-      mode: "demo",
+      mode: "local",
     },
     {
-      id: "demo-3",
+      id: "sample-3",
       createdAt: isoAt(20),
       status: "confirmed",
       type: "ledger",
@@ -162,15 +247,61 @@ export function createSeededDemoWorkspace(projectKey = ""): ShopWorkspaceState {
       missing: [],
       clarification: "",
       source: "Sharma Kirana se 500 wasooli",
-      mode: "demo",
+      mode: "local",
     },
   ];
   return base;
 }
 
+/** Builds the full Kirana system prompt with IST date context, glossary, live party balances, and SKUs. */
+export function buildCounterSystemPrompt(params: {
+  knownParties?: string[];
+  knownSkus?: string[];
+  entries?: Entry[];
+  languageHint?: string;
+}): string {
+  const balances = params.entries ? computePartyBalances(params.entries) : [];
+  const balanceByKey = new Map(balances.map((b) => [b.partyKey, b]));
+  const partyList: Array<{ party: string; netBalance?: number }> = [];
+  const seen = new Set<string>();
+
+  for (const raw of params.knownParties ?? []) {
+    const clean = raw.trim();
+    if (!clean) continue;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const bal = balanceByKey.get(key);
+    partyList.push({
+      party: bal?.party || clean,
+      ...(bal ? { netBalance: bal.netBalance } : {}),
+    });
+  }
+  for (const bal of balances) {
+    if (seen.has(bal.partyKey)) continue;
+    seen.add(bal.partyKey);
+    partyList.push({ party: bal.party, netBalance: bal.netBalance });
+  }
+
+  return buildSystemPrompt(getIstTodayIso(), {
+    languageHint: params.languageHint,
+    knownParties: partyList.length > 0 ? partyList : undefined,
+    knownSkus: params.knownSkus && params.knownSkus.length > 0 ? params.knownSkus : undefined,
+  });
+}
+
+function derivePartyAndSkuContext(state?: ShopWorkspaceState) {
+  if (!state) return { knownParties: undefined, knownSkus: undefined, entries: undefined };
+  const knownParties = Array.from(
+    new Set(state.entries.map((e) => e.party.trim()).filter(Boolean)),
+  );
+  const knownSkus = state.stock.map((s) => s.sku);
+  return { knownParties, knownSkus, entries: state.entries };
+}
+
 /** Finds matching SKU inside stock catalog via shared normalizeSkuKey + substring fallback. */
 export function findCatalogStockItem(query: string, stock: StockItem[]): StockItem | undefined {
-  const skuKey = normalizeSkuKey(query);
+  const skuKey = normalizeSkuKey(query, stock);
   if (skuKey) {
     const exact = stock.find((s) => s.sku.toLowerCase() === skuKey.toLowerCase());
     if (exact) return exact;
@@ -181,35 +312,43 @@ export function findCatalogStockItem(query: string, stock: StockItem[]): StockIt
   );
 }
 
-/** Races optional Groq JSON parse against VOICE_BUDGET_MS, always falling back to deterministic engine. */
+/** Races optional cloud JSON parse against VOICE_BUDGET_MS, always falling back to local-nlu engine. */
 export async function parseUtteranceWithBudget(params: {
   utterance: string;
   language?: string;
   existingEntry?: Record<string, unknown>;
+  knownParties?: string[];
+  knownSkus?: string[];
+  entries?: Entry[];
   groqApiKey?: string;
   fetchFn?: typeof fetch;
   budgetMs?: number;
 }): Promise<{
   parsed: ParsedEntry;
   entries: ParsedEntry[];
-  mode: "demo" | "model";
+  mode: "local" | "model";
   degraded: boolean;
   parseMs: number;
 }> {
   const started = Date.now();
   const clean = params.utterance.trim();
+  const nluContext = {
+    knownSkus: params.knownSkus,
+    knownParties: params.knownParties,
+    languageHint: params.language,
+  };
 
   const deterministicList: ParsedEntry[] = params.existingEntry
-    ? [mergeDemoClarification(clean, params.existingEntry as Partial<ParsedEntry>)]
-    : parseDemoUtterance(clean);
-  const deterministic = deterministicList[0] ?? parseDemoUtterance(clean)[0];
+    ? [mergeLocalClarification(clean, params.existingEntry as Partial<ParsedEntry>, nluContext)]
+    : parseLocalUtterance(clean, nluContext);
+  const deterministic = deterministicList[0] ?? parseLocalUtterance(clean, nluContext)[0];
 
   const key = params.groqApiKey?.trim();
   if (!key || !params.fetchFn) {
     return {
       parsed: deterministic,
       entries: deterministicList,
-      mode: "demo",
+      mode: "local",
       degraded: false,
       parseMs: Date.now() - started,
     };
@@ -218,6 +357,13 @@ export async function parseUtteranceWithBudget(params: {
   const budget = params.budgetMs ?? VOICE_BUDGET_MS;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), budget);
+
+  const systemPrompt = `${buildCounterSystemPrompt({
+    knownParties: params.knownParties,
+    knownSkus: params.knownSkus,
+    entries: params.entries,
+    languageHint: params.language,
+  })}\n\n${JSON_RESPONSE_CONTRACT}`;
 
   try {
     const res = await params.fetchFn(GROQ_CHAT_URL, {
@@ -234,8 +380,7 @@ export async function parseUtteranceWithBudget(params: {
         messages: [
           {
             role: "system",
-            content:
-              "You extract Indian retail / kirana voice utterances into JSON `{ \"entries\": [...] }` where each item has keys: intent ('entry'|'query'), queryKind ('party_balance'|'stock_level'|'daily_summary'|'general'|null), language, billToKhata (boolean), type ('order'|'ledger'), ledgerAction ('credit_given'|'payment_received'|null), items ([{product,quantity,unit}]), party, dueDate, amount (number|null), confidence (0..1), missing (string[]), clarification (string). Keep party/product spelling clean.",
+            content: systemPrompt,
           },
           {
             role: "user",
@@ -252,7 +397,7 @@ export async function parseUtteranceWithBudget(params: {
       return {
         parsed: deterministic,
         entries: deterministicList,
-        mode: "demo",
+        mode: "local",
         degraded: true,
         parseMs: Date.now() - started,
       };
@@ -265,7 +410,7 @@ export async function parseUtteranceWithBudget(params: {
       return {
         parsed: deterministic,
         entries: deterministicList,
-        mode: "demo",
+        mode: "local",
         degraded: true,
         parseMs: Date.now() - started,
       };
@@ -277,7 +422,7 @@ export async function parseUtteranceWithBudget(params: {
       return {
         parsed: deterministic,
         entries: deterministicList,
-        mode: "demo",
+        mode: "local",
         degraded: true,
         parseMs: Date.now() - started,
       };
@@ -295,7 +440,7 @@ export async function parseUtteranceWithBudget(params: {
     return {
       parsed: deterministic,
       entries: deterministicList,
-      mode: "demo",
+      mode: "local",
       degraded: true,
       parseMs: Date.now() - started,
     };
@@ -324,7 +469,7 @@ export function resolvePartyMetrics(
 export function buildEntryFromParsed(params: {
   parsed: ParsedEntry;
   source: string;
-  mode: "demo" | "model";
+  mode: "local" | "model";
   parseMs: number;
   degraded: boolean;
   state: ShopWorkspaceState;
@@ -422,7 +567,7 @@ export function buildEntryFromParsed(params: {
     missing: parsed.missing,
     clarification: parsed.clarification,
     source,
-    mode,
+    mode: mode === "model" ? "model" : "local",
     billToKhata: parsed.billToKhata,
     balanceFrom: parsed.balanceFrom ?? null,
     balanceTarget: parsed.balanceTarget ?? null,
@@ -431,6 +576,80 @@ export function buildEntryFromParsed(params: {
   };
 
   return { entry, bill, balanceBefore, balanceAfter, creditAlert };
+}
+
+/** Answers counter questions and resolves UI actions via Local RAG + optional cloud synthesis. */
+export async function executeAskAiAction(params: {
+  kvs: KvsAdapter;
+  question: string;
+  projectKey?: string;
+  languageHint?: string;
+  context?: Partial<AskAiContext>;
+  groqApiKey?: string;
+  fetchFn?: typeof fetch;
+  budgetMs?: number;
+}): Promise<AskAiResult> {
+  const cleanQuestion = params.question.trim();
+  const state = await loadWorkspaceState(params.kvs, params.projectKey);
+  const askContext: AskAiContext = {
+    entries: Array.isArray(params.context?.entries) ? params.context.entries : state.entries,
+    stock: Array.isArray(params.context?.stock) && params.context.stock.length > 0
+      ? params.context.stock
+      : state.stock,
+    heldBills: Array.isArray(params.context?.heldBills)
+      ? params.context.heldBills
+      : state.heldBills ?? [],
+    languageHint: params.languageHint ?? params.context?.languageHint,
+    todayIst: params.context?.todayIst ?? getIstTodayIso(),
+  };
+
+  const localResult = answerLocalAskAi(cleanQuestion, askContext);
+  const key = params.groqApiKey?.trim();
+  if (localResult.kind === "action" || !cleanQuestion || !key || !params.fetchFn) {
+    return localResult;
+  }
+
+  const budget = params.budgetMs ?? VOICE_BUDGET_MS;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), budget);
+
+  try {
+    const groundingJson = buildAskAiGroundingContext(cleanQuestion, askContext);
+    const systemPrompt = `You are VyaparVani's Kirana Counter Assistant. Answer crisply (1-3 short sentences, natural Hinglish or ${askContext.languageHint || "hinglish"}) using ONLY the verified facts in GroundedContext JSON. Keep all numbers consistent with deterministicBaseline.`;
+    const res = await params.fetchFn(GROQ_CHAT_URL, {
+      method: "POST",
+      signal: controller.signal,
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${key}`,
+      },
+      body: JSON.stringify({
+        model: GROQ_PARSE_MODEL,
+        temperature: 0.1,
+        max_tokens: 220,
+        messages: [
+          { role: "system", content: systemPrompt },
+          { role: "user", content: `GroundedContext:\n${groundingJson}\n\nShopkeeper question: ${cleanQuestion}` },
+        ],
+      }),
+    });
+    clearTimeout(timer);
+    if (!res.ok) return localResult;
+    const data = (await res.json()) as {
+      choices?: Array<{ message?: { content?: string } }>;
+    };
+    const answer = (data.choices?.[0]?.message?.content ?? "").trim();
+    if (!answer) return localResult;
+    return {
+      ...localResult,
+      answer,
+      mode: "model",
+      provider: "groq",
+    };
+  } catch {
+    clearTimeout(timer);
+    return localResult;
+  }
 }
 
 /** Rovo/MCP Action 1: Parse multilingual retail/distributor utterance with full stock & Khata context. */
@@ -444,9 +663,13 @@ export async function executeParseAction(params: {
   fetchFn?: typeof fetch;
 }) {
   const state = await loadWorkspaceState(params.kvs, params.projectKey);
+  const ctx = derivePartyAndSkuContext(state);
   const result = await parseUtteranceWithBudget({
     utterance: params.utterance,
     language: params.language,
+    knownParties: ctx.knownParties,
+    knownSkus: ctx.knownSkus,
+    entries: ctx.entries,
     groqApiKey: params.groqApiKey,
     fetchFn: params.fetchFn,
   });
@@ -595,8 +818,12 @@ export async function executeCreateJiraOrderAction(params: {
   }
 
   const state = await loadWorkspaceState(params.kvs, cleanProject);
+  const ctx = derivePartyAndSkuContext(state);
   const { parsed, mode, degraded, parseMs } = await parseUtteranceWithBudget({
     utterance: params.utterance,
+    knownParties: ctx.knownParties,
+    knownSkus: ctx.knownSkus,
+    entries: ctx.entries,
     groqApiKey: params.groqApiKey,
     fetchFn: params.fetchFn,
   });
@@ -691,6 +918,7 @@ export async function executeRecordWasooliOrRestockAction(params: {
 }) {
   const state = await loadWorkspaceState(params.kvs, params.projectKey);
   const knownSkus = state.stock.map((s) => s.sku);
+  const knownParties = Array.from(new Set(state.entries.map((e) => e.party.trim()).filter(Boolean)));
   const voiceCmd = parseVoiceCommand(params.utterance, { knownSkus });
 
   if (voiceCmd?.kind === "update_price") {
@@ -724,7 +952,7 @@ export async function executeRecordWasooliOrRestockAction(params: {
 
   const stockOp = parseStockOperation(params.utterance);
   if (stockOp) {
-    const parsedStock = parseDemoUtterance(stockOp.cleanUtterance)[0];
+    const parsedStock = parseLocalUtterance(stockOp.cleanUtterance, { knownSkus })[0];
     if (parsedStock && parsedStock.items.length > 0) {
       const { nextStock, updated } = applyRestock(state.stock, parsedStock.items, stockOp.mode);
       if (updated.length > 0) {
@@ -760,6 +988,9 @@ export async function executeRecordWasooliOrRestockAction(params: {
 
   const { parsed, mode, degraded, parseMs } = await parseUtteranceWithBudget({
     utterance: params.utterance,
+    knownParties,
+    knownSkus,
+    entries: state.entries,
     groqApiKey: params.groqApiKey,
     fetchFn: params.fetchFn,
   });
