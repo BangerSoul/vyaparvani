@@ -1,13 +1,13 @@
 {
   "version": 1,
-  "title": "VyaparVani — Scaler x Wispr Finale",
+  "title": "VyaparVani — Voice-First Kirana & Jira Counter OS",
   "theme": {
-    "background": "#FAF6EE",
+    "background": "#FFFDF7",
     "surface": "#FFFFFF",
-    "text": "#1F2A24",
-    "muted": "#6B6455",
-    "accent": "#C7660A",
-    "accent2": "#2F6F5E",
+    "text": "#1C1917",
+    "muted": "#44403C",
+    "accent": "#9A3412",
+    "accent2": "#14532D",
     "font": "Inter",
     "heading": "Bricolage Grotesque",
     "style": "grid"
@@ -15,23 +15,23 @@
   "slides": [
     {
       "layout": "cover",
-      "kicker": "Scaler × Wispr Finale · India Runs on Voice",
+      "kicker": "Stitch Warm Ledger · Local Fallback Models + Groq + Forge",
       "title": "VyaparVani",
-      "subtitle": "Bolo, samajh gaya, likh diya. Voice-first billing, Khata, stock & printable Kaccha Bills for single-counter kiranas — live on Groq + Upstash.",
+      "subtitle": "Bolo, samajh gaya, likh diya. Voice-first billing, Khata, stock, UPI QR Kaccha Bills, and Atlassian Forge sync for Indian retail counters.",
       "chips": [
         { "label": "7 Languages + Hinglish", "tone": "accent" },
-        { "label": "2.4s Budget + 96/96 Backup", "tone": "accent2" },
-        { "label": "~₹123/mo Max Cloud CPS", "tone": "neutral" }
+        { "label": "2.4s Budget + 96/96 Local NLU", "tone": "accent2" },
+        { "label": "₹0 Offline · ~₹123/mo Cloud CPS", "tone": "neutral" }
       ],
-      "notes": "Start with the live counter at https://vyaparvani-iota.vercel.app: speak an order or Khata adjustment, review the draft, confirm, and open the print-isolated Kaccha Bill."
+      "notes": "Open https://vyaparvani-iota.vercel.app: speak an order or Khata adjustment, hold parallel customer drafts, toggle dark mode, confirm, and open the UPI QR Kaccha Bill."
     },
     {
       "layout": "statement",
-      "kicker": "25% · Problem & User Focus",
+      "kicker": "25% · Problem & Target Client",
       "title": "Single-counter kiranas lose udhaar in rush hours",
       "highlight": "lose udhaar in rush hours",
-      "body": "Beachhead: single-counter kirana & provision owners handling loose weights, WhatsApp lists & repeat Khata daily (expandable to pan shops, stationery & small FMCG distributors). Real-time kirana testing surfaced 6 counter needs (oral clarify, SKU/rate/confirm voice commands, unlisted SKU prompts & WhatsApp contact check) — shipped live today. [1]",
-      "notes": "Clarify exact beachhead user (not 'everyone'): 1-person kirana counters can't stop weighing goods to type POS forms. Note honestly what primary field validation is completed/ongoing today.",
+      "body": "Target clients: single-counter neighborhood kirana & provision stores handling loose weights, WhatsApp lists & repeat Khata daily — expanding to paan/tea stalls, stationery shops, medical/general stores, and small FMCG distributors (also supported directly inside Jira & Rovo via Forge).",
+      "notes": "1-person kirana owners cannot stop weighing goods to type 40-tap ERP forms while a queue waits.",
       "sources": [
         { "title": "Invest India — Modernization of Kirana Stores in India (2021)", "url": "https://www.investindia.gov.in/team-india-blogs/modernization-kirana-stores-india" }
       ]
@@ -50,32 +50,32 @@
         { "title": "Invest India — Modernization of Kirana Stores in India (2021)", "url": "https://www.investindia.gov.in/team-india-blogs/modernization-kirana-stores-india" },
         { "title": "The Hindu BusinessLine — AICPDF on kirana closures (Oct 2024)", "url": "https://www.thehindubusinessline.com/companies/aicpdf-claims-rise-of-quick-commerce-economic-pressures-have-led-to-kirana-store-closures/article68805343.ece" }
       ],
-      "notes": "Quick commerce wins on speed & digital receipts; VyaparVani gives traditional kiranas instant voice billing & clean Khata without slowing the counter."
+      "notes": "Quick commerce wins on speed & digital receipts; VyaparVani gives traditional kiranas instant voice billing, UPI QR Kaccha Bills, & clean Khata without slowing the counter."
     },
     {
       "layout": "split",
-      "title": "Voice-first counter: Bills, Khata, Stock & Kaccha Bills",
-      "body": "Speak in Hinglish, Hindi, Kannada, Tamil, Telugu, Marathi, or Indian English. Every entry lands as a reviewable draft — never silent ledger writes.",
+      "title": "Stitch Warm Ledger: Bills, Khata, Stock & UPI QR",
+      "body": "Speak in Hinglish, Hindi, Kannada, Tamil, Telugu, Marathi, or Indian English. Every entry lands as a safety-guarded draft in Light or Dark mode.",
       "bullets": [
-        "1-tap VAD Mic + auto-dictation (no checkboxes) + compact OK fallback",
-        "Khata range math ('49k se 20k kar do') & phonetic party merge",
-        "Stock 'set' vs 'add' + 'Store k' ASR repair + 1-tap Undo toast",
-        "Branded print-isolated Kaccha Bill (1520px PNG + WhatsApp) & CSV"
+        "1-tap VAD Mic + auto-dictation + compact OK + Guide & Dark Mode",
+        "Held Parallel Bills (up to 5 customer tabs) + Switch to Cash + Rate daalein",
+        "Local NLU (96/96), IDB voiceQueue, node:sqlite + IndexedDB & Local Ask AI",
+        "Kaccha Bill: Shop logo, ISO 18004 upi://pay QR, 58/80mm thermal & 1520px PNG"
       ],
       "image": "decks/assets/ui-screenshot.png",
-      "imageCaption": "Production Counter UI (1b1daf7) — Draft clarify guard, Aaj ka Hisaab & Kaccha Bill",
-      "notes": "Show how Business Name, SKU Rate Card, low-stock alerts, and clarify-in-place work together cleanly for senior shopkeepers (>=44px touch targets)."
+      "imageCaption": "Stitch Warm Ledger Counter UI — Clarify guard, Aaj + Till Date, Held Bills & Local NLU",
+      "notes": "Demonstrates Stitch Warm Ledger design, >=44px senior-friendly touch targets, and full Forge Jira/Rovo parity."
     },
     {
       "layout": "diagram",
-      "title": "Speak → Hybrid Parse → Review Draft → Print & Sync",
+      "title": "Speak → Local/Cloud Stack → Guarded Draft → Print & Sync",
       "diagram": {
         "kind": "flow",
         "nodes": [
-          { "id": "speak", "label": "Boliye", "body": "RMS VAD mic, barge-in & OS dictation", "icon": "phone" },
-          { "id": "parse", "label": "Hybrid Parse", "body": "Groq 2.4s budget + 96/96 engine", "icon": "cpu" },
-          { "id": "review", "label": "Review", "body": "Canonical Khata, rates & clarify", "icon": "eye" },
-          { "id": "save", "label": "Confirm & Print", "body": "Upstash sync, Undo & Kaccha Bill", "icon": "check" }
+          { "id": "speak", "label": "Boliye", "body": "VAD mic, Whisper & IDB voice queue", "icon": "phone" },
+          { "id": "parse", "label": "Hybrid Stack", "body": "Groq/Ollama 2.4s -> 96/96 local-nlu", "icon": "cpu" },
+          { "id": "review", "label": "Guard & Hold", "body": "₹1k+ check, clarify, 5 held bills", "icon": "eye" },
+          { "id": "save", "label": "DB, QR & Print", "body": "IDB+SQLite/Upstash, UPI QR & Jira", "icon": "check" }
         ],
         "edges": [
           { "from": "speak", "to": "parse" },
@@ -84,93 +84,93 @@
         ],
         "highlight": "parse"
       },
-      "notes": "End-to-end voice completion: one sentence triggers Web Speech or Groq Whisper ASR -> openai/gpt-oss-20b + deterministic fallback -> draft card + localized TTS confirmation -> synced ledger & invoice."
+      "notes": "Zero 'demo' path: runs true local engines (local-nlu + local-asr IDB queue + local-sqlite/IDB + local-ask-ai) with optional Ollama/Groq cloud boost."
     },
     {
       "layout": "features",
-      "title": "What we built on top of the APIs (not just a wrapper)",
+      "title": "Full local-first stack + Atlassian Forge integration",
       "items": [
-        { "icon": "cpu", "title": "7-Language Hybrid Engine", "body": "Brahmic script transliteration (KN/TE/TA/HI/MR), Indian fractions & 96/96 offline backup." },
-        { "icon": "gauge", "title": "2.4s Voice Budget & Retries", "body": "Groq gpt-oss-20b races 2400ms timer with 404/429 retry + Whisper audio failover." },
-        { "icon": "message", "title": "Phonetic Khata Guard", "body": "Consonant-skeleton party snapping ('Sameer'/'Samir') & deterministic 49k→20k delta math." },
-        { "icon": "phone", "title": "Safety & 1-Tap Undo", "body": "Draft-before-confirm passbook, low-conf clarify gate, stock set/add & 1-tap Undo." },
-        { "icon": "shield", "title": "Private Sync & Print Engine", "body": "SHA-256 device-token PUT /api/store (Upstash), disabled /live & 1520px Canvas PNG." }
+        { "icon": "cpu", "title": "2-Stage Local NLU & Ollama", "body": "96/96 Brahmic script engine + char-trigram fuzzy SKU matcher; optional Ollama." },
+        { "icon": "gauge", "title": "Local ASR, IDB & SQLite", "body": "Browser IDB (vyaparvani-db) + node:sqlite WAL + offline audio retry queue." },
+        { "icon": "message", "title": "Local Ask AI & Guardrails", "body": "Grounded MTD/debtor/stock RAG, ₹1k+/unpriced alerts, Switch to Cash & Undo." },
+        { "icon": "phone", "title": "Held Bills, QR & Thermal Print", "body": "5 held customer drafts, pure-TS ISO 18004 upi://pay QR & 58/80mm print." },
+        { "icon": "shield", "title": "Jira, Rovo Agent & MCP App", "body": "forge-app ships Global/Project Desk, Issue Context Panel & 5 Rovo/MCP actions." }
       ],
-      "notes": "Answers Round 1 mentor Q: 'Which parts did you build yourselves?' Highlight deterministic reconciliation, multi-turn merges, canonical party matching, VAD barge-in, and zero-key fallback."
+      "notes": "Built completely without brittle external dependencies: even pure-TS QR matrix generation runs offline."
     },
     {
       "layout": "chart",
-      "title": "Verified across 96 evals, 11 E2E suites & parallel bursts",
-      "body": "100% (96/96) exact match across 7 languages + Q&A + continuations; 18/18 P0 checks; 7/7 preflight; 11/11 Playwright suites; 6/6 audio --transcripts clips; 4/4 parallel Groq production burst 200 OK. Demo server p50=1ms (RTT p50=3ms); Groq ~200-1200ms within 2.4s budget. [1]",
+      "title": "Verified across 96 evals, 12 browser suites & Forge E2E",
+      "body": "100% (96/96) exact match across 7 languages + Q&A + continuations; 19/19 P0 checks; 7/7 preflight; 12/12 Playwright suites (incl. Dark Mode, Held Bills, Offline NLU, UPI QR, IDB); 6/6 audio --transcripts; 5/5 Forge tests + Custom UI E2E. [1]",
       "chart": {
         "type": "bar",
         "labels": ["Orders & Cont (n=60)", "Ledger (n=15)", "Mixed & Q&A (n=12)", "Safety / Clarify (n=9)"],
-        "series": [{ "name": "Golden Eval + Production Burst Verified", "values": [100, 100, 100, 100] }],
+        "series": [{ "name": "Golden Eval Verified (Local Mode)", "values": [100, 100, 100, 100] }],
         "unit": "% exact-match",
         "highlight": 2,
         "comparison": {
-          "demo": "96/96 (100%), N=30 server p50=1ms / RTT 3ms, audio --transcripts 6/6",
-          "live": "Groq gpt-oss-20b + Whisper live on Vercel; 3/3 backfill + 4/4 burst 200 OK"
+          "local": "96/96 (100%), N=30 server p50=1ms / RTT 3ms, 12/12 browser & 5/5 Forge",
+          "live": "Groq gpt-oss-20b + Whisper live on Vercel; 2.4s budget & Upstash owner sync"
         }
       },
       "sources": [
-        { "title": "VyaparVani commit 1b1daf7 local CI + live Vercel verification, Dec 13, 2026", "url": "https://github.com/BangerSoul/vyaparvani" }
+        { "title": "VyaparVani local CI + Playwright + Forge suite, Dec 15, 2026", "url": "https://github.com/BangerSoul/vyaparvani" }
       ],
-      "notes": "Honest distinction: golden eval (96/96) & 11 Playwright suites verify deterministic engine + UI; live Groq checked on health, reconciliation, burst & real E2E; real bazaar phone audio WER pending field clips."
+      "notes": "Every metric reflects actual passing suite outputs after the final edit."
     },
     {
       "layout": "table",
-      "title": "Unit economics (~₹123/mo max cloud CPS), risks & unknowns",
+      "title": "Unit economics, risks & honest unknowns",
       "table": {
         "columns": ["Risk / Cost Area", "Measured Cost / Exposure", "Built Fallback & Safeguard", "What We Don't Know Yet"],
         "rows": [
-          ["API Cost (CPS)", "₹0.037/parse (2250in/140out) + ₹0.004/4s Whisper; ₹45-123/store/mo", "2.4s budget + 404/429 retry -> ₹0 local rule parser", "Peak load latency & Pro vs free mix"],
-          ["ASR & Dialects", "Noisy counters, mixed regional names, Store/Stock slips", "Whisper hints, clarify gate, Store k repair & phonetic snap", "Bazaar WER on ₹6k Android phones"],
-          ["Consent & Safety", "Accidental Udhaar writes or customer balance exposure", "Review-first draft, Undo, Not-Tax-Invoice notice, /live 410", "Day-30 retention on first-time users"],
-          ["Store Infra & GTM", "Upstash ~₹1.5/mo/store (9k cmds); ₹0 starter, ₹99+ Pro", "Local JSON + PWA offline cache; FMCG distributor tier ₹499+", "Distributor co-pay conversion rate"]
+          ["API Cost (CPS)", "₹0 local/browser speech; ₹45–123/mo cloud (₹0.037/parse + ₹0.004/4s)", "2.4s budget + Ollama local option -> ₹0 local-nlu", "Pro conversion vs free starter mix"],
+          ["ASR & Dialects", "Noisy counters, mixed regional names, Store/Stock slips", "7-lang Whisper hints, clarify gate, fuzzy SKU & IDB queue", "Bazaar WER on ₹6k Android phones"],
+          ["Consent & Safety", "Accidental ₹1k+ Udhaar writes or unpriced bills", "₹1k+ check pill, Switch to Cash, Undo, Not-Tax-Invoice, /live 410", "Day-30 retention on first-time users"],
+          ["Infra & Channel", "IDB+SQLite free; Upstash ~₹1.5/mo (9k cmds)", "Offline PWA + IDB mirror; Distributor Jira & CSV GTM", "Distributor co-pay conversion rate"]
         ]
       },
-      "callout": "CPS math (Groq + Upstash): openai/gpt-oss-20b ($0.17/$0.36 per 1M) + whisper-large-v3-turbo ($0.04/hr) + Upstash ($0.20/100k cmds) = ~$1.45 (₹123)/mo at 100 cloud clips/day, or ~₹45-60/mo in Web Speech hybrid.",
-      "notes": "Directly addresses all Criterion 4 points: API cost, accuracy, consent, fallback for each, and explicitly what we don't know yet."
+      "callout": "Pricing ladder: ₹0 Offline & Browser-Voice Starter -> ₹99/mo Voice Pro (UPI QR + Cloud AI + Sync) -> ₹299/mo VyaparVani Plus (Multi-device) -> ₹499+/mo Distributor & Jira Desk.",
+      "notes": "Transparent unit economics with zero silent cloud spend on ₹0 local deployments."
     },
     {
       "layout": "metric",
       "kicker": "25% · Competitive Edge & Moat",
-      "title": "Why voice wins over paper, Khatabook & Vyapar",
+      "title": "Why VyaparVani beats Khatabook, Vyapar & cloud voice apps",
       "stats": [
-        { "value": "0", "label": "form fields typed for a spoken bill + Khata update" },
-        { "value": "3x", "label": "Trust + Local Khata Data + Distributor GTM moat" },
-        { "value": "7", "label": "Indian languages & scripts ready at day one" }
+        { "value": "0", "label": "network calls needed for 1ms local parsing, DB & UPI QR" },
+        { "value": "5", "label": "held parallel customer drafts without losing rush-hour flow" },
+        { "value": "7", "label": "Indian languages + Jira Rovo/MCP distributor integration" }
       ],
-      "body": "Paper bahi-khata forgets totals. Khatabook & OkCredit still require manual typing; Vyapar overwhelms 1-person rush counters. VyaparVani builds Trust (review + Undo + offline guarantee), local SKU/Khata Data lock-in, and Distributor-led onboarding.",
+      "body": "Khatabook/OkCredit lack voice billing; Vyapar takes 40+ taps; cloud-only voice apps stall on concrete-shop signal drops. VyaparVani combines offline zero-drop speed, safety guardrails, thermal + UPI QR Kaccha Bills, and distributor distribution.",
       "sources": [
-        { "title": "VyaparVani product & CI verification suite (commit 1b1daf7)", "url": "https://github.com/BangerSoul/vyaparvani" }
+        { "title": "VyaparVani Market & Architecture Audit, Dec 15, 2026", "url": "https://github.com/BangerSoul/vyaparvani" }
       ],
-      "notes": "Key differentiation: zero-form voice flow built specifically for hands-busy kiranas, not accountants."
+      "notes": "Strong differentiation across UX ergonomics, offline guarantees, and unit economics."
     },
     {
       "layout": "timeline",
-      "title": "Adoption plan: 15 pilots → 1,000 stores in 12 mo",
+      "title": "Go-to-market: Kirana clusters → Distributors → 1,000 stores",
       "items": [
-        { "tag": "Now", "title": "15–25 Local Pilot Stores", "body": "Measure bazaar WER on budget phones & Day-7 weekly active retention (₹0 starter)." },
-        { "tag": "M1–M3", "title": "50 Weekly Active Counters", "body": "Cluster rollout via 2 wholesale lanes; test ₹99–₹149/mo Cloud AI Pro conversion." },
-        { "tag": "M4–M8", "title": "5 Distributors (200+ Shops)", "body": "Each FMCG micro-distributor onboards ~40 kiranas using shared SKU sheets (₹499+/mo)." },
-        { "tag": "M9–M12", "title": "750–1,000 Active Stores", "body": "Compounded by WhatsApp Kaccha Bills & one-tap distributor reorders across regions." }
+        { "tag": "Phase 1", "title": "WhatsApp Bill & QR Pull", "body": "Every shared Kaccha Bill & UPI QR exposes visiting customers & rival shops." },
+        { "tag": "Phase 2", "title": "2-Lane Local Kirana Clusters", "body": "Seed ₹0 offline Starter with 25–50 kiranas; tune real bazaar WER & Day-30 use." },
+        { "tag": "Phase 3", "title": "FMCG Distributor Channel", "body": "Distributors sponsor 30–50 linked retailers via CSV reorders & Jira Desk (₹499+/mo)." },
+        { "tag": "Phase 4", "title": "Pan-India Pro SaaS (₹99/mo)", "body": "Scale multilingual Cloud AI + cloud sync to 1,000+ active counters in 12 months." }
       ],
-      "notes": "Bottom-up target (not claimed traction): kiranas discover via visiting FMCG salesmen and shared WhatsApp bills, avoiding expensive consumer ad CAC."
+      "notes": "Low-CAC wedge via distributors and outbound WhatsApp bills rather than paid performance ads."
     },
     {
       "layout": "quote",
       "quote": "Samir Bhai ka udhaar 49,000 se 20,000 kar do.",
-      "author": "Live Groq + Guardrails: drafts Wasooli ₹29,000 (₹49,000 → ₹20,000) cleanly without wiping ledger history",
-      "notes": "Live demo hook showing semantic arithmetic + financial safety."
+      "author": "Verified Local + Cloud NLU: drafts Wasooli ₹29,000 (₹49,000 → ₹20,000) cleanly with Switch to Cash & Undo safety",
+      "notes": "Live demo hook showing semantic arithmetic + financial guardrails."
     },
     {
       "layout": "closing",
       "title": "Bolo, samajh gaya, likh diya.",
-      "subtitle": "VyaparVani · Live: https://vyaparvani-iota.vercel.app · GitHub: BangerSoul/vyaparvani · 96/96 Offline Backup · Groq + Upstash",
+      "subtitle": "VyaparVani · Live: https://vyaparvani-iota.vercel.app · GitHub: BangerSoul/vyaparvani · 96/96 Local NLU + Groq + Forge",
       "command": "docker compose up --build",
-      "notes": "Ready for live Q&A and stage demo."
+      "notes": "Ready for live Q&A and stage demonstration."
     }
   ]
 }

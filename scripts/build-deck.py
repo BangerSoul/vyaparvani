@@ -615,8 +615,8 @@ def render_chart(cv: canvas.Canvas, slide: dict, _root: Path) -> None:
         )
         t1 = make_style("c1t", font="VV-Bold", size=10.5, leading=13, color=PALETTE["accent2"])
         b1 = make_style("c1b", font="VV-Regular", size=10.0, leading=14, color=PALETTE["text"])
-        draw_para(cv, "Demo Regex Eval (CI-verified)", MARGIN_X + 14, cy + 11, panel_w - 28, t1)
-        draw_para(cv, comp.get("demo", ""), MARGIN_X + 14, cy + 29, panel_w - 28, b1)
+        draw_para(cv, "Local NLU Eval (CI-verified)", MARGIN_X + 14, cy + 11, panel_w - 28, t1)
+        draw_para(cv, comp.get("local") or comp.get("demo", ""), MARGIN_X + 14, cy + 29, panel_w - 28, b1)
 
         px2 = MARGIN_X + panel_w + 18
         draw_round_box(

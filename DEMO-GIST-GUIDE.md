@@ -1,90 +1,55 @@
-# VyaparVani - Hackathon Demonstration, Repository Walkthrough & Q&A Guide
+# VyaparVani — Quick Counter Walkthrough & Judge Gist Guide
 
-## 1. Pre-Stage Checklist
-
-- Open [https://vyaparvani-iota.vercel.app](https://vyaparvani-iota.vercel.app) on both venue Wi-Fi and mobile hotspot.
-- Keep one tab open to [the GitHub repository](https://github.com/BangerSoul/vyaparvani) (`master`).
-- Set **Settings → Business name** to a fictional store (`Neha Kirana Demo`) and use fictional parties (`Asha Kirana`, `Rohan Mart`).
-- Keep browser notifications muted and confirm zero private tokens or `.env` tabs are visible on screen.
-- If venue Wi-Fi blocks browser Web Speech, tap the built-in mic once to let server Whisper ASR fallback run, or type/use OS dictation cleanly.
+**Live Production URL:** https://vyaparvani-iota.vercel.app\
+**Repository:** https://github.com/BangerSoul/vyaparvani
 
 ---
 
-## 2. 30-Second Story
+## What Makes VyaparVani Different
 
-> **VyaparVani** is a voice-first kirana counter OS built for India's neighborhood shops. Instead of fighting complex POS forms while customers wait, a shopkeeper speaks naturally in Hinglish or regional Indian languages, gets automatic draft processing without ticking extra modes or hitting send, confirms sales/Khata/stock in one tap, and prints or downloads a business-branded **Kaccha Bill** (`Print Bill`, `Download PNG`, or secondary `WhatsApp`) — powered by server-side Groq AI and Whisper ASR, with an offline `96/96` deterministic fallback and private-only shop data.
+Most billing demos are either brittle ChatGPT wrappers or slow form-heavy ERPs. VyaparVani pairs a **deterministic Pan-India 7-language NLU engine + local IndexedDB/SQLite fallback stack** with an **elder-friendly Stitch Warm Ledger UI** (`>= 44 px` touch targets, Light & Dark themes, Held Parallel Bills, and offline ISO 18004 UPI QR billing).
 
----
-
-## 3. 90-Second Live Judge Walkthrough
-
-### Step A — Voice-First Counter & Language Switching (`20s`)
-- Show the clean home screen: big saffron microphone, live transcript bubble, **Language selector** (`Hinglish`, `हिन्दी`, `ಕನ್ನಡ`, `தமிழ்`, `తెలుగు`, `मराठी`, `English`), and only **Settings** in the top bar (no public sharing clutter).
-- Show **Settings → Business name** (`Neha Kirana Demo`) and **Read answers aloud** readback toggle.
-
-### Step B — Auto-Processed Voice/Dictation Entry & Safety Clarification (`25s`)
-- Speak into the mic or dictate into the counter box (no extra toggle needed; **`OK`** box serves manual typing):
-  ```text
-  3 packet surf Rohan Mart ko udhaar pe bhej do
-  ```
-- Highlight the structured **Udhaar Draft** (`3 packet surf`, `₹66` SKU estimate, `Rohan Mart`).
-- Also test an ambiguous command (`"chawal bhej do"`) → show **Clarify kijiye** prompting inline rather than silently saving incomplete data.
-
-### Step C — One-Tap Confirm Updates Hisaab, Khata & Stock (`20s`)
-- Confirm the entry → point out **Aaj ka Hisaab** (`Aaj Billed`, `Aaj Udhaar`, `Kul Baki`), **Customers (Khata)** (`Rohan Mart: ₹66 baki`), and **Stock & Galla** (`Low stock: surf`, SKU rate card, Day Close CSV).
-- Ask Voice Q&A (`"Gupta store ka kitna baki hai?"`) to demonstrate instant spoken & on-screen answers without creating a bogus entry.
-
-### Step D — Printable Professional Kaccha Bill & PNG Export (`25s`)
-- Tap **Bill / Print** on a confirmed card:
-  - Point out the **`Neha Kirana Demo`** letterhead, itemized `# | Item | Qty | Rate | Amount` table, SKU estimate vs. entered amount labels, *"This Kaccha Bill is not a tax invoice."*, and **Authorised Signatory** footer.
-  - Click **Print Bill** (prints ONLY the isolated invoice sheet cleanly) or **Download PNG** (`bill-*.png`, `1520 px`), with secondary **WhatsApp**.
-- Optionally mention privacy hardening: public QR/Live View links are disabled (`410 Gone`), while owner sync stays token-protected.
+![VyaparVani Desktop Counter](decks/assets/ui-screenshot.png)
 
 ---
 
-## 4. Recommended Demo Data (Fictional Only)
+## 60-Second Self-Guided Check
 
-- **Business name:** `Neha Kirana Demo`
-- **Orders / Parties:**
-  - `2 kg dal Asha Kirana ko bhej do`
-  - `3 packet surf Rohan Mart ko udhaar pe bhej do`
-  - `Rohan Mart se 50 wasooli`
-- **Ambiguous clarify:** `chawal bhej do` → clarify `5 kg Gupta Store`
-- **Voice Q&A:** `Rohan Mart ka kitna baki hai?`
+1. **Zero-Config Local Boot (or Live URL):**
+   ```bash
+   git clone https://github.com/BangerSoul/vyaparvani.git
+   cd vyaparvani
+   docker compose up --build
+   ```
+   Verify health at `/api/health` (`"mode":"local"` without keys, `"mode":"model","provider":"groq"` when `GROQ_API_KEY` is configured).
 
----
+2. **Test the 7-Language Voice Counter (`Hisaab` tab):**
+   - Switch the header language chip (`Hinglish`, `हिन्दी`, `ಕನ್ನಡ`, `தமிழ்`, `తెలుగు`, `मराठी`, `English`).
+   - Tap the Box Mic or speak/dictate `"5 kg chawal Gupta store ko bhej do"`.
+   - Confirm the draft -> **Aaj Billed** updates immediately and **Stock** decrements (`1-tap Undo` stays ready).
+   - Tap **`+ Hold`** to park a parallel counter bill (`0/5` tabs), handle another customer, then resume the held tab.
 
-## 5. Judge Q&A Prep
+3. **Test Guardrails & Ledger Reconciliation:**
+   - Try `"chawal bhej do"` -> triggers **Clarify kijiye** with **Confirm & Save disabled** so partial speech cannot corrupt records.
+   - Try `"Sameer bhai ka udhaar 49000 se 20000 kar do"` -> creates an automatic `₹29,000` Wasooli adjustment draft.
 
-| Question | Answer |
-|---|---|
-| **Why voice-first with a draft card instead of auto-saving?** | Noisy counters cause ASR slips. Creating a reviewable draft lets the shopkeeper verify party/qty/amount with one tap or clarify inline before touching Khata or stock. |
-| **Does it depend on Wispr Flow or an API key in the browser?** | No. Both the built-in microphone (Web Speech + server Groq Whisper ASR failover) and external Wispr Flow / device dictation work automatically out of the box with zero checkbox gates, and `GROQ_API_KEY` stays strictly on the server with a `96/96` offline local parser backup. A compact **`OK`** button remains as fallback for manual typing. |
-| **Which languages work?** | Hinglish, Hindi Devanagari, Kannada, Tamil, Telugu, Marathi, and English — including regional numerals/units (`akki`, `arisi`, `biyyam`, `tandul`, `sakkare`, `aadha`, `dedh`, `saadhe teen`). |
-| **How does billing & printing work?** | Tapping **Bill / Print** opens an itemized **Kaccha Bill** branded with your custom **Business name**, prints an isolated invoice page via `@media print` (`Print Bill`), exports a `1520 px` PNG (`Download PNG`), or shares cleanly over **WhatsApp** — always clearly stating it is not a GST/tax invoice. |
-| **Why is Live View / QR sharing disabled?** | Public counter links previously risked exposing party names and balances to anyone holding an old URL. We intentionally removed QR/Live View sharing (`410` with `no-store` headers) while keeping authenticated shop-owner cloud writes (`PUT /api/store` + per-shop write token) intact. |
-| **What happens if internet or Groq goes slow/offline?** | `/api/parse` enforces a `2400 ms` voice budget and drops cleanly to the local rule parser (`~4 ms`), while entries and stock stay saved in browser `localStorage` and PWA offline cache. |
-
----
-
-## 6. Repository Walkthrough
-
-- `src/app/page.tsx` — Voice-first main counter, Business name settings, Khata, Stock & Galla, diagnostics
-- `src/components/MicControl.tsx` — Built-in mic controller with VAD auto-stop, RMS meter, chimes, barge-in
-- `src/components/EntryCard.tsx` — Draft/confirmed card, clarify-in-place, TTS `Suniye` replay
-- `src/components/BillModal.tsx` — Branded digital Kaccha Bill modal, `1520 px` PNG generator, `@media print`
-- `src/lib/ai-provider.ts` — Server-side Groq-first (`openai/gpt-oss-20b` + `whisper-large-v3-turbo`) adapter & secret redaction
-- `src/lib/demo-parser.ts` — `96/96` zero-key pan-India parser, Q&A intent, and clarify/continuation merge
-- `src/lib/inventory.ts` & `src/lib/store.ts` — SKU rate cards, frozen bill totals, stock rollback, Khata balances
-- `src/lib/server-store.ts` & `src/app/api/store/route.ts` — Owner-token-protected cloud sync (`410` on public reads)
-- `src/app/live/page.tsx` & `src/app/api/store/share/route.ts` — Uncached disabled notices (`no-store` / `410`)
-- `scripts/test-*.mjs`, `scripts/eval-parser.mjs`, `scripts/preflight.mjs` — Automated parser, API, accessibility, and Playwright E2E checks
-- `.github/workflows/ci.yml` — Automated typecheck, build, Docker, eval, browser suites, and PDF deck build
+4. **Test Ask AI, Dark Mode & UPI QR Thermal Bill:**
+   - Open **`Ask AI`** -> ask `"Chawal kitna baki hai?"` or command `"Stock par jao"`.
+   - Toggle **🌙 Dark Mode** -> check readability across `Hisaab`, `Khaata` (sorted MTD cards + customer drilldown), `Stock`, and `Setup`.
+   - Set Merchant UPI ID under **Setup** (`example@okaxis`), then open **Bill / Print** on a confirmed card -> inspect the offline ISO 18004 `upi://pay` QR, `58mm`/`80mm`/`A4` print layout, and `1520 px` PNG download.
 
 ---
 
-## 7. Links
+## Verification Commands
 
-- **Live App:** https://vyaparvani-iota.vercel.app
-- **GitHub Repository (`master`):** https://github.com/BangerSoul/vyaparvani
-- **Walkthrough GIF (Standalone):** https://github.com/BangerSoul/vyaparvani/blob/master/docs/hero.gif
+```bash
+npm run typecheck
+npm run build
+npm run eval -- http://127.0.0.1:3000                 # 96/96 exact-match
+node scripts/preflight.mjs http://127.0.0.1:3000      # 7/7 pass
+node scripts/test-p0.mjs http://127.0.0.1:3000        # 19/19 pass
+node scripts/test-providers.mjs http://127.0.0.1:3000 # 6/6 pass
+npm run test:browser -- http://127.0.0.1:3000         # 12/12 Playwright suites
+node scripts/eval-audio.mjs --transcripts http://127.0.0.1:3000  # 6/6 audio clips
+npm --prefix forge-app test && npm --prefix forge-app run build  # 5/5 Forge checks
+```

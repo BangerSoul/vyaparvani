@@ -93,36 +93,58 @@ try {
 
   // Extra frames only when generating the hero walkthrough GIF
   if (gifOut) {
-    // 3. Patch draft & add continuation item
+    // Configure UPI ID in Setup for real scannable UPI QR on Kaccha Bill
+    await page.getByRole("tab", { name: /^Setup$/i }).click();
+    await page.getByLabel("Business name").fill("Shree Ganesh Kirana");
+    await page.getByLabel("UPI ID").fill("ganeshkirana@okaxis");
+    await page.getByRole("button", { name: "Save Profile" }).click();
+    await page.getByRole("tab", { name: /^Hisaab$/i }).click();
+
+    // 3. Patch draft, Hold parallel bill & add continuation item
     await draftCard.getByRole("button", { name: "Clarify kijiye" }).click();
     await input.fill("5 kg Verma store");
     await submitBtn.click();
-    await page.locator("article", { hasText: "Verma Store" }).first().waitFor({ timeout: 10000 });
+    const vermaDraft = page.locator("article", { hasText: "Verma Store" }).first();
+    await vermaDraft.waitFor({ timeout: 10000 });
     await snap(page, "05-clarified-verma.png");
 
-    await input.fill("aur 2 kilo chini add kar do");
+    await vermaDraft.getByRole("button", { name: "Hold" }).click();
+    await page.getByRole("region", { name: "Held bills" }).waitFor({ timeout: 5000 });
+    await input.fill("20 kg chawal Patel Mart ko udhaar pe bhej do");
     await submitBtn.click();
-    await page.locator("article", { hasText: "2 kilo chini" }).first().waitFor({ timeout: 10000 });
-    await snap(page, "06-continuation-merged.png");
+    const patelDraft = page.locator("article", { hasText: "Patel Mart" }).first();
+    await patelDraft.waitFor({ timeout: 10000 });
+    await patelDraft.getByRole("button", { name: "Confirm & save" }).click();
+    await patelDraft.getByText("✓ Saved · Udhaar").waitFor({ timeout: 10000 });
+    await snap(page, "06-held-bill-guardrail.png");
 
-    // 4. Voice Q&A check
-    await input.fill("Gupta store ka kitna baki hai?");
-    await submitBtn.click();
-    await page.getByRole("region", { name: "Voice assistant answer" }).waitFor({ timeout: 10000 });
-    await snap(page, "07-voice-qa.png");
+    // 4. Ask AI sheet & Voice Q&A check
+    await page.getByRole("button", { name: "Ask AI" }).click();
+    await page.getByRole("dialog", { name: "Ask AI Actions and Suggestions" }).waitFor({ timeout: 5000 });
+    await snap(page, "07-ask-ai.png");
+    await page.getByRole("button", { name: "Close Ask AI" }).click();
 
-    // 5. Kaccha Bill modal
-    await guptaCard.getByRole("button", { name: "Bill / Print" }).click();
+    // 5. Kaccha Bill modal with scannable UPI QR
+    await patelDraft.getByRole("button", { name: "Bill / Print" }).click();
     await page.getByRole("dialog", { name: "Kaccha Bill" }).waitFor({ timeout: 5000 });
     await snap(page, "08-kaccha-bill.png");
     await page.getByRole("button", { name: "Close Kaccha Bill" }).click();
 
-    // 6. Khaata (with MTD) tab
+    // 6. Dark Mode toggle preview
+    await page.getByRole("button", { name: "Toggle dark mode" }).click();
+    await page.waitForTimeout(250);
+    await snap(page, "09-dark-mode.png");
+    await page.getByRole("button", { name: "Toggle dark mode" }).click();
+    await page.waitForTimeout(250);
+
+    // 7. Khaata (with MTD & Customer Detail drilldown) tab
     await page.getByRole("tab", { name: /^Khaata$/i }).click();
     await page.locator("h2", { hasText: "Khata (Parties)" }).waitFor({ timeout: 5000 });
-    await snap(page, "09-khata.png");
+    await snap(page, "10-khata.png");
 
-    // Sharing is intentionally disabled; the walkthrough ends with local counter views.
+    // 8. Stock tab
+    await page.getByRole("tab", { name: /^Stock$/i }).click();
+    await snap(page, "11-stock.png");
 
     const resolvedGif = resolve(gifOut);
     mkdirSync(dirname(resolvedGif), { recursive: true });

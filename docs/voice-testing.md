@@ -2,35 +2,18 @@
 
 ## Browser microphone access
 
-The built-in microphone is the primary voice path: it captures a transcript and
-creates a reviewable draft; the user must still confirm it. Browser speech
-recognition or microphone capture requires browser support and permission.
-Microphone capture is available on `http://localhost` or HTTPS. For a manual
-check, run `npm run dev`, open `http://localhost:3000`, tap the prominent mic,
-and allow microphone access in the browser prompt. To recover from a denied
-permission, use the browser site's permission controls and reload. On a remote
-LAN address, use HTTPS; browsers normally reject microphone access on plain HTTP
-outside localhost. Typing remains available if speech is unsupported or access
-is denied.
+The built-in microphone (`MicControl.tsx`) is the primary voice path: it captures live Web Speech transcripts across 7 languages (with adaptive RMS VAD pause auto-stop and TTS barge-in) and creates a reviewable draft card before mutating Khata or stock.
 
-Wispr Flow and device dictation work automatically when inserted into the focused
-counter text field, auto-processing on utterance bursts/pauses without requiring
-any setting toggle. Slow manual character-by-character typing uses the compact
-`OK` button or Enter. Hands-free voice readback is opt-in.
+Browser speech recognition or microphone capture requires browser support and permission on `http://localhost` or HTTPS. When Web Speech is unavailable or blocked (`network`, `not-allowed`, or Safari/Firefox), `MicControl` fails over to server Whisper (`/api/transcribe` via Groq Whisper or optional `LOCAL_WHISPER_URL`), or queues captured audio locally into IndexedDB (`vyaparvani-db` → `voiceQueue` via `src/lib/local-asr.ts`) for retry when back online. Typed counter entry and OS dictation into `#typed` remain available at all times (`OK` button or `Enter` for manual typing; utterance bursts/pauses auto-submit cleanly). Hands-free readback and `Voice & counter diagnostics` live inside `Setup` (`Guide` / `VoiceCheatSheetModal` showcases spoken formats).
 
-The Playwright suites use the package-pinned, downloaded Chromium. To install it
-on a fresh machine, run `npm run test:browser:install`. Automated checks mock
-browser speech recognition, microphone capture, and HTTP provider responses, so
-they do not require a physical microphone or real provider credentials.
-`scripts/test-p3.mjs` covers direct Web Speech transcript-to-draft behavior,
-blocked microphone recovery, typed fallback, and the draft confirmation gate.
-`scripts/test-provider-modes.mjs`
-exercises Groq, Gemini, and OpenAI selection with mocked parse responses,
-including timeout and recovery. `scripts/test-whisper-language.mjs` uses a fake
-recorder and mocked Whisper response to check that the selected language reaches
-the transcription upload. No provider key is stored in the repository or
-required for these checks.
+## Automated Verification Suites
 
-For a live provider smoke test, configure a key only in the local server
-environment. Do not put keys in fixtures, command arguments, screenshots, or
-logs. Live provider behavior depends on network availability and provider quota.
+The Playwright suites use the package-pinned Chromium binary (`npm run test:browser:install`):
+
+- `scripts/test-p3.mjs`: Direct Web Speech transcript-to-draft flow, blocked microphone recovery, muted readback (`vv.muted`), `OK` fallback, and `No-edit accuracy` checks.
+- `scripts/test-provider-modes.mjs`: Cloud provider selection, zero-BYOK UI checks, timeout degradation to `local` / `local-nlu`, and recovery.
+- `scripts/test-whisper-language.mjs`: Mocked microphone recorder forwarding the selected regional language hint to `/api/transcribe`.
+- `scripts/test-local-upgrades.mjs`: Stitch Light/Dark mode persistence (`vv.theme`), 5-tab `HeldBillsBar`, offline `local-nlu` (`context.setOffline(true)`), IndexedDB (`vyaparvani-db`), `>= ₹1,000` / unpriced guardrails + inline `Rate daalein` + `Switch to Cash`, ISO 18004 `upi://pay` QR + light-forced `58mm` thermal print + `1520px` PNG, `Guide`, Customer Detail drilldown, Stock `-1`/Undo, `AskAiSheet` dynamic MTD label & actions, and `390×844` mobile layout.
+- `node scripts/test-forge-ui.mjs`: Atlassian Forge Custom UI mobile + desktop, Issue Panel, Ask AI, Khaata, empty Add SKU, and zero-BYOK verification.
+
+For live server smoke tests, configure keys only in the server environment — never place keys in client bundles, fixtures, or screenshots.
