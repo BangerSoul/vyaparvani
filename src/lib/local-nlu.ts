@@ -915,6 +915,11 @@ export function matchFuzzyKiranaSku(
   knownSkus: readonly string[] = [],
   minScore = 0.72,
 ): { matched: string; score: number } | null {
+  // Never override canonical Stage 1 product labels (e.g. "chawal (rice)") with bare catalog keys.
+  if (CANONICAL_PRODUCT_VALUES.has(rawProduct.trim().toLowerCase())) {
+    return null;
+  }
+
   const clean = normalizeKiranaToken(rawProduct);
   if (!clean || clean.length < 3 || NOISY_ASR_TOKENS.has(clean) || STOP.has(clean)) {
     return null;
@@ -933,10 +938,6 @@ export function matchFuzzyKiranaSku(
     return { matched: EXTENDED_KIRANA_ALIASES[clean], score: 0.98 };
   }
 
-  // Never override canonical values or known multi-word brand/dish phrases
-  if (CANONICAL_PRODUCT_VALUES.has(rawProduct.trim().toLowerCase())) {
-    return null;
-  }
   const parts = clean.split(" ");
   if (
     parts.length > 1 &&
@@ -1023,6 +1024,71 @@ function buildClarificationText(type: "order" | "ledger", missing: string[]): st
   return "Thoda detail mein bataiye — kya aur kitna?";
 }
 
+/**
+ * Recovers multi-word catalog SKUs (e.g. "Tata Salt" from "tatta salth") when Stage 1
+ * only captured the leading unknown token.
+ */
+function matchMultiWordKnownSkuFromSource(
+  product: string,
+  input: string,
+  knownSkus: readonly string[],
+  minScore: number,
+): string | null {
+  if (!product || product.includes(" ") || knownSkus.length === 0) return null;
+  const prodLow = product.trim().toLowerCase();
+  if (CANONICAL_PRODUCT_VALUES.has(prodLow) || KNOWN_PRODUCTS.has(prodLow)) return null;
+  const multiWordSkus = knownSkus.filter((s) => s.trim().includes(" "));
+  if (multiWordSkus.length === 0) return null;
+
+  const tokens = preprocessTokens(input).filter((t) => !TIME_WORDS.has(t));
+  const { span: partySpan } = extractPartySpan(tokens);
+  for (let idx = 0; idx + 1 < tokens.length; idx++) {
+    if (tokens[idx] !== prodLow) continue;
+    if (partySpan && idx >= partySpan[0] && idx <= partySpan[1]) continue;
+    if (partySpan && idx + 1 >= partySpan[0] && idx + 1 <= partySpan[1]) continue;
+    const nextTok = tokens[idx + 1];
+    if (
+      isInvalidProductToken(nextTok) ||
+      PARTY_SUFFIX.has(nextTok) ||
+      HONORIFICS.has(nextTok) ||
+      ACTION_VERBS.has(nextTok) ||
+      QUERY_WORDS.has(nextTok)
+    ) {
+      continue;
+    }
+    const candidate = `${tokens[idx]} ${nextTok}`;
+    let best: { matched: string; score: number } | null = null;
+    for (const sku of multiWordSkus) {
+      const score = scoreKiranaSimilarity(candidate, sku);
+      if (score >= minScore && (!best || score > best.score)) {
+        best = { matched: sku.trim(), score };
+      }
+    }
+    if (best) return best.matched;
+  }
+  return null;
+}
+
+/**
+ * Refines an extracted product name against shop SKUs while keeping Stage 1 canonical labels intact.
+ */
+function refineExtractedProduct(
+  rawProduct: string,
+  input: string,
+  knownSkus: readonly string[],
+  minScore: number,
+): string {
+  if (CANONICAL_PRODUCT_VALUES.has(rawProduct.trim().toLowerCase())) {
+    return rawProduct;
+  }
+  const multiMatch = matchMultiWordKnownSkuFromSource(rawProduct, input, knownSkus, Math.max(minScore, 0.74));
+  if (multiMatch) {
+    return multiMatch;
+  }
+  const fuzzy = matchFuzzyKiranaSku(rawProduct, knownSkus, minScore);
+  return fuzzy ? fuzzy.matched : rawProduct;
+}
+
 function applyStage2Refinement(
   base: ParsedEntry,
   input: string,
@@ -1035,11 +1101,11 @@ function applyStage2Refinement(
   // 1. Refine query SKU when Stage 1 extracted an unmatched/misspelled SKU
   if (next.intent === "query" && next.queryKind === "stock_level" && next.items.length > 0) {
     const qProd = next.items[0].product;
-    const matched = matchFuzzyKiranaSku(qProd, knownSkus, 0.74);
-    if (matched && matched.matched !== qProd) {
+    const refined = refineExtractedProduct(qProd, input, knownSkus, 0.74);
+    if (refined !== qProd) {
       next = {
         ...next,
-        items: [{ ...next.items[0], product: matched.matched }, ...next.items.slice(1)],
+        items: [{ ...next.items[0], product: refined }, ...next.items.slice(1)],
       };
     }
   }
@@ -1049,10 +1115,10 @@ function applyStage2Refinement(
     if (next.items.length > 0) {
       let changed = false;
       const refinedItems = next.items.map((it) => {
-        const fuzzy = matchFuzzyKiranaSku(it.product, knownSkus, 0.72);
-        if (fuzzy && fuzzy.matched !== it.product) {
+        const refined = refineExtractedProduct(it.product, input, knownSkus, 0.72);
+        if (refined !== it.product) {
           changed = true;
-          return { ...it, product: fuzzy.matched };
+          return { ...it, product: refined };
         }
         return it;
       });
