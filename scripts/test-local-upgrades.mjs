@@ -177,7 +177,11 @@ try {
   await offlineCard.waitFor({ state: "visible" });
   await offlineCard.getByText("3 kg atta (flour)", { exact: false }).waitFor({ state: "visible" });
   await offlineCard.getByText(/fallback/i).waitFor({ state: "visible" });
-  assert.equal(await page.locator('[role="alert"]').count(), 0, "Offline local NLU must not emit an error alert");
+  assert.equal(
+    await page.locator('[role="alert"]:not(#__next-route-announcer__)').count(),
+    0,
+    "Offline local NLU must not emit an error alert",
+  );
   await desktopCtx.setOffline(false);
   console.log("PASS  4. Offline local NLU parses cleanly in-browser with context.setOffline(true)");
 
@@ -273,13 +277,13 @@ try {
 
   // 9. Stock -1 + Undo
   await waitForTabPanelSwitch(page, /^Stock$/i);
-  // After Gupta Store (5 kg) + Patel Mart (20 kg), chawal = 0 kg -> click +5 first or test another SKU with stock (e.g. dal = 15 kg)
+  // Check dal stock (starts at 12 kg in DEFAULT_STOCK -> -1 -> 11 kg -> Undo -> 12 kg)
   const dalCard = page.locator("div.rounded-card").filter({ has: page.locator("span", { hasText: /^dal$/ }) });
-  await dalCard.getByText("15 kg", { exact: true }).waitFor({ state: "visible" });
+  await dalCard.getByText("12 kg", { exact: true }).waitFor({ state: "visible" });
   await page.getByRole("button", { name: "Decrease dal by 1" }).click();
-  await dalCard.getByText("14 kg", { exact: true }).waitFor({ state: "visible" });
+  await dalCard.getByText("11 kg", { exact: true }).waitFor({ state: "visible" });
   await page.getByRole("button", { name: "Undo stock change" }).click();
-  await dalCard.getByText("15 kg", { exact: true }).waitFor({ state: "visible" });
+  await dalCard.getByText("12 kg", { exact: true }).waitFor({ state: "visible" });
   console.log("PASS  9. Stock -1 + Undo");
 
   // 10. Ask AI dynamic month label + action dispatch (light mode + switch tab)

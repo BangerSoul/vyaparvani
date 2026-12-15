@@ -2596,20 +2596,20 @@ export default function Home() {
                   onError={() => setHeaderLogoFallback(true)}
                   className="h-11 w-11 shrink-0 rounded-full border-2 border-light-primary dark:border-dark-primary bg-white object-cover lg:hidden"
                 />
-                <div className="min-w-0">
+                <div className="min-w-0 flex-1 overflow-hidden">
                   <h1 className="truncate font-headline text-title-lg text-light-on-surface dark:text-dark-on-surface lg:hidden">
                     {shopName || "Apni Dukaan"}
                   </h1>
                   <h2 className="hidden truncate font-headline text-headline-md text-light-on-surface dark:text-dark-on-surface lg:block">
                     {tabHeading}
                   </h2>
-                  <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                    <span className="inline-flex items-center gap-1.5 font-semibold">
+                  <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                    <span className="flex min-w-0 max-w-full items-center gap-1.5 font-semibold">
                       <span
                         className={[
                           "h-2 w-2 shrink-0 rounded-full",
                           syncStatus === "synced"
-                            ? "bg-emeraldPop dark:bg-dark-secondary"
+                            ? "bg-light-primary dark:bg-dark-secondary"
                             : syncStatus === "offline"
                               ? "bg-light-error dark:bg-dark-error"
                               : "bg-light-secondary dark:bg-dark-tertiary",
@@ -2620,7 +2620,7 @@ export default function Home() {
                         aria-live="polite"
                         aria-label="Store synchronization status"
                         title={syncDetail || undefined}
-                        className="truncate font-semibold"
+                        className="block min-w-0 truncate font-semibold"
                       >
                         {syncStatusText}
                       </span>

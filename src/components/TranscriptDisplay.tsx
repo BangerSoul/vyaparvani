@@ -75,7 +75,7 @@ const TranscriptDisplay = forwardRef<TranscriptDisplayHandle, Props>(function Tr
             aria-label="Process spoken text"
             onClick={() => handleConfirm(transcript)}
             disabled={disabled}
-            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border-[1.5px] border-ink border-light-primary dark:border-dark-primary bg-ink bg-light-primary dark:bg-dark-primary px-4 py-2 text-sm font-extrabold text-white text-light-on-primary dark:text-dark-on-primary shadow-sm hover:opacity-90 disabled:opacity-40"
+            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border-[1.5px] border-light-primary dark:border-dark-primary bg-light-primary dark:bg-dark-primary px-4 py-2 text-sm font-extrabold text-light-on-primary dark:text-dark-on-primary shadow-sm hover:opacity-90 disabled:opacity-40"
           >
             OK
           </button>

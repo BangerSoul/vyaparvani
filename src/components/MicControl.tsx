@@ -458,11 +458,11 @@ export default function MicControl({
         aria-label={listening ? "Stop recording" : "Start recording"}
         className={[
           isHero
-            ? "inline-flex min-h-[56px] w-full items-center justify-center gap-2.5 rounded-full border-2 border-ink border-light-primary dark:border-dark-primary px-6 py-3 text-base font-bold shadow-sm transition-all active:scale-95"
-            : "flex h-[68px] w-[68px] flex-col items-center justify-center gap-1 rounded-xl border-[1.5px] border-ink border-light-outline dark:border-dark-outline text-sm font-extrabold shadow-sm transition-all active:translate-x-[1px] active:translate-y-[1px]",
+            ? "inline-flex min-h-[56px] w-full items-center justify-center gap-2.5 rounded-full border-2 border-light-primary dark:border-dark-primary px-6 py-3 text-base font-bold shadow-sm transition-all active:scale-95"
+            : "flex h-[68px] w-[68px] flex-col items-center justify-center gap-1 rounded-xl border-[1.5px] border-light-outline dark:border-dark-outline text-sm font-extrabold shadow-sm transition-all active:translate-x-[1px] active:translate-y-[1px]",
           listening
-            ? "bg-cobalt bg-light-secondary text-white text-light-on-secondary dark:bg-dark-secondary dark:text-dark-on-secondary mic-listening"
-            : "bg-saffron bg-light-primary text-white text-light-on-primary hover:bg-saffronDeep dark:bg-dark-primary dark:text-dark-on-primary",
+            ? "bg-light-secondary text-light-on-secondary dark:bg-dark-secondary dark:text-dark-on-secondary mic-listening"
+            : "bg-light-primary text-light-on-primary hover:bg-light-primary-container dark:bg-dark-primary dark:text-dark-on-primary",
           "disabled:cursor-not-allowed disabled:opacity-40",
         ].join(" ")}
       >
@@ -485,16 +485,16 @@ export default function MicControl({
           aria-valuenow={Math.round(rmsLevel * 100)}
           className={isHero ? "w-full max-w-[220px] space-y-1" : "w-[68px] space-y-1"}
         >
-          <div className="h-1.5 w-full overflow-hidden rounded-full border border-ink/30 border-light-outline-variant dark:border-dark-outline-variant bg-surface bg-light-surface-container dark:bg-dark-surface-container">
+          <div className="h-1.5 w-full overflow-hidden rounded-full border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container dark:bg-dark-surface-container">
             <div
-              className="h-full rounded-full bg-cobalt bg-light-primary dark:bg-dark-primary transition-[width] duration-75"
+              className="h-full rounded-full bg-light-primary dark:bg-dark-primary transition-[width] duration-75"
               style={{ width: `${Math.max(10, Math.round(rmsLevel * 100))}%` }}
             />
           </div>
           {autoStopSilence && silenceProgress > 0.08 && (
-            <div className="h-1 w-full overflow-hidden rounded-full bg-lineSoft bg-light-surface-container-high dark:bg-dark-surface-container-high">
+            <div className="h-1 w-full overflow-hidden rounded-full bg-light-surface-container-high dark:bg-dark-surface-container-high">
               <div
-                className="h-full rounded-full bg-emeraldPop bg-light-secondary dark:bg-dark-secondary transition-[width] duration-75"
+                className="h-full rounded-full bg-light-secondary dark:bg-dark-secondary transition-[width] duration-75"
                 style={{ width: `${Math.round(silenceProgress * 100)}%` }}
               />
             </div>

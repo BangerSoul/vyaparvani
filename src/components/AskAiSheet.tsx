@@ -261,15 +261,15 @@ export default function AskAiSheet({
         <section
           role="dialog"
           aria-label="Ask AI Actions and Suggestions"
-          className="animate-sheet-up fixed bottom-[82px] right-3 left-3 z-40 mx-auto max-w-lg rounded-xl border-2 border-ink border-light-primary dark:border-dark-primary bg-white/95 bg-light-surface-container-lowest/95 dark:bg-dark-surface-container-low/95 p-4 text-ink text-light-on-surface dark:text-dark-on-surface shadow-xl backdrop-blur-lg print:hidden sm:left-auto sm:w-[430px]"
+          className="animate-sheet-up fixed bottom-[82px] right-3 left-3 z-40 mx-auto max-w-lg rounded-xl border-2 border-light-primary dark:border-dark-primary bg-light-surface-container-lowest/95 dark:bg-dark-surface-container-low/95 p-4 text-light-on-surface dark:text-dark-on-surface shadow-xl backdrop-blur-lg print:hidden sm:left-auto sm:w-[430px]"
         >
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-light-primary/40 dark:border-dark-primary/40 bg-cobalt bg-light-primary dark:bg-dark-primary text-white text-light-on-primary dark:text-dark-on-primary shadow-sm">
+              <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-light-primary/40 dark:border-dark-primary/40 bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary shadow-sm">
                 <AskAiIcon size={16} />
               </span>
               <div>
-                <h2 className="text-sm font-extrabold text-ink text-light-on-surface dark:text-dark-on-surface">
+                <h2 className="text-sm font-extrabold text-light-on-surface dark:text-dark-on-surface">
                   Ask AI · Actions &amp; Suggestions
                 </h2>
               </div>
@@ -278,7 +278,7 @@ export default function AskAiSheet({
               type="button"
               aria-label="Close Ask AI"
               onClick={() => onToggle(false)}
-              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full border border-lineSoft border-light-outline-variant dark:border-dark-outline-variant bg-surface bg-light-surface-container dark:bg-dark-surface-container-high text-sm font-bold text-ink text-light-on-surface dark:text-dark-on-surface hover:opacity-90"
+              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container dark:bg-dark-surface-container-high text-sm font-bold text-light-on-surface dark:text-dark-on-surface hover:opacity-90"
             >
               <CloseIcon size={16} />
             </button>
@@ -302,7 +302,7 @@ export default function AskAiSheet({
               onChange={(e) => setPrompt(e.target.value)}
               placeholder="Boliye ya likhein (jaise: Top debtors, Low stock)…"
               disabled={disabled || parsing || askBusy}
-              className="min-h-[44px] flex-1 rounded-xl border border-lineSoft border-light-outline-variant dark:border-dark-outline-variant bg-surface bg-light-surface-container-low dark:bg-dark-surface-container px-3 py-2 text-sm font-medium text-ink text-light-on-surface dark:text-dark-on-surface placeholder:text-inkSoft dark:placeholder:text-dark-on-surface-variant focus:border-light-primary dark:focus:border-dark-primary"
+              className="min-h-[44px] flex-1 rounded-xl border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container px-3 py-2 text-sm font-medium text-light-on-surface dark:text-dark-on-surface placeholder:text-light-on-surface-variant dark:placeholder:text-dark-on-surface-variant focus:border-light-primary dark:focus:border-dark-primary"
             />
             <button
               type="button"
@@ -312,14 +312,14 @@ export default function AskAiSheet({
                 onToggle(false);
                 onStartVoice();
               }}
-              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full border border-light-secondary dark:border-dark-secondary bg-saffron bg-light-secondary dark:bg-dark-secondary px-3 text-sm font-bold text-white text-light-on-secondary dark:text-dark-on-secondary shadow-sm hover:opacity-90 disabled:opacity-40"
+              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full border border-light-secondary dark:border-dark-secondary bg-light-secondary dark:bg-dark-secondary px-3 text-sm font-bold text-light-on-secondary dark:text-dark-on-secondary shadow-sm hover:opacity-90 disabled:opacity-40"
             >
               <MicIcon size={18} />
             </button>
             <button
               type="submit"
               disabled={disabled || parsing || askBusy || !prompt.trim()}
-              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full border border-light-primary dark:border-dark-primary bg-ink bg-light-primary dark:bg-dark-primary px-4 text-sm font-extrabold text-white text-light-on-primary dark:text-dark-on-primary hover:opacity-90 disabled:opacity-40"
+              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full border border-light-primary dark:border-dark-primary bg-light-primary dark:bg-dark-primary px-4 text-sm font-extrabold text-light-on-primary dark:text-dark-on-primary hover:opacity-90 disabled:opacity-40"
             >
               {askBusy ? "…" : "Go"}
             </button>
@@ -331,12 +331,12 @@ export default function AskAiSheet({
                 key={item.id}
                 type="button"
                 onClick={item.onClick}
-                className="flex min-h-[48px] flex-col items-start justify-center rounded-xl border border-lineSoft border-light-outline-variant dark:border-dark-outline-variant bg-surface bg-light-surface-container-low dark:bg-dark-surface-container px-3 py-2 text-left text-sm transition-colors hover:border-light-primary dark:hover:border-dark-primary"
+                className="flex min-h-[48px] flex-col items-start justify-center rounded-xl border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container px-3 py-2 text-left text-sm transition-colors hover:border-light-primary dark:hover:border-dark-primary"
               >
-                <span className="font-bold text-ink text-light-on-surface dark:text-dark-on-surface">
+                <span className="font-bold text-light-on-surface dark:text-dark-on-surface">
                   {item.title}
                 </span>
-                <span className="w-full truncate text-xs font-medium text-inkSoft text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                <span className="w-full truncate text-xs font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">
                   {item.subtitle}
                 </span>
               </button>
@@ -344,15 +344,15 @@ export default function AskAiSheet({
           </div>
 
           {displayedAnswer ? (
-            <div className="mt-3 rounded-xl border-2 border-cobalt border-light-primary/60 dark:border-dark-primary/60 bg-[#EFF6FF] bg-light-surface-variant/70 dark:bg-dark-surface-container-high p-3">
-              <p className="text-sm font-bold text-ink text-light-on-surface dark:text-dark-on-surface">
+            <div className="mt-3 rounded-xl border-2 border-light-primary/60 dark:border-dark-primary/60 bg-light-surface-variant/70 dark:bg-dark-surface-container-high p-3">
+              <p className="text-sm font-bold text-light-on-surface dark:text-dark-on-surface">
                 {displayedAnswer.answer}
               </p>
               <div className="mt-2.5 flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={() => onSpeakAnswer(displayedAnswer.answer)}
-                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-lineSoft border-light-outline-variant dark:border-dark-outline-variant bg-white bg-light-surface-container-lowest dark:bg-dark-surface-container px-3.5 py-2 text-sm font-bold text-ink text-light-on-surface dark:text-dark-on-surface hover:opacity-90"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container px-3.5 py-2 text-sm font-bold text-light-on-surface dark:text-dark-on-surface hover:opacity-90"
                 >
                   <VolumeIcon size={15} />
                   <span>Speak</span>
@@ -364,7 +364,7 @@ export default function AskAiSheet({
                       onOpenAddSku(displayedAnswer.missingSku);
                       onToggle(false);
                     }}
-                    className="min-h-[44px] rounded-full border border-light-secondary dark:border-dark-secondary bg-saffron bg-light-secondary dark:bg-dark-secondary px-3.5 py-2 text-sm font-bold text-white text-light-on-secondary dark:text-dark-on-secondary shadow-sm"
+                    className="min-h-[44px] rounded-full border border-light-secondary dark:border-dark-secondary bg-light-secondary dark:bg-dark-secondary px-3.5 py-2 text-sm font-bold text-light-on-secondary dark:text-dark-on-secondary shadow-sm"
                   >
                     + Add {displayedAnswer.missingSku}
                   </button>
@@ -381,7 +381,7 @@ export default function AskAiSheet({
                     );
                     onToggle(false);
                   }}
-                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-light-primary dark:border-dark-primary bg-cobalt bg-light-primary dark:bg-dark-primary px-3.5 py-2 text-sm font-bold text-white text-light-on-primary dark:text-dark-on-primary shadow-sm"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-light-primary dark:border-dark-primary bg-light-primary dark:bg-dark-primary px-3.5 py-2 text-sm font-bold text-light-on-primary dark:text-dark-on-primary shadow-sm"
                 >
                   <span>
                     {displayedAnswer.kind === "party_balance"
@@ -395,8 +395,8 @@ export default function AskAiSheet({
               </div>
             </div>
           ) : (
-            <div className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-lineSoft border-light-outline-variant dark:border-dark-outline-variant bg-surface bg-light-surface-container-low dark:bg-dark-surface-container px-3 py-2">
-              <span className="text-xs font-semibold text-inkSoft text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            <div className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container px-3 py-2">
+              <span className="text-xs font-semibold text-light-on-surface-variant dark:text-dark-on-surface-variant">
                 MTD summary &amp; customer sorting inside Khaata
               </span>
               <button
@@ -405,7 +405,7 @@ export default function AskAiSheet({
                   onNavigateTab("khata");
                   onToggle(false);
                 }}
-                className="inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-full border border-light-secondary dark:border-dark-secondary bg-saffron bg-light-secondary dark:bg-dark-secondary px-3.5 py-2 text-sm font-bold text-white text-light-on-secondary dark:text-dark-on-secondary shadow-sm hover:opacity-90"
+                className="inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-full border border-light-secondary dark:border-dark-secondary bg-light-secondary dark:bg-dark-secondary px-3.5 py-2 text-sm font-bold text-light-on-secondary dark:text-dark-on-secondary shadow-sm hover:opacity-90"
               >
                 <span>Open Khaata</span>
                 <ArrowRightIcon size={14} />
@@ -421,7 +421,7 @@ export default function AskAiSheet({
           aria-label="Ask AI"
           aria-expanded={open}
           onClick={() => onToggle(true)}
-          className="fixed bottom-[82px] right-4 z-40 inline-flex min-h-[48px] items-center gap-2 rounded-full border-2 border-ink border-light-secondary dark:border-dark-secondary bg-cobalt bg-light-secondary-container dark:bg-dark-secondary-container px-4 py-2.5 text-sm font-extrabold text-white text-light-on-secondary-container dark:text-dark-on-secondary-container shadow-md transition-transform hover:-translate-y-0.5 hover:opacity-95 print:hidden"
+          className="fixed bottom-[82px] right-4 lg:bottom-6 lg:right-6 z-40 inline-flex min-h-[48px] items-center gap-2 rounded-full border-2 border-light-surface-container-lowest dark:border-dark-outline-variant bg-light-secondary dark:bg-dark-tertiary px-4 py-2.5 text-sm font-extrabold text-light-on-secondary dark:text-dark-on-tertiary shadow-lg transition-transform hover:-translate-y-0.5 hover:opacity-95 print:hidden"
         >
           <AskAiIcon size={18} />
           <span>Ask AI</span>

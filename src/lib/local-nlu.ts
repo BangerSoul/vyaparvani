@@ -621,7 +621,13 @@ function extractPartySpan(tokens: string[]): { party: string; span: [number, num
         start > 0 &&
         end - start < 2 &&
         /^[a-z]+$/.test(tokens[start - 1]) &&
-        !NON_STORE_PREFIX.has(tokens[start - 1])
+        !NON_STORE_PREFIX.has(tokens[start - 1]) &&
+        !(
+          start < end &&
+          start >= 2 &&
+          UNITS.has(tokens[start - 2]) &&
+          !STORE_MODIFIERS.has(tokens[start - 1])
+        )
       ) {
         start--;
       }

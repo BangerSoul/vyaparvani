@@ -284,19 +284,19 @@ function EntryCard({
     <article
       aria-label={entry.type === "order" ? "Order entry" : "Udhaar entry"}
       className={[
-        "rounded-xl border-2 bg-white/90 bg-light-surface-container-lowest/90 dark:bg-dark-surface-container-low/90 p-4 shadow-sm backdrop-blur-md transition-all",
+        "rounded-xl border-2 bg-light-surface-container-lowest/90 dark:bg-dark-surface-container-low/90 p-4 shadow-sm backdrop-blur-md transition-all",
         isClarifying
-          ? "border-saffron border-light-secondary dark:border-dark-tertiary ring-2 ring-saffron/20"
+          ? "border-light-secondary dark:border-dark-tertiary ring-2 ring-saffron/20"
           : isHighlighted
-            ? "border-emeraldPop border-light-primary dark:border-dark-secondary ring-2 ring-emeraldPop/20"
+            ? "border-light-primary dark:border-dark-secondary ring-2 ring-emeraldPop/20"
             : !isConfirmed
-              ? "border-light-primary/70 border-ink/80 dark:border-dark-primary/70"
-              : "border-lineSoft border-light-outline-variant dark:border-dark-outline-variant",
+              ? "border-light-primary/70 dark:border-dark-primary/70"
+              : "border-light-outline-variant dark:border-dark-outline-variant",
       ].join(" ")}
     >
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <h3 className="truncate text-[17px] font-extrabold text-ink text-light-on-surface dark:text-dark-on-surface">
+          <h3 className="truncate text-[17px] font-extrabold text-light-on-surface dark:text-dark-on-surface">
             {entry.party || (entry.type === "order" ? "Cash / Walk-in Order" : "Khata Entry")}
           </h3>
           <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-inkSoft text-light-on-surface-variant dark:text-dark-on-surface-variant">
@@ -358,7 +358,7 @@ function EntryCard({
           <button
             type="button"
             onClick={() => onClarify(entry)}
-            className="mt-2.5 min-h-[44px] rounded-full bg-saffron bg-light-secondary dark:bg-dark-tertiary px-4 py-2 text-sm font-bold text-white text-light-on-secondary dark:text-dark-on-tertiary hover:opacity-90"
+            className="mt-2.5 min-h-[44px] rounded-full bg-light-secondary dark:bg-dark-tertiary px-4 py-2 text-sm font-bold text-light-on-secondary dark:text-dark-on-tertiary hover:opacity-90"
           >
             {isClarifying ? "Jawaab neeche likh rahe hain…" : "Clarify kijiye"}
           </button>
@@ -377,12 +377,12 @@ function EntryCard({
                 type="text"
                 value={quickReply}
                 onChange={(e) => setQuickReply(e.target.value)}
+                className="min-h-[44px] w-full rounded-xl border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container px-3.5 py-2 text-base text-light-on-surface dark:text-dark-on-surface"
                 placeholder="Yahan jawaab likhein (jaise: 5 kg ya Gupta store)"
-                className="min-h-[44px] w-full rounded-xl border border-saffron/50 border-light-outline-variant dark:border-dark-outline-variant bg-white bg-light-surface-container-lowest dark:bg-dark-surface-container px-3.5 py-2 text-base text-ink text-light-on-surface dark:text-dark-on-surface"
               />
               <button
                 type="submit"
-                className="min-h-[44px] shrink-0 rounded-full bg-ink bg-light-primary dark:bg-dark-primary px-4 py-2 text-sm font-bold text-white text-light-on-primary dark:text-dark-on-primary hover:opacity-90"
+                className="min-h-[44px] shrink-0 rounded-full bg-light-primary dark:bg-dark-primary px-4 py-2 text-sm font-bold text-light-on-primary dark:text-dark-on-primary hover:opacity-90"
               >
                 Update
               </button>
@@ -547,7 +547,7 @@ function EntryCard({
             <button
               type="button"
               onClick={saveEdit}
-              className="min-h-[44px] rounded-full bg-ink bg-light-primary dark:bg-dark-primary px-5 py-2 text-sm font-bold text-white text-light-on-primary dark:text-dark-on-primary hover:opacity-90"
+              className="min-h-[44px] rounded-full bg-light-primary dark:bg-dark-primary px-5 py-2 text-sm font-bold text-light-on-primary dark:text-dark-on-primary hover:opacity-90"
             >
               Save edits
             </button>
@@ -608,7 +608,7 @@ function EntryCard({
                             />
                             <button
                               type="submit"
-                              className="min-h-[44px] rounded-full bg-light-primary bg-emeraldPop dark:bg-dark-primary px-3 py-1 text-sm font-bold text-white text-light-on-primary dark:text-dark-on-primary"
+                              className="min-h-[44px] rounded-full bg-light-primary dark:bg-dark-primary px-3 py-1 text-sm font-bold text-light-on-primary dark:text-dark-on-primary"
                             >
                               Set
                             </button>
@@ -742,7 +742,7 @@ function EntryCard({
                     aria-label="Bill / Print"
                     title="Open printable counter bill"
                     onClick={() => onOpenBill(entry)}
-                    className="min-h-[44px] rounded-full border border-lineSoft border-light-outline-variant dark:border-dark-outline-variant bg-white bg-light-surface-container-lowest dark:bg-dark-surface-container-high px-3.5 py-2 text-sm font-bold text-ink text-light-on-surface dark:text-dark-on-surface hover:border-ink dark:hover:border-dark-outline"
+                    className="min-h-[44px] rounded-full border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-high px-3.5 py-2 text-sm font-bold text-light-on-surface dark:text-dark-on-surface hover:border-light-primary dark:hover:border-dark-outline"
                   >
                     Bill / Print
                   </button>
@@ -752,7 +752,7 @@ function EntryCard({
                     type="button"
                     onClick={() => onSpeak(entry)}
                     aria-label="Speak entry summary"
-                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-lineSoft border-light-outline-variant dark:border-dark-outline-variant bg-surface bg-light-surface-container dark:bg-dark-surface-container-high px-3.5 py-2 text-sm font-bold text-ink text-light-on-surface dark:text-dark-on-surface hover:border-ink dark:hover:border-dark-outline"
+                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container dark:bg-dark-surface-container-high px-3.5 py-2 text-sm font-bold text-light-on-surface dark:text-dark-on-surface hover:border-light-primary dark:hover:border-dark-outline"
                   >
                     <SpeakerIcon size={15} />
                     <span>Suniye</span>
@@ -763,7 +763,7 @@ function EntryCard({
                   aria-label="More actions"
                   aria-expanded={showMore}
                   onClick={() => setShowMore((v) => !v)}
-                  className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full border border-lineSoft border-light-outline-variant dark:border-dark-outline-variant bg-surface bg-light-surface-container dark:bg-dark-surface-container-high px-3 py-2 text-sm font-bold text-ink text-light-on-surface dark:text-dark-on-surface hover:border-ink dark:hover:border-dark-outline"
+                  className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container dark:bg-dark-surface-container-high px-3 py-2 text-sm font-bold text-light-on-surface dark:text-dark-on-surface hover:border-light-primary dark:hover:border-dark-outline"
                 >
                   ⋯
                 </button>
@@ -772,7 +772,7 @@ function EntryCard({
                     <button
                       type="button"
                       onClick={beginEdit}
-                      className="min-h-[44px] rounded-full border border-lineSoft border-light-outline-variant dark:border-dark-outline-variant bg-white bg-light-surface-container-lowest dark:bg-dark-surface-container-high px-3.5 py-2 text-sm font-bold text-ink text-light-on-surface dark:text-dark-on-surface hover:border-ink"
+                      className="min-h-[44px] rounded-full border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-high px-3.5 py-2 text-sm font-bold text-light-on-surface dark:text-dark-on-surface hover:border-light-primary"
                     >
                       Edit
                     </button>
@@ -841,7 +841,7 @@ function EntryCard({
                 disabled={lowConfidence}
                 title={lowConfidence ? "Pehle Clarify ya Edit kijiye" : undefined}
                 onClick={() => onConfirm(entry.id)}
-                className="min-h-[48px] rounded-full border-[1.5px] border-ink border-light-primary dark:border-dark-primary bg-saffron bg-light-primary dark:bg-dark-primary px-5 py-2.5 text-sm font-extrabold text-white text-light-on-primary dark:text-dark-on-primary shadow-sm hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
+                className="min-h-[48px] rounded-full border-[1.5px] border-light-primary dark:border-dark-primary bg-light-primary dark:bg-dark-primary px-5 py-2.5 text-sm font-extrabold text-light-on-primary dark:text-dark-on-primary shadow-sm hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
               >
                 ✓ Confirm &amp; Save
               </button>

@@ -446,13 +446,13 @@ export default function BillModal({
         }
       `}</style>
 
-      <div className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-xl border-2 border-ink border-light-outline-variant dark:border-dark-outline-variant bg-white bg-light-surface-container-lowest/95 dark:bg-dark-surface-container-low/95 p-4 text-ink text-light-on-surface dark:text-dark-on-surface shadow-xl sm:p-7 print:max-h-none print:max-w-none print:overflow-visible print:rounded-none print:border-0 print:!bg-white print:p-0 print:!text-[#111827] print:shadow-none">
+      <div className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-xl border-2 border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest/95 dark:bg-dark-surface-container-low/95 p-4 text-light-on-surface dark:text-dark-on-surface shadow-xl sm:p-7 print:max-h-none print:max-w-none print:overflow-visible print:rounded-none print:border-0 print:!bg-white print:p-0 print:!text-[#111827] print:shadow-none">
         {/* Paper Format Toggle + Close Bar */}
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2 print:hidden">
           <div
             role="group"
             aria-label="Paper print width"
-            className="inline-flex flex-wrap items-center gap-1 rounded-full border border-lineSoft border-light-outline-variant dark:border-dark-outline-variant bg-surface bg-light-surface-container dark:bg-dark-surface-container p-1"
+            className="inline-flex flex-wrap items-center gap-1 rounded-full border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container dark:bg-dark-surface-container p-1"
           >
             {(
               [
@@ -471,8 +471,8 @@ export default function BillModal({
                   className={[
                     "min-h-[44px] rounded-full px-3.5 py-2 text-sm font-semibold transition-colors",
                     active
-                      ? "bg-emeraldPop bg-light-primary text-white text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary"
-                      : "bg-transparent text-inkSoft text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-ink dark:hover:text-dark-on-surface",
+                      ? "bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary"
+                      : "bg-transparent text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface",
                   ].join(" ")}
                 >
                   {opt.label}
@@ -485,7 +485,7 @@ export default function BillModal({
             type="button"
             aria-label="Close Kaccha Bill"
             onClick={onClose}
-            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full border border-line border-light-outline-variant dark:border-dark-outline-variant bg-surface bg-light-surface-container dark:bg-dark-surface-container px-3 py-2 text-base font-semibold text-ink text-light-on-surface dark:text-dark-on-surface hover:opacity-90"
+            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container dark:bg-dark-surface-container px-3 py-2 text-base font-semibold text-light-on-surface dark:text-dark-on-surface hover:opacity-90"
           >
             <CloseIcon size={18} />
           </button>
@@ -494,7 +494,7 @@ export default function BillModal({
         {/* Printable Sheet */}
         <div
           data-bill-print-sheet={printFormat}
-          className={`bill-print-sheet ${sheetPreviewWidthClass} rounded-xl border border-lineSoft border-light-outline-variant dark:border-dark-outline-variant bg-white bg-light-surface-container-lowest dark:bg-dark-surface-container p-4 sm:p-5 print:!border-[#CFC5B4] print:!bg-white print:p-5 print:!text-[#111827]`}
+          className={`bill-print-sheet ${sheetPreviewWidthClass} rounded-xl border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container p-4 sm:p-5 print:!border-[#CFC5B4] print:!bg-white print:p-5 print:!text-[#111827]`}
         >
           {/* Letterhead */}
           <div className="flex flex-col gap-4 border-b-2 border-[#181B18] border-light-outline-variant dark:border-dark-outline-variant pb-4 sm:flex-row sm:items-start sm:justify-between print:!border-[#181B18]">
@@ -731,11 +731,11 @@ export default function BillModal({
         </div>
 
         {/* Action Bar (hidden when printing) */}
-        <div className="mt-5 flex flex-col gap-2 border-t border-line border-light-outline-variant dark:border-dark-outline-variant pt-4 sm:flex-row sm:flex-wrap print:hidden">
+        <div className="mt-5 flex flex-col gap-2 border-t border-light-outline-variant dark:border-dark-outline-variant pt-4 sm:flex-row sm:flex-wrap print:hidden">
           <button
             type="button"
             onClick={() => window.print()}
-            className="inline-flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-full bg-ink bg-light-primary dark:bg-dark-primary px-5 py-2.5 text-sm font-bold text-white text-light-on-primary dark:text-dark-on-primary hover:opacity-90"
+            className="inline-flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-full bg-light-primary dark:bg-dark-primary px-5 py-2.5 text-sm font-bold text-light-on-primary dark:text-dark-on-primary hover:opacity-90"
           >
             <PrinterIcon size={16} />
             Print Bill
@@ -743,7 +743,7 @@ export default function BillModal({
           <button
             type="button"
             onClick={() => void shareOrDownloadBillImage()}
-            className="min-h-[48px] rounded-full border border-line border-light-outline-variant dark:border-dark-outline-variant bg-surface bg-light-surface-container dark:bg-dark-surface-container-high px-4 py-2.5 text-sm font-bold text-ink text-light-on-surface dark:text-dark-on-surface hover:opacity-90"
+            className="min-h-[48px] rounded-full border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container dark:bg-dark-surface-container-high px-4 py-2.5 text-sm font-bold text-light-on-surface dark:text-dark-on-surface hover:opacity-90"
           >
             Download PNG
           </button>
@@ -755,14 +755,14 @@ export default function BillModal({
             target="_blank"
             rel="noopener noreferrer"
             aria-label="WhatsApp Bill Bhejein"
-            className="inline-flex min-h-[48px] items-center justify-center rounded-full border border-line border-light-outline-variant dark:border-dark-outline-variant bg-white bg-light-surface-variant dark:bg-dark-secondary-container px-4 py-2.5 text-center text-sm font-bold text-ink text-light-primary dark:text-dark-on-secondary-container hover:opacity-90"
+            className="inline-flex min-h-[48px] items-center justify-center rounded-full border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-variant dark:bg-dark-secondary-container px-4 py-2.5 text-center text-sm font-bold text-light-primary dark:text-dark-on-secondary-container hover:opacity-90"
           >
             WhatsApp
           </a>
           <button
             type="button"
             onClick={onClose}
-            className="min-h-[48px] rounded-full border border-line border-light-outline-variant dark:border-dark-outline-variant bg-surface bg-light-surface-container dark:bg-dark-surface-container-high px-4 py-2.5 text-sm font-bold text-ink text-light-on-surface dark:text-dark-on-surface hover:opacity-90"
+            className="min-h-[48px] rounded-full border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container dark:bg-dark-surface-container-high px-4 py-2.5 text-sm font-bold text-light-on-surface dark:text-dark-on-surface hover:opacity-90"
           >
             Done
           </button>

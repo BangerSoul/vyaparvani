@@ -1162,7 +1162,7 @@ export default function CounterView({ bootstrap }: { bootstrap: BootstrapData })
               </div>
             </header>
 
-            <main className="mx-auto w-full max-w-4xl flex-1 space-y-4 px-4 pt-4 pb-32 lg:pb-12">
+            <main className="mx-auto w-full max-w-4xl flex-1 space-y-4 px-4 pt-4 pb-32 lg:pb-24">
               {/* Aaj + Till Date Summary above Voice Box */}
               <section aria-label="Aaj aur Till Date Summary" className="grid grid-cols-3 gap-2.5">
                 <div className="neo-soft rounded-xl px-3 py-2.5">
