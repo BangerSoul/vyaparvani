@@ -1,7 +1,11 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { WebSpeechAdapter, type SpeechInputAdapter } from "@/lib/speech-adapter";
+import {
+  WebSpeechAdapter,
+  type QueuedVoiceNote,
+  type SpeechInputAdapter,
+} from "@/lib/speech-adapter";
 import { playChime } from "@/lib/sound-chimes";
 import { MicIcon } from "@/components/Icons";
 
@@ -24,8 +28,12 @@ type Props = {
   adapter?: SpeechInputAdapter;
   speechLang?: string;
   autoStartKey?: number;
+  rearmNonce?: number;
   autoStopSilence?: boolean;
   muted?: boolean;
+  variant?: "compact" | "hero-pill";
+  label?: string;
+  onOfflineAudioQueued?: (note: QueuedVoiceNote) => void;
 };
 
 type WindowWithWebkitAudio = Window & {
@@ -44,8 +52,12 @@ export default function MicControl({
   adapter,
   speechLang = "hi-IN",
   autoStartKey = 0,
+  rearmNonce = 0,
   autoStopSilence = true,
   muted = false,
+  variant = "compact",
+  label,
+  onOfflineAudioQueued,
 }: Props) {
   const [supported, setSupported] = useState(true);
   const [transcribing, setTranscribing] = useState(false);
@@ -57,6 +69,7 @@ export default function MicControl({
   const sessionActiveRef = useRef(false);
   const sessionIdRef = useRef(0);
   const lastAutoStartKeyRef = useRef(0);
+  const lastRearmNonceRef = useRef(0);
   const vadCleanupRef = useRef<(() => void) | null>(null);
   const speechPauseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const webSpeechStallTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -66,10 +79,28 @@ export default function MicControl({
   autoStopRef.current = autoStopSilence;
   const mutedRef = useRef(muted);
   mutedRef.current = muted;
+  const disabledRef = useRef(Boolean(disabled));
+  disabledRef.current = Boolean(disabled);
+  const transcribingRef = useRef(transcribing);
+  transcribingRef.current = transcribing;
 
   // Latest callbacks without re-creating the recognition adapter on re-render.
-  const cbRef = useRef({ onResult, onStop, onSessionEnd, onError, onStart });
-  cbRef.current = { onResult, onStop, onSessionEnd, onError, onStart };
+  const cbRef = useRef({
+    onResult,
+    onStop,
+    onSessionEnd,
+    onError,
+    onStart,
+    onOfflineAudioQueued,
+  });
+  cbRef.current = {
+    onResult,
+    onStop,
+    onSessionEnd,
+    onError,
+    onStart,
+    onOfflineAudioQueued,
+  };
 
   function clearSpeechTimers() {
     if (speechPauseTimerRef.current) {
@@ -285,6 +316,10 @@ export default function MicControl({
         }
         attachVadStream(sid, stream, false, impl);
       },
+      onOfflineQueued: (note) => {
+        if (sid !== sessionIdRef.current) return;
+        cbRef.current.onOfflineAudioQueued?.(note);
+      },
       onInterim: (interim) => {
         if (sid !== sessionIdRef.current) return;
         cbRef.current.onResult(finalTextRef.current, interim);
@@ -374,6 +409,22 @@ export default function MicControl({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [adapter, speechLang, autoStartKey]);
 
+  useEffect(() => {
+    if (rearmNonce > 0 && rearmNonce !== lastRearmNonceRef.current) {
+      lastRearmNonceRef.current = rearmNonce;
+      if (
+        adapterRef.current &&
+        adapterRef.current.isSupported() &&
+        !sessionActiveRef.current &&
+        !transcribingRef.current &&
+        !disabledRef.current
+      ) {
+        beginSession(adapterRef.current);
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rearmNonce]);
+
   function start() {
     if (transcribing) return;
     const impl = adapterRef.current;
@@ -392,8 +443,13 @@ export default function MicControl({
     cbRef.current.onStop();
   }
 
+  const isHero = variant === "hero-pill";
+  const heroLabel =
+    label ??
+    (listening ? "Sun Raha Hoon... (Listening)" : "Bolke Likho • Tap to Speak");
+
   return (
-    <div className="flex flex-col items-center gap-2">
+    <div className={isHero ? "flex w-full flex-col items-center gap-2" : "flex flex-col items-center gap-2"}>
       <button
         type="button"
         onClick={listening ? stop : start}
@@ -401,15 +457,23 @@ export default function MicControl({
         aria-pressed={listening}
         aria-label={listening ? "Stop recording" : "Start recording"}
         className={[
-          "flex h-[68px] w-[68px] flex-col items-center justify-center gap-1 rounded-[11px] border-[1.5px] border-ink text-sm font-extrabold text-white shadow-neo transition-all active:translate-x-[1px] active:translate-y-[1px]",
-          listening ? "bg-cobalt mic-listening" : "bg-saffron hover:bg-saffronDeep",
+          isHero
+            ? "inline-flex min-h-[56px] w-full items-center justify-center gap-2.5 rounded-full border-2 border-ink border-light-primary dark:border-dark-primary px-6 py-3 text-base font-bold shadow-sm transition-all active:scale-95"
+            : "flex h-[68px] w-[68px] flex-col items-center justify-center gap-1 rounded-xl border-[1.5px] border-ink border-light-outline dark:border-dark-outline text-sm font-extrabold shadow-sm transition-all active:translate-x-[1px] active:translate-y-[1px]",
+          listening
+            ? "bg-cobalt bg-light-secondary text-white text-light-on-secondary dark:bg-dark-secondary dark:text-dark-on-secondary mic-listening"
+            : "bg-saffron bg-light-primary text-white text-light-on-primary hover:bg-saffronDeep dark:bg-dark-primary dark:text-dark-on-primary",
           "disabled:cursor-not-allowed disabled:opacity-40",
         ].join(" ")}
       >
-        <MicIcon size={24} />
-        <span className="text-[11px] font-bold leading-none tracking-wider">
-          {listening ? "STOP" : "BOX MIC"}
-        </span>
+        <MicIcon size={isHero ? 24 : 24} />
+        {isHero ? (
+          <span className="truncate">{heroLabel}</span>
+        ) : (
+          <span className="text-[11px] font-bold leading-none tracking-wider">
+            {listening ? "STOP" : "BOX MIC"}
+          </span>
+        )}
       </button>
 
       {listening && (
@@ -419,18 +483,18 @@ export default function MicControl({
           aria-valuemin={0}
           aria-valuemax={100}
           aria-valuenow={Math.round(rmsLevel * 100)}
-          className="w-[68px] space-y-1"
+          className={isHero ? "w-full max-w-[220px] space-y-1" : "w-[68px] space-y-1"}
         >
-          <div className="h-1.5 w-full overflow-hidden rounded-full border border-ink/30 bg-surface">
+          <div className="h-1.5 w-full overflow-hidden rounded-full border border-ink/30 border-light-outline-variant dark:border-dark-outline-variant bg-surface bg-light-surface-container dark:bg-dark-surface-container">
             <div
-              className="h-full rounded-full bg-cobalt transition-[width] duration-75"
+              className="h-full rounded-full bg-cobalt bg-light-primary dark:bg-dark-primary transition-[width] duration-75"
               style={{ width: `${Math.max(10, Math.round(rmsLevel * 100))}%` }}
             />
           </div>
           {autoStopSilence && silenceProgress > 0.08 && (
-            <div className="h-1 w-full overflow-hidden rounded-full bg-lineSoft">
+            <div className="h-1 w-full overflow-hidden rounded-full bg-lineSoft bg-light-surface-container-high dark:bg-dark-surface-container-high">
               <div
-                className="h-full rounded-full bg-emeraldPop transition-[width] duration-75"
+                className="h-full rounded-full bg-emeraldPop bg-light-secondary dark:bg-dark-secondary transition-[width] duration-75"
                 style={{ width: `${Math.round(silenceProgress * 100)}%` }}
               />
             </div>
