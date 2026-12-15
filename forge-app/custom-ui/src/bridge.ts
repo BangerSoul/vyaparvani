@@ -1,4 +1,8 @@
-import { mergeDemoClarification, parseDemoUtterance } from "@/lib/demo-parser";
+import {
+  normalizeHeldBillsList,
+  saveHeldBills,
+  type HeldBillSession,
+} from "@/lib/held-bills";
 import {
   DEFAULT_STOCK,
   applyOrderStockDeduction,
@@ -7,8 +11,18 @@ import {
   snapshotOrderItems,
   type StockItem,
 } from "@/lib/inventory";
-import { computePartyBalances, type Entry } from "@/lib/store";
+import {
+  answerLocalAskAi,
+  type AskAiContext,
+  type AskAiResult,
+} from "@/lib/local-ask-ai";
+import {
+  mergeLocalClarification,
+  parseLocalUtterance,
+  type LocalNluContext,
+} from "@/lib/local-nlu";
 import type { ParsedEntry } from "@/lib/schema";
+import { computePartyBalances, type Entry } from "@/lib/store";
 
 export type JiraIssueSummary = {
   key: string;
@@ -21,6 +35,12 @@ export type JiraIssueSummary = {
 export type ShopWorkspaceState = {
   shopName: string;
   businessLogoDataUrl?: string;
+  upiId?: string;
+  shopPhone?: string;
+  shopAddress?: string;
+  theme?: "light" | "dark";
+  heldBills?: HeldBillSession[];
+  partyPhones?: Record<string, string>;
   defaultProjectKey: string;
   autoSyncJira: boolean;
   creditAlertThreshold: number;
@@ -45,10 +65,52 @@ export type BootstrapData = {
 
 const PREVIEW_STATE_KEY = "vyaparvani.forge.preview.v1";
 
+function normalizeEntryMode(entry: Entry): Entry {
+  return entry.mode === "model" ? entry : { ...entry, mode: "local" };
+}
+
+function normalizePartyPhones(raw: unknown): Record<string, string> {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    const key = k.trim();
+    const val = typeof v === "string" ? v.trim() : "";
+    if (key && val) out[key] = val;
+  }
+  return out;
+}
+
+function normalizeWorkspaceState(
+  raw: Partial<ShopWorkspaceState> | null | undefined,
+  projectKey = "OPS",
+): ShopWorkspaceState {
+  const base = createEmptyPreviewState(projectKey);
+  if (!raw || typeof raw !== "object") return base;
+  return {
+    ...base,
+    ...raw,
+    upiId: typeof raw.upiId === "string" ? raw.upiId.trim() : base.upiId,
+    shopPhone: typeof raw.shopPhone === "string" ? raw.shopPhone.trim() : base.shopPhone,
+    shopAddress: typeof raw.shopAddress === "string" ? raw.shopAddress.trim() : base.shopAddress,
+    theme: raw.theme === "dark" ? "dark" : "light",
+    heldBills: normalizeHeldBillsList(raw.heldBills),
+    partyPhones: normalizePartyPhones(raw.partyPhones),
+    entries: Array.isArray(raw.entries) ? raw.entries.map(normalizeEntryMode) : base.entries,
+    stock: Array.isArray(raw.stock) && raw.stock.length > 0 ? raw.stock : base.stock,
+    jiraLinks: raw.jiraLinks && typeof raw.jiraLinks === "object" ? raw.jiraLinks : {},
+  };
+}
+
 function createEmptyPreviewState(projectKey = "OPS"): ShopWorkspaceState {
   return {
     shopName: "Apni Dukaan",
     businessLogoDataUrl: "",
+    upiId: "",
+    shopPhone: "",
+    shopAddress: "",
+    theme: "light",
+    heldBills: [],
+    partyPhones: {},
     defaultProjectKey: projectKey,
     autoSyncJira: true,
     creditAlertThreshold: 25000,
@@ -64,37 +126,50 @@ function loadPreviewState(projectKey = "OPS"): ShopWorkspaceState {
     const raw = window.localStorage.getItem(PREVIEW_STATE_KEY);
     if (!raw) return createEmptyPreviewState(projectKey);
     const parsed = JSON.parse(raw) as Partial<ShopWorkspaceState>;
-    const base = createEmptyPreviewState(projectKey);
-    return {
-      ...base,
-      ...parsed,
-      entries: Array.isArray(parsed.entries) ? parsed.entries : base.entries,
-      stock: Array.isArray(parsed.stock) && parsed.stock.length > 0 ? parsed.stock : base.stock,
-      jiraLinks: parsed.jiraLinks && typeof parsed.jiraLinks === "object" ? parsed.jiraLinks : {},
-    };
+    return normalizeWorkspaceState(parsed, projectKey);
   } catch {
     return createEmptyPreviewState(projectKey);
   }
 }
 
 function savePreviewState(state: ShopWorkspaceState): ShopWorkspaceState {
-  const next = { ...state, updatedAt: new Date().toISOString() };
+  const next: ShopWorkspaceState = {
+    ...state,
+    upiId: typeof state.upiId === "string" ? state.upiId.trim() : "",
+    shopPhone: typeof state.shopPhone === "string" ? state.shopPhone.trim() : "",
+    shopAddress: typeof state.shopAddress === "string" ? state.shopAddress.trim() : "",
+    theme: state.theme === "dark" ? "dark" : "light",
+    heldBills: normalizeHeldBillsList(state.heldBills),
+    partyPhones: normalizePartyPhones(state.partyPhones),
+    entries: Array.isArray(state.entries) ? state.entries.map(normalizeEntryMode) : [],
+    updatedAt: new Date().toISOString(),
+  };
   try {
     window.localStorage.setItem(PREVIEW_STATE_KEY, JSON.stringify(next));
+    window.localStorage.setItem("vv.theme", next.theme || "light");
+    if (next.heldBills) {
+      saveHeldBills(next.heldBills);
+    }
   } catch {
     // ignore storage quota errors
   }
   return next;
 }
 
-function createDemoState(projectKey = "OPS"): ShopWorkspaceState {
+function createSampleState(projectKey = "OPS"): ShopWorkspaceState {
   const now = Date.now();
   const iso = (mins: number) => new Date(now - mins * 60_000).toISOString();
   const base = createEmptyPreviewState(projectKey);
   base.shopName = "Shree Ganesh Kirana";
+  base.upiId = "ganeshkirana@upi";
+  base.shopPhone = "9820144120";
+  base.shopAddress = "Main Bazaar Road";
+  base.partyPhones = {
+    "gupta store": "9820144120",
+  };
   base.entries = [
     {
-      id: "demo-1",
+      id: "sample-1",
       createdAt: iso(110),
       status: "confirmed",
       type: "order",
@@ -108,11 +183,11 @@ function createDemoState(projectKey = "OPS"): ShopWorkspaceState {
       missing: [],
       clarification: "",
       source: "5 kg chawal Gupta Store ko udhaar pe bhej do",
-      mode: "demo",
+      mode: "local",
       billToKhata: true,
     },
     {
-      id: "demo-2",
+      id: "sample-2",
       createdAt: iso(60),
       status: "confirmed",
       type: "ledger",
@@ -126,10 +201,10 @@ function createDemoState(projectKey = "OPS"): ShopWorkspaceState {
       missing: [],
       clarification: "",
       source: "Samir Bhai ka udhaar 20000 likh do",
-      mode: "demo",
+      mode: "local",
     },
     {
-      id: "demo-3",
+      id: "sample-3",
       createdAt: iso(15),
       status: "confirmed",
       type: "ledger",
@@ -143,12 +218,12 @@ function createDemoState(projectKey = "OPS"): ShopWorkspaceState {
       missing: [],
       clarification: "",
       source: "Sharma Kirana se 500 wasooli",
-      mode: "demo",
+      mode: "local",
     },
   ];
   base.jiraLinks = {
-    "demo-1": `${projectKey}-101`,
-    "demo-2": `${projectKey}-102`,
+    "sample-1": `${projectKey}-101`,
+    "sample-2": `${projectKey}-102`,
   };
   return base;
 }
@@ -220,7 +295,7 @@ export async function bootstrapForgeApp(): Promise<BootstrapData> {
       partyIssues: Array.isArray(res.partyIssues) ? res.partyIssues : [],
       cloudAiEnabled: Boolean(res.cloudAiEnabled),
       storageBackend: res.storageBackend || "forge-kvs",
-      state: res.state,
+      state: normalizeWorkspaceState(res.state, res.projectKey || projectKey),
     };
   }
 
@@ -261,34 +336,69 @@ export async function bootstrapForgeApp(): Promise<BootstrapData> {
 export async function parseUtteranceRpc(params: {
   utterance: string;
   language?: string;
+  projectKey?: string;
   existingEntry?: Record<string, unknown>;
+  nluContext?: LocalNluContext;
 }): Promise<{
   parsed: ParsedEntry;
   entries: ParsedEntry[];
-  mode: "demo" | "model";
+  mode: "local" | "model";
   degraded: boolean;
   parseMs: number;
 }> {
   if (inForgeRuntime) {
-    return invokeForge("parseUtterance", params);
+    return invokeForge("parseUtterance", {
+      utterance: params.utterance,
+      language: params.language,
+      projectKey: params.projectKey,
+      existingEntry: params.existingEntry,
+      knownParties: params.nluContext?.knownParties,
+      knownSkus: params.nluContext?.knownSkus,
+    });
   }
   const started = Date.now();
+  const state = loadPreviewState(params.projectKey || "OPS");
+  const nluContext: LocalNluContext = params.nluContext ?? {
+    knownParties: Array.from(new Set(state.entries.map((e) => e.party.trim()).filter(Boolean))),
+    knownSkus: state.stock.map((s) => s.sku),
+    languageHint: params.language,
+  };
   const list = params.existingEntry
-    ? [mergeDemoClarification(params.utterance, params.existingEntry as Partial<ParsedEntry>)]
-    : parseDemoUtterance(params.utterance);
+    ? [mergeLocalClarification(params.utterance, params.existingEntry as Partial<ParsedEntry>, nluContext)]
+    : parseLocalUtterance(params.utterance, nluContext);
   return {
     parsed: list[0],
     entries: list,
-    mode: "demo",
+    mode: "local",
     degraded: false,
     parseMs: Date.now() - started,
   };
 }
 
+export async function askAiRpc(params: {
+  projectKey?: string;
+  question: string;
+  context: AskAiContext;
+}): Promise<AskAiResult> {
+  if (inForgeRuntime) {
+    try {
+      return await invokeForge<AskAiResult>("askAi", {
+        projectKey: params.projectKey,
+        question: params.question,
+        languageHint: params.context.languageHint,
+        context: params.context,
+      });
+    } catch {
+      return answerLocalAskAi(params.question, params.context);
+    }
+  }
+  return answerLocalAskAi(params.question, params.context);
+}
+
 export async function saveWorkspaceStateRpc(projectKey: string, state: ShopWorkspaceState): Promise<ShopWorkspaceState> {
   if (inForgeRuntime) {
     const res = await invokeForge<{ state: ShopWorkspaceState }>("saveState", { projectKey, state });
-    return res.state;
+    return normalizeWorkspaceState(res.state, projectKey);
   }
   return savePreviewState(state);
 }
@@ -300,12 +410,17 @@ export async function confirmAndSyncEntryRpc(params: {
   createJiraIssue?: boolean;
 }): Promise<{ state: ShopWorkspaceState; syncedIssueKey: string }> {
   if (inForgeRuntime) {
-    return invokeForge<{ state: ShopWorkspaceState; syncedIssueKey: string }>("confirmAndSyncEntry", params);
+    const res = await invokeForge<{ state: ShopWorkspaceState; syncedIssueKey: string }>("confirmAndSyncEntry", params);
+    return {
+      state: normalizeWorkspaceState(res.state, params.projectKey),
+      syncedIssueKey: res.syncedIssueKey,
+    };
   }
 
   const state = loadPreviewState(params.projectKey || "OPS");
   const entry: Entry = {
     ...params.entry,
+    mode: params.entry.mode === "model" ? "model" : "local",
     status: "confirmed",
     items: params.entry.type === "order" ? snapshotOrderItems(params.entry.items, state.stock) : params.entry.items,
   };
@@ -346,7 +461,7 @@ export async function confirmAndSyncEntryRpc(params: {
 export async function deleteEntryRpc(projectKey: string, entryId: string): Promise<ShopWorkspaceState> {
   if (inForgeRuntime) {
     const res = await invokeForge<{ state: ShopWorkspaceState }>("deleteEntry", { projectKey, entryId });
-    return res.state;
+    return normalizeWorkspaceState(res.state, projectKey);
   }
   const state = loadPreviewState(projectKey);
   const target = state.entries.find((e) => e.id === entryId);
@@ -367,7 +482,7 @@ export async function deleteEntryRpc(projectKey: string, entryId: string): Promi
 export async function revertEntryToDraftRpc(projectKey: string, entryId: string): Promise<ShopWorkspaceState> {
   if (inForgeRuntime) {
     const res = await invokeForge<{ state: ShopWorkspaceState }>("revertEntryToDraft", { projectKey, entryId });
-    return res.state;
+    return normalizeWorkspaceState(res.state, projectKey);
   }
   const state = loadPreviewState(projectKey);
   const target = state.entries.find((e) => e.id === entryId);
@@ -416,12 +531,12 @@ export async function searchPartyJiraIssuesRpc(party: string, projectKey: string
   ];
 }
 
-export async function seedDemoWorkspaceRpc(projectKey: string): Promise<ShopWorkspaceState> {
+export async function seedSampleWorkspaceRpc(projectKey: string): Promise<ShopWorkspaceState> {
   if (inForgeRuntime) {
-    const res = await invokeForge<{ state: ShopWorkspaceState }>("seedDemoWorkspace", { projectKey });
-    return res.state;
+    const res = await invokeForge<{ state: ShopWorkspaceState }>("seedSampleWorkspace", { projectKey });
+    return normalizeWorkspaceState(res.state, projectKey);
   }
-  return savePreviewState(createDemoState(projectKey || "OPS"));
+  return savePreviewState(createSampleState(projectKey || "OPS"));
 }
 
 export function openExternalOrJiraUrl(url: string): void {

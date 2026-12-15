@@ -3,40 +3,187 @@
 @tailwind utilities;
 
 :root {
-  --surface: #fafafb;
+  color-scheme: light;
+  --surface: #fffdf7;
   --card: #ffffff;
-  --ink: #111827;
-  --ink-soft: #52525b;
-  --line: #111827;
-  --line-soft: #d4d4d8;
-  --saffron: #ff5c1c;
-  --cobalt: #2563eb;
-  --emerald: #059669;
-  --amber: #d97706;
+  --ink: #1c1917;
+  --ink-soft: #44403c;
+  --line: #d6cfc2;
+  --line-soft: #d6cfc2;
+  --primary: #14532d;
+  --secondary: #9a3412;
+}
+
+html.dark {
+  color-scheme: dark;
+  --surface: #111412;
+  --card: #1a1c1a;
+  --ink: #e2e3df;
+  --ink-soft: #c2c6d3;
+  --line: #424751;
+  --line-soft: #424751;
+  --primary: #aac7ff;
+  --secondary: #86d996;
 }
 
 body {
   background: var(--surface);
   color: var(--ink);
   min-height: 100vh;
+  font-family: "Lexend", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+*:focus-visible {
+  outline: 3px solid #14532d;
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+html.dark *:focus-visible {
+  outline-color: #aac7ff;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@keyframes pulse-ring {
+  0% {
+    box-shadow: 0 0 0 0 rgba(20, 83, 45, 0.4);
+  }
+  100% {
+    box-shadow: 0 0 0 14px rgba(20, 83, 45, 0);
+  }
+}
+
+@keyframes screen-slide-right {
+  0% {
+    opacity: 0;
+    transform: translate3d(16px, 0, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes screen-slide-left {
+  0% {
+    opacity: 0;
+    transform: translate3d(-16px, 0, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes sheet-spring-up {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.mic-listening {
+  animation: pulse-ring 1.3s ease-out infinite;
+}
+
+.animate-screen-right {
+  animation: screen-slide-right 210ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+
+.animate-screen-left {
+  animation: screen-slide-left 210ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+
+.animate-sheet-up {
+  animation: sheet-spring-up 200ms cubic-bezier(0.2, 0, 0, 1) both;
 }
 
 .neo-card {
-  background: #ffffff;
-  border: 1.5px solid #111827;
-  box-shadow: 3px 3px 0 #111827;
+  background: rgba(255, 255, 255, 0.9);
+  border: 2px solid #d6cfc2;
+  box-shadow: 0 1px 3px rgba(28, 25, 23, 0.08);
+  backdrop-filter: blur(12px);
 }
 
 .neo-soft {
-  background: #ffffff;
-  border: 1.5px solid #111827;
-  box-shadow: 2px 2px 0 #111827;
+  background: rgba(255, 255, 255, 0.85);
+  border: 1.5px solid #d6cfc2;
+  box-shadow: 0 1px 2px rgba(28, 25, 23, 0.06);
+  backdrop-filter: blur(8px);
+}
+
+html.dark .neo-card {
+  background: rgba(26, 28, 26, 0.92);
+  border-color: #424751;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+}
+
+html.dark .neo-soft {
+  background: rgba(30, 32, 30, 0.88);
+  border-color: #424751;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+}
+
+@page {
+  size: auto;
+  margin: 12mm;
 }
 
 @media print {
-  @page {
-    size: auto;
-    margin: 12mm;
+  html,
+  html.dark,
+  body {
+    background: #ffffff !important;
+    color: #111827 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .neo-card,
+  .neo-soft,
+  html.dark .neo-card,
+  html.dark .neo-soft {
+    background: #ffffff !important;
+    color: #111827 !important;
+    border-color: #cfc5b4 !important;
+    box-shadow: none !important;
+    backdrop-filter: none !important;
+  }
+
+  .bill-print-sheet {
+    background: #ffffff !important;
+    color: #111827 !important;
+    box-shadow: none !important;
+  }
+
+  .bill-print-sheet[data-bill-print-sheet="thermal-58"] {
+    width: 58mm !important;
+    max-width: 58mm !important;
+    margin: 0 auto !important;
+    padding: 3mm !important;
+    font-size: 11px !important;
+  }
+
+  .bill-print-sheet[data-bill-print-sheet="thermal-80"] {
+    width: 80mm !important;
+    max-width: 80mm !important;
+    margin: 0 auto !important;
+    padding: 4mm !important;
+    font-size: 12px !important;
   }
 
   body.vv-printing-bill * {

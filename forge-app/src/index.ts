@@ -3,7 +3,8 @@ import api, { route } from "@forge/api";
 import { kvs } from "@forge/kvs";
 import {
   buildLowStockTaskForProject,
-  createSeededDemoWorkspace,
+  createSeededSampleWorkspace,
+  executeAskAiAction,
   executeCheckSkuStockAction,
   executeCreateJiraOrderAction,
   executeGetPartyContextAction,
@@ -30,6 +31,7 @@ import {
   computeOrderBill,
   snapshotOrderItems,
 } from "../../src/lib/inventory";
+import type { AskAiContext } from "../../src/lib/local-ask-ai";
 import type { Entry } from "../../src/lib/store";
 
 type ActionPayload = Record<string, unknown> & {
@@ -214,15 +216,57 @@ resolver.define("getBootstrap", async (req) => {
 });
 
 resolver.define("parseUtterance", async (req) => {
+  const ctxJira = req.context?.extension as { project?: { key?: string } } | undefined;
   const body = (req.payload || {}) as {
     utterance?: string;
     language?: string;
+    projectKey?: string;
     existingEntry?: Record<string, unknown>;
+    knownParties?: string[];
+    knownSkus?: string[];
   };
+  const projectKey = str(body.projectKey) || ctxJira?.project?.key || "";
+  const state = projectKey ? await loadWorkspaceState(kvsAdapter, projectKey) : null;
+  const knownParties =
+    Array.isArray(body.knownParties) && body.knownParties.length > 0
+      ? body.knownParties
+      : state
+        ? Array.from(new Set(state.entries.map((e) => e.party.trim()).filter(Boolean)))
+        : undefined;
+  const knownSkus =
+    Array.isArray(body.knownSkus) && body.knownSkus.length > 0
+      ? body.knownSkus
+      : state
+        ? state.stock.map((s) => s.sku)
+        : undefined;
+
   return parseUtteranceWithBudget({
     utterance: str(body.utterance),
     language: str(body.language) || undefined,
     existingEntry: body.existingEntry,
+    knownParties,
+    knownSkus,
+    entries: state?.entries,
+    groqApiKey: process.env.GROQ_API_KEY,
+    fetchFn: fetch,
+  });
+});
+
+resolver.define("askAi", async (req) => {
+  const ctxJira = req.context?.extension as { project?: { key?: string } } | undefined;
+  const body = (req.payload || {}) as {
+    projectKey?: string;
+    question?: string;
+    languageHint?: string;
+    context?: Partial<AskAiContext>;
+  };
+  const projectKey = str(body.projectKey) || ctxJira?.project?.key || "";
+  return executeAskAiAction({
+    kvs: kvsAdapter,
+    question: str(body.question),
+    projectKey,
+    languageHint: str(body.languageHint) || undefined,
+    context: body.context,
     groqApiKey: process.env.GROQ_API_KEY,
     fetchFn: fetch,
   });
@@ -254,6 +298,7 @@ resolver.define("confirmAndSyncEntry", async (req) => {
 
   const entry: Entry = {
     ...body.entry,
+    mode: body.entry.mode === "model" ? "model" : "local",
     status: "confirmed",
     items: body.entry.type === "order" ? snapshotOrderItems(body.entry.items, state.stock) : body.entry.items,
   };
@@ -382,10 +427,10 @@ resolver.define("searchPartyJiraIssues", async (req) => {
   return { issues };
 });
 
-resolver.define("seedDemoWorkspace", async (req) => {
+resolver.define("seedSampleWorkspace", async (req) => {
   const body = (req.payload || {}) as { projectKey?: string };
-  const demo = createSeededDemoWorkspace(str(body.projectKey));
-  const saved = await saveWorkspaceState(kvsAdapter, demo, body.projectKey);
+  const sample = createSeededSampleWorkspace(str(body.projectKey));
+  const saved = await saveWorkspaceState(kvsAdapter, sample, body.projectKey);
   return { state: saved };
 });
 

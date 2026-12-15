@@ -2,7 +2,13 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
+import { DEFAULT_STOCK } from "../../src/lib/inventory";
+import { computeConfirmedOrderValue } from "../../src/lib/mtd";
+import type { Entry } from "../../src/lib/store";
 import {
+  buildCounterSystemPrompt,
+  createSeededSampleWorkspace,
+  executeAskAiAction,
   executeCheckSkuStockAction,
   executeCreateJiraOrderAction,
   executeGetPartyContextAction,
@@ -12,6 +18,8 @@ import {
   loadWorkspaceState,
   parseUtteranceWithBudget,
   removeEntryWithRollback,
+  saveWorkspaceState,
+  stateStorageKey,
   type KvsAdapter,
 } from "../src/counter-service";
 import type { JiraAdapter, JiraIssueSummary } from "../src/jira-adf";
@@ -93,7 +101,7 @@ test("parseUtteranceWithBudget works zero-key across Hinglish, Kannada & Tamil a
   const offline = await parseUtteranceWithBudget({
     utterance: "Gupta store ge 5 kg akki kalisi",
   });
-  assert.equal(offline.mode, "demo");
+  assert.equal(offline.mode, "local");
   assert.equal(offline.degraded, false);
   assert.equal(offline.parsed.party, "Gupta Store");
   assert.equal(offline.parsed.items[0]?.product, "chawal (rice)");
@@ -105,11 +113,19 @@ test("parseUtteranceWithBudget works zero-key across Hinglish, Kannada & Tamil a
   assert.equal(tamil.parsed.items[0]?.quantity, 4);
   assert.equal(tamil.parsed.items[0]?.product, "dal");
 
-  const healthyGroq = await parseUtteranceWithBudget({
+  let capturedSystemPrompt = "";
+  const healthyCloud = await parseUtteranceWithBudget({
     utterance: "2 kg chini Verma ji ko",
+    language: "hinglish",
+    knownParties: ["Verma Ji"],
+    knownSkus: ["chini", "chawal"],
     groqApiKey: "gsk_test_dummy",
-    fetchFn: (async () =>
-      ({
+    fetchFn: (async (_url, init) => {
+      const payload = JSON.parse(String(init?.body || "{}")) as {
+        messages?: Array<{ role?: string; content?: string }>;
+      };
+      capturedSystemPrompt = payload.messages?.[0]?.content || "";
+      return {
         ok: true,
         async json() {
           return {
@@ -140,13 +156,17 @@ test("parseUtteranceWithBudget works zero-key across Hinglish, Kannada & Tamil a
             ],
           };
         },
-      }) as Response) as typeof fetch,
+      } as Response;
+    }) as typeof fetch,
   });
-  assert.equal(healthyGroq.mode, "model");
-  assert.equal(healthyGroq.degraded, false);
-  assert.equal(healthyGroq.parsed.party, "Verma Ji");
+  assert.equal(healthyCloud.mode, "model");
+  assert.equal(healthyCloud.degraded, false);
+  assert.equal(healthyCloud.parsed.party, "Verma Ji");
+  assert(capturedSystemPrompt.includes("IST"), "System prompt must include IST date context");
+  assert(capturedSystemPrompt.includes("Verma Ji"), "System prompt must include known party context");
+  assert(capturedSystemPrompt.includes("chini"), "System prompt must include known SKU context");
 
-  const timedOutGroq = await parseUtteranceWithBudget({
+  const timedOutCloud = await parseUtteranceWithBudget({
     utterance: "5 kg chawal Gupta Store ko bhej do",
     groqApiKey: "gsk_test_dummy",
     budgetMs: 25,
@@ -155,9 +175,9 @@ test("parseUtteranceWithBudget works zero-key across Hinglish, Kannada & Tamil a
         init?.signal?.addEventListener("abort", () => reject(new Error("Aborted")));
       })) as typeof fetch,
   });
-  assert.equal(timedOutGroq.mode, "demo");
-  assert.equal(timedOutGroq.degraded, true);
-  assert.equal(timedOutGroq.parsed.party, "Gupta Store");
+  assert.equal(timedOutCloud.mode, "local");
+  assert.equal(timedOutCloud.degraded, true);
+  assert.equal(timedOutCloud.parsed.party, "Gupta Store");
 });
 
 test("Rovo & MCP lifecycle: create Jira order, deduct stock, warn credit threshold, log Wasooli comment, and rollback", async () => {
@@ -269,4 +289,151 @@ test("Rovo & MCP lifecycle: create Jira order, deduct stock, warn credit thresho
     }),
     "Gupta Store",
   );
+});
+
+test("sample store seeding, legacy state normalization, prompt construction, and Ask AI local RAG", async () => {
+  const kvs = createMemoryKvs();
+  const sample = createSeededSampleWorkspace("OPS");
+  assert.equal(sample.shopName, "Shree Ganesh Kirana");
+  assert.equal(sample.entries.length, 3);
+  assert(sample.entries.every((e) => e.mode === "local"), "Sample entries must use local mode");
+  assert.equal(sample.theme, "light");
+  assert.deepEqual(sample.heldBills, []);
+  await saveWorkspaceState(kvs, sample, "OPS");
+
+  // Prompt construction includes IST date, glossary, live party balances, and SKUs
+  const prompt = buildCounterSystemPrompt({
+    knownParties: ["Gupta Store", "Samir Bhai"],
+    knownSkus: sample.stock.map((s) => s.sku),
+    entries: sample.entries,
+    languageHint: "hinglish",
+  });
+  assert(prompt.includes("IST (Asia/Kolkata)"), "Prompt must include IST context");
+  assert(prompt.includes("chawal (rice)"), "Prompt must include kirana glossary");
+  assert(prompt.includes("Samir Bhai (bal ₹20000)"), "Prompt must include live party net balances");
+  assert(prompt.includes("chawal"), "Prompt must include shop SKUs");
+
+  // Ask AI local RAG works offline with 0 API keys
+  const stockAns = await executeAskAiAction({
+    kvs,
+    projectKey: "OPS",
+    question: "Chawal kitna baki hai?",
+  });
+  assert.equal(stockAns.mode, "local");
+  assert(stockAns.answer.includes("25 kg bacha hai"));
+
+  const debtorsAns = await executeAskAiAction({
+    kvs,
+    projectKey: "OPS",
+    question: "top debtors",
+  });
+  assert(debtorsAns.answer.includes("Samir Bhai"));
+
+  const actionAns = await executeAskAiAction({
+    kvs,
+    projectKey: "OPS",
+    question: "open khata",
+  });
+  assert.equal(actionAns.kind, "action");
+  assert.deepEqual(actionAns.action, { type: "switch_tab", tab: "khata" });
+
+  // Legacy "demo" snapshot missing optional fields loads safely with backwards-compatible defaults
+  await kvs.set(stateStorageKey("LEG"), {
+    shopName: "Legacy Kirana",
+    defaultProjectKey: "LEG",
+    autoSyncJira: false,
+    creditAlertThreshold: 15000,
+    entries: [
+      {
+        ...sample.entries[0],
+        mode: "demo",
+      },
+    ],
+    stock: DEFAULT_STOCK,
+    jiraLinks: {},
+    updatedAt: new Date().toISOString(),
+  });
+  const migrated = await loadWorkspaceState(kvs, "LEG");
+  assert.equal(migrated.entries[0]?.mode, "local");
+  assert.equal(migrated.theme, "light");
+  assert.equal(migrated.upiId, "");
+  assert.equal(migrated.shopPhone, "");
+  assert.equal(migrated.shopAddress, "");
+  assert.deepEqual(migrated.heldBills, []);
+  assert.deepEqual(migrated.partyPhones, {});
+});
+
+test("computeConfirmedOrderValue excludes udhaar from billed sales and counts price-only orders", () => {
+  const base: Omit<Entry, "id" | "type" | "ledgerAction" | "items" | "amount" | "amountOrigin"> = {
+    createdAt: new Date().toISOString(),
+    status: "confirmed",
+    party: "Gupta Store",
+    dueDate: "",
+    confidence: 0.95,
+    missing: [],
+    clarification: "",
+    source: "test",
+    mode: "local",
+  };
+
+  // 1. Pure udhaar ledger entry is excluded (0)
+  const pureUdhaar: Entry = {
+    ...base,
+    id: "u1",
+    type: "ledger",
+    ledgerAction: "credit_given",
+    items: [],
+    amount: 20000,
+    amountOrigin: "entered",
+  };
+  assert.equal(computeConfirmedOrderValue(pureUdhaar, DEFAULT_STOCK), 0);
+
+  // 2. Unpriced order carrying a ledger udhaar amount is excluded (0)
+  const unpricedCreditOrder: Entry = {
+    ...base,
+    id: "u2",
+    type: "order",
+    ledgerAction: "credit_given",
+    items: [{ product: "special masala", quantity: 1, unit: "kg" }],
+    amount: 1200,
+    amountOrigin: "entered",
+    billToKhata: true,
+  };
+  assert.equal(computeConfirmedOrderValue(unpricedCreditOrder, DEFAULT_STOCK), 0);
+
+  // 3. Pure Wasooli entry is excluded (0)
+  const wasooli: Entry = {
+    ...base,
+    id: "w1",
+    type: "ledger",
+    ledgerAction: "payment_received",
+    items: [],
+    amount: 500,
+    amountOrigin: "entered",
+  };
+  assert.equal(computeConfirmedOrderValue(wasooli, DEFAULT_STOCK), 0);
+
+  // 4. Price-only cash order ("50 rupaye ka tel") counts properly
+  const priceOnlyOrder: Entry = {
+    ...base,
+    id: "p1",
+    type: "order",
+    ledgerAction: null,
+    items: [{ product: "tel (oil)", quantity: 1, unit: "" }],
+    amount: 50,
+    amountOrigin: "entered",
+  };
+  assert.equal(computeConfirmedOrderValue(priceOnlyOrder, DEFAULT_STOCK), 50);
+
+  // 5. Catalog-priced order counts from SKU rate card
+  const catalogOrder: Entry = {
+    ...base,
+    id: "c1",
+    type: "order",
+    ledgerAction: null,
+    items: [{ product: "chawal (rice)", quantity: 5, unit: "kg", unitPrice: 58 }],
+    amount: 290,
+    amountOrigin: "catalog",
+  };
+  assert.equal(computeConfirmedOrderValue(catalogOrder, DEFAULT_STOCK), 290);
 });
