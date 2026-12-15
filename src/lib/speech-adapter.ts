@@ -1,8 +1,13 @@
+import { enqueueOfflineVoiceNote, type QueuedVoiceNote } from "./local-asr";
+
+export type { QueuedVoiceNote };
+
 export type SpeechInputCallbacks = {
   onInterim?: (text: string) => void;
   onFinal?: (text: string) => void;
   onResult?: (finalChunk: string, interimText: string) => void;
   onMediaStream?: (stream: MediaStream) => void;
+  onOfflineQueued?: (note: QueuedVoiceNote) => void;
   onError?: (message: string) => void;
   onEnd?: () => void;
 };
@@ -41,6 +46,10 @@ function getSpeechRecognitionCtor(): SpeechRecognitionCtor | null {
     webkitSpeechRecognition?: SpeechRecognitionCtor;
   };
   return win.SpeechRecognition || win.webkitSpeechRecognition || null;
+}
+
+export function canUseWebSpeech(): boolean {
+  return getSpeechRecognitionCtor() !== null;
 }
 
 export class WebSpeechAdapter implements SpeechInputAdapter {
@@ -165,6 +174,7 @@ export type WhisperAdapterOptions = {
   getLanguage?: () => string;
   endpoint?: string;
   mimeType?: string;
+  offlineQueue?: boolean;
 };
 
 function pickRecorderMimeType(preferred?: string): string | undefined {
@@ -190,6 +200,7 @@ export class WhisperApiAdapter implements SpeechInputAdapter {
   private getLanguage?: () => string;
   private endpoint: string;
   private preferredMimeType?: string;
+  private offlineQueue: boolean;
   private recorder: MediaRecorder | null = null;
   private stream: MediaStream | null = null;
   private uploadController: AbortController | null = null;
@@ -200,6 +211,7 @@ export class WhisperApiAdapter implements SpeechInputAdapter {
     this.getLanguage = options.getLanguage;
     this.endpoint = options.endpoint ?? "/api/transcribe";
     this.preferredMimeType = options.mimeType;
+    this.offlineQueue = options.offlineQueue ?? true;
   }
 
   isSupported(): boolean {
@@ -330,6 +342,26 @@ export class WhisperApiAdapter implements SpeechInputAdapter {
             ? "wav"
             : "webm";
         const blob = new Blob(chunks, { type: activeMime });
+        const lang = this.getLanguage?.().trim() || "";
+
+        if (this.offlineQueue && typeof navigator !== "undefined" && navigator.onLine === false) {
+          const queued = await enqueueOfflineVoiceNote({
+            blob,
+            language: lang || "hinglish",
+            lastError: "offline",
+          });
+          if (sessionId !== this.recordingId || this.cancelled) return;
+          if (queued) {
+            callbacks.onInterim?.("Offline voice note save ho gaya — online hone par sync hoga.");
+            callbacks.onOfflineQueued?.(queued);
+            callbacks.onEnd?.();
+            return;
+          }
+          callbacks.onError?.("offline");
+          callbacks.onEnd?.();
+          return;
+        }
+
         callbacks.onInterim?.("Whisper se audio samajh raha hoon…");
 
         const controller = new AbortController();
@@ -337,7 +369,6 @@ export class WhisperApiAdapter implements SpeechInputAdapter {
         try {
           const form = new FormData();
           form.append("audio", blob, `recording.${ext}`);
-          const lang = this.getLanguage?.().trim() || "";
           if (lang) {
             form.append("language", lang);
           }
@@ -363,6 +394,19 @@ export class WhisperApiAdapter implements SpeechInputAdapter {
           }
         } catch (err: unknown) {
           if (sessionId !== this.recordingId || this.cancelled) return;
+          if (this.offlineQueue && err instanceof TypeError) {
+            const queued = await enqueueOfflineVoiceNote({
+              blob,
+              language: lang || "hinglish",
+              lastError: err.message,
+            });
+            if (sessionId !== this.recordingId || this.cancelled) return;
+            if (queued) {
+              callbacks.onInterim?.("Offline voice note save ho gaya — online hone par sync hoga.");
+              callbacks.onOfflineQueued?.(queued);
+              return;
+            }
+          }
           callbacks.onError?.(
             err instanceof Error ? err.message : "Whisper upload failed",
           );

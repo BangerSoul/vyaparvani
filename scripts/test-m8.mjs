@@ -100,13 +100,13 @@ async function runBusinessNameUiCheck() {
     await page.goto(base, { waitUntil: "networkidle" });
     assert.equal(await page.getByRole("button", { name: /Share Live View/i }).count(), 0, "QR sharing control must be absent");
 
-    await page.getByRole("button", { name: "Settings" }).click();
+    await page.getByRole("tab", { name: /^Setup$/i }).click();
     const businessName = page.getByRole("textbox", { name: "Business name" });
-    await businessName.fill("Demo Kirana");
-    await page.waitForFunction(() => localStorage.getItem("vyaparvani.shopName.v1") === "Demo Kirana");
+    await businessName.fill("Sample Kirana");
+    await page.waitForFunction(() => localStorage.getItem("vyaparvani.shopName.v1") === "Sample Kirana");
     await page.reload({ waitUntil: "networkidle" });
-    await page.getByRole("button", { name: "Settings" }).click();
-    assert.equal(await page.getByRole("textbox", { name: "Business name" }).inputValue(), "Demo Kirana");
+    await page.getByRole("tab", { name: /^Setup$/i }).click();
+    assert.equal(await page.getByRole("textbox", { name: "Business name" }).inputValue(), "Sample Kirana");
     console.log("PASS  Business Name persists on reload and public sharing controls are absent on mobile");
   } finally {
     await browser.close();

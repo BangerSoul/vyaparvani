@@ -9,7 +9,7 @@ const page = await browser.newPage();
 try {
   await page.goto(base, { waitUntil: "networkidle" });
   const tabs = page.getByRole("tab");
-  assert.equal(await tabs.count(), 3, "counter should expose three tabs");
+  assert.equal(await tabs.count(), 4, "counter should expose four tabs: Hisaab, Khaata, Stock, Setup");
   for (const tab of await tabs.all()) {
     const target = await tab.evaluate((element) => ({
       height: element.getBoundingClientRect().height,
@@ -20,7 +20,8 @@ try {
   }
 
   const assertRovingFocus = async (selectedIndex) => {
-    for (let i = 0; i < 3; i++) {
+    const keys = ["all", "khata", "stock", "setup"];
+    for (let i = 0; i < 4; i++) {
       assert.equal(
         await tabs.nth(i).getAttribute("tabindex"),
         i === selectedIndex ? "0" : "-1",
@@ -33,7 +34,7 @@ try {
     }
     assert.equal(
       await page.evaluate(() => document.activeElement?.getAttribute("data-counter-tab")),
-      ["all", "khata", "stock"][selectedIndex],
+      keys[selectedIndex],
       "keyboard focus should remain on the activated tab",
     );
   };
@@ -45,18 +46,22 @@ try {
   await tabs.nth(1).press("ArrowRight");
   await assertRovingFocus(2);
   await tabs.nth(2).press("ArrowRight");
+  await assertRovingFocus(3);
+  await tabs.nth(3).press("ArrowRight");
   await assertRovingFocus(0);
   await tabs.nth(0).press("ArrowLeft");
-  await assertRovingFocus(2);
-  await tabs.nth(2).press("Home");
+  await assertRovingFocus(3);
+  await tabs.nth(3).press("Home");
   await assertRovingFocus(0);
   await tabs.nth(0).press("End");
+  await assertRovingFocus(3);
+  await tabs.nth(3).press("ArrowLeft");
   await assertRovingFocus(2);
 
   const panel = page.getByRole("tabpanel");
   assert.equal(await panel.getAttribute("aria-labelledby"), "counter-tab-stock");
   assert.equal(await tabs.nth(2).getAttribute("aria-controls"), await panel.getAttribute("id"));
-  console.log("PASS  Counter tabs use roving focus, wrap arrows, Home/End, and linked tabpanel");
+  console.log("PASS  Counter 4 tabs (Hisaab, Khaata, Stock, Setup) use roving focus, wrap arrows, Home/End, and linked tabpanel");
 } finally {
   await browser.close();
 }

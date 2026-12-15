@@ -1,6 +1,7 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   output: "standalone",
+  serverExternalPackages: ["node:sqlite"],
   allowedDevOrigins: ["*.vercel.run"],
   async headers() {
     return [

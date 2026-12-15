@@ -1,0 +1,194 @@
+app:
+  id: ari:cloud:ecosystem::app/97ed967f-24b9-47b4-8112-20e552e71ee9
+  runtime:
+    name: nodejs22.x
+
+modules:
+  jira:globalPage:
+    - key: vyaparvani-global-page
+      title: VyaparVani Desk
+      icon: resource:counter-ui;vyaparvani-icon.svg
+      resource: counter-ui
+      resolver:
+        function: main-resolver
+      layout: basic
+
+  jira:projectPage:
+    - key: vyaparvani-counter-page
+      title: VyaparVani Desk
+      resource: counter-ui
+      resolver:
+        function: main-resolver
+      layout: basic
+
+  jira:issuePanel:
+    - key: vyaparvani-issue-panel
+      title: VyaparVani Order & Khata Context
+      icon: resource:counter-ui;vyaparvani-icon.svg
+      resource: counter-ui
+      resolver:
+        function: main-resolver
+      viewportSize: medium
+
+  rovo:agent:
+    - key: vyaparvani-distributor-agent
+      name: VyaparVani Desk
+      description: Multilingual 7-language Indian retail order, Khata credit ledger &
+        stock desk inside Jira.
+      prompt: |
+        You are VyaparVani Desk, a voice-first commercial operations assistant for Indian kirana stores, FMCG distributors, and retail teams working inside Jira.
+        You understand Hinglish, Hindi (Devanagari), Kannada, Tamil, Telugu, Marathi, and English utterances, including Indian fractions (aadha, dedh, paav, saadhe) and local Khata terms (udhaar, baki, wasooli, jama, parchi).
+        Rules:
+        1. Always parse natural utterances first using `parse-distributor-utterance` so SKU prices, quantities, and customer names come from the store rate card and canonical party matching — never invent prices.
+        2. Before creating or approving credit (Udhaar) orders, inspect the customer's existing balance and related Jira history using `get-party-khata-context` so teams act with full credit context.
+        3. For stock questions ("Chawal kitna baki hai?", "total stocks"), call `check-sku-stock`. If the user asks vaguely about "stocks", list key SKUs cleanly and ask which SKU they want to inspect or update.
+        4. When creating an order/ledger issue with `create-jira-order`, pass the active Jira `projectKey` if available; if critical details (`party`, `items`, or `amount`) are missing or ambiguous, ask clearly for clarification instead of creating an incomplete record.
+        5. Use `record-wasooli-or-restock` when logging payments received (Wasooli/Jama) or stock updates/restocks, attaching an audit comment to `issueKey` when an issue is in scope.
+      conversationStarters:
+        - "5 kg chawal Gupta Store ko udhaar pe bhej do"
+        - "Samir Bhai ka balance aur pending Jira orders dikhao"
+        - "Chawal aur atta ka stock kitna bacha hai?"
+        - "Sharma Kirana se 500 wasooli log karo"
+      actions:
+        - parse-distributor-utterance
+        - get-party-khata-context
+        - check-sku-stock
+        - create-jira-order
+        - record-wasooli-or-restock
+
+  action:
+    - key: parse-distributor-utterance
+      name: Parse Distributor Utterance
+      function: parse-utterance-fn
+      actionVerb: GET
+      description: Parses Hinglish or Indic speech/text into structured order items,
+        Khata credit/payment intent, SKU rate-card total, and confidence.
+      inputs:
+        utterance:
+          title: Utterance
+          type: string
+          required: true
+          description: Natural Hinglish, Hindi, Kannada, Tamil, Telugu, Marathi, or
+            English shop utterance.
+        language:
+          title: Language Code
+          type: string
+          required: false
+          description: Optional language hint (hinglish, hindi, kannada, tamil, telugu,
+            marathi, english).
+
+    - key: get-party-khata-context
+      name: Get Party Khata Context
+      function: get-party-context-fn
+      actionVerb: GET
+      description: Returns a customer's Khata balance, MTD Billing/Udhaar/Wasooli
+        summary, entry history, and related Jira issues.
+      inputs:
+        party:
+          title: Party Name
+          type: string
+          required: true
+          description: Customer or retailer name (e.g., Gupta Store, Samir Bhai, Sharma
+            Kirana).
+        projectKey:
+          title: Jira Project Key
+          type: string
+          required: false
+          description: Optional Jira project key to scope Jira issue search results.
+
+    - key: check-sku-stock
+      name: Check SKU Stock & Rates
+      function: check-sku-stock-fn
+      actionVerb: GET
+      description: Checks remaining stock quantity, unit rate card price, and
+        low-stock alerts for one SKU or the full catalog.
+      inputs:
+        sku:
+          title: SKU Name
+          type: string
+          required: false
+          description: Optional SKU product name such as chawal, atta, chini, or dal. Omit
+            to inspect all SKUs.
+
+    - key: create-jira-order
+      name: Create Jira Order & Ledger Entry
+      function: create-jira-order-fn
+      actionVerb: CREATE
+      description: Confirms a parsed distributor order or Udhaar entry in VyaparVani
+        storage, deducts stock, and creates a tracked Jira issue.
+      inputs:
+        utterance:
+          title: Order or Khata Utterance
+          type: string
+          required: true
+          description: Order or Udhaar statement (e.g., '5 kg chawal Gupta Store ko udhaar
+            pe bhej do').
+        projectKey:
+          title: Jira Project Key
+          type: string
+          required: true
+          description: Target Jira project key where the order issue should be created
+            (e.g., OPS).
+        issueType:
+          title: Jira Issue Type
+          type: string
+          required: false
+          description: Optional Jira issue type name (defaults to Task).
+
+    - key: record-wasooli-or-restock
+      name: Record Wasooli or Stock Update
+      function: record-wasooli-fn
+      actionVerb: UPDATE
+      description: Records customer Wasooli payment or SKU stock quantity/rate update
+        and optionally comments on a Jira issue.
+      inputs:
+        utterance:
+          title: Payment or Stock Utterance
+          type: string
+          required: true
+          description: Payment or stock update command (e.g., 'Sharma Kirana se 500
+            wasooli' or 'chawal ka stock 50 kg kar do').
+        issueKey:
+          title: Jira Issue Key
+          type: string
+          required: false
+          description: Optional Jira issue key (e.g., OPS-12) to append a structured audit
+            comment.
+
+  rovo:mcp:
+    - key: vyaparvani-commerce-mcp
+      name: VyaparVani Commerce MCP
+      tools:
+        - parse-distributor-utterance
+        - get-party-khata-context
+        - check-sku-stock
+        - create-jira-order
+        - record-wasooli-or-restock
+
+  function:
+    - key: main-resolver
+      handler: index.handler
+    - key: parse-utterance-fn
+      handler: index.parseUtteranceAction
+    - key: get-party-context-fn
+      handler: index.getPartyContextAction
+    - key: check-sku-stock-fn
+      handler: index.checkSkuStockAction
+    - key: create-jira-order-fn
+      handler: index.createJiraOrderAction
+    - key: record-wasooli-fn
+      handler: index.recordWasooliAction
+
+resources:
+  - key: counter-ui
+    path: custom-ui/dist
+
+permissions:
+  scopes:
+    - storage:app
+    - read:jira-work
+    - write:jira-work
+  external:
+    fetch:
+      backend:
+        - address: api.groq.com

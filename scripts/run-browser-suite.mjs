@@ -16,6 +16,7 @@ const suites = [
   "test-m7.mjs",
   "test-m8.mjs",
   "test-smoke.mjs",
+  "test-local-upgrades.mjs",
 ];
 
 for (const suite of suites) {

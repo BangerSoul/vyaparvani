@@ -54,8 +54,8 @@ try {
         contentType: "application/json",
         body: JSON.stringify({
           entries: [mockEntry("Mock Degraded Store")],
-          mode: "demo",
-          provider: "demo",
+          mode: "local",
+          provider: "local-nlu",
           degraded: true,
           degradedFrom: "groq",
           durationMs: 12,
@@ -76,21 +76,22 @@ try {
 
   await page.goto(base, { waitUntil: "networkidle" });
 
-  // Confirm no BYOK controls or provider branding are visible in Settings or voice options.
-  await page.getByRole("button", { name: "Settings" }).click();
+  // Confirm no BYOK controls or provider branding are visible in Setup or voice options.
+  await page.getByRole("tab", { name: /^Setup$/i }).click();
   await page.getByText("Voice & counter diagnostics").click();
   assert.equal(await page.locator("#api-key").count(), 0, "BYOK #api-key input must be removed");
   await page.getByText("Whisper fallback status").waitFor({ timeout: 5000 });
   await page.getByText("Offline fallback status").waitFor({ timeout: 5000 });
+  await page.getByRole("tab", { name: /^Hisaab$/i }).click();
   await page.getByRole("button", { name: "More voice options" }).click();
   await page.getByRole("button", { name: "Whisper fallback" }).waitFor({ timeout: 5000 });
 
   const bodyText = await page.locator("body").innerText();
-  for (const forbidden of ["Groq", "OpenAI", "Gemini", "API key", "gsk_", "AIza", "sk-"]) {
+  for (const forbidden of ["Groq", "Wispr", "OpenAI", "Gemini", "API key", "Demo", "gsk_", "AIza", "sk-"]) {
     assert.equal(
       bodyText.includes(forbidden),
       false,
-      `Public demo UI must not show provider or key string "${forbidden}"`,
+      `Public local UI must not show provider or key string "${forbidden}"`,
     );
   }
   assert.equal(
@@ -107,20 +108,25 @@ try {
   // Attempt 2: degraded fallback updates diagnostics cleanly
   await page.locator("#typed").fill("1 kg chawal Mock Store ko bhej do");
   await page.getByRole("button", { name: "OK", exact: true }).click();
+  await page.locator("article", { hasText: "Mock Degraded Store" }).first().waitFor({ timeout: 8000 });
+  await page.getByRole("tab", { name: /^Setup$/i }).click();
+  await page.getByText("Voice & counter diagnostics").click();
   const latency = page.locator('[aria-label^="Last parse latency"]');
   await latency.waitFor({ timeout: 5000 });
   await page.waitForFunction(() =>
     document.querySelector('[aria-label^="Last parse latency"]')?.textContent?.includes("fallback"),
   );
-  await page.locator("article", { hasText: "Mock Degraded Store" }).first().waitFor({ timeout: 8000 });
 
   // Attempt 3: server cloud parse recovers cleanly and clears degraded flag
+  await page.getByRole("tab", { name: /^Hisaab$/i }).click();
   await page.locator("#typed").fill("1 kg chawal Mock Store ko bhej do");
   await page.getByRole("button", { name: "OK", exact: true }).click();
+  await page.locator("article", { hasText: "Mock Cloud Store" }).first().waitFor({ timeout: 8000 });
+  await page.getByRole("tab", { name: /^Setup$/i }).click();
+  await page.getByText("Voice & counter diagnostics").click();
   await page.waitForFunction(
     () => !document.querySelector('[aria-label^="Last parse latency"]')?.textContent?.includes("fallback"),
   );
-  await page.locator("article", { hasText: "Mock Cloud Store" }).first().waitFor({ timeout: 8000 });
 
   assert.equal(attempts, 3);
   console.log("PASS server-side cloud parsing, zero-BYOK UI, degraded fallback, and recovery");

@@ -5,12 +5,15 @@ import type { Entry } from "@/lib/store";
 import { formatIstTimeLabel, type EntryItem, type LedgerAction } from "@/lib/schema";
 import { computeOrderBill, DEFAULT_STOCK, type StockItem } from "@/lib/inventory";
 import { buildEntryWhatsAppUrl } from "@/lib/share";
+import { PauseCircleIcon, SpeakerIcon } from "@/components/Icons";
 
 type Props = {
   entry: Entry;
   stock?: StockItem[];
   isClarifying?: boolean;
   isHighlighted?: boolean;
+  partyPhone?: string;
+  upiId?: string;
   onUpdate: (id: string, patch: Partial<Entry>) => void;
   onDelete: (id: string) => void;
   onConfirm: (id: string) => void;
@@ -18,6 +21,9 @@ type Props = {
   onQuickClarify?: (entry: Entry, reply: string) => void;
   onOpenBill?: (entry: Entry) => void;
   onAddBillToKhata?: (id: string, billTotal: number) => void;
+  onToggleBillToKhata?: (entry: Entry) => void;
+  onSetItemRate?: (idx: number, unitPrice: number) => void;
+  onHoldDraft?: (entry: Entry) => void;
   onSpeak?: (entry: Entry) => void;
 };
 
@@ -64,6 +70,8 @@ function EntryCard({
   stock = DEFAULT_STOCK,
   isClarifying = false,
   isHighlighted = false,
+  partyPhone,
+  upiId,
   onUpdate,
   onDelete,
   onConfirm,
@@ -71,6 +79,9 @@ function EntryCard({
   onQuickClarify,
   onOpenBill,
   onAddBillToKhata,
+  onToggleBillToKhata,
+  onSetItemRate,
+  onHoldDraft,
   onSpeak,
 }: Props) {
   const bill = useMemo(
@@ -83,6 +94,8 @@ function EntryCard({
   const [editing, setEditing] = useState(false);
   const [showMore, setShowMore] = useState(false);
   const [quickReply, setQuickReply] = useState("");
+  const [ratePromptIdx, setRatePromptIdx] = useState<number | null>(null);
+  const [rateInput, setRateInput] = useState("");
   const [draft, setDraft] = useState<EditDraft>({
     type: entry.type,
     ledgerAction: entry.ledgerAction ?? (entry.type === "ledger" ? "credit_given" : null),
@@ -101,23 +114,58 @@ function EntryCard({
         ? bill.total
         : null;
 
+  const isCreditOrder =
+    entry.type === "order" &&
+    (entry.billToKhata === true || entry.ledgerAction === "credit_given");
+
+  const hasHighValueGuardrail =
+    !isConfirmed && ((bill?.total ?? 0) >= 1000 || (entry.amount ?? 0) >= 1000);
+  const hasUnpricedOrderItems = Boolean(
+    !isConfirmed && entry.type === "order" && bill && bill.unpricedCount > 0,
+  );
+  const hasModerateLowConfidence = !isConfirmed && entry.confidence < 0.72;
+  const guardrailReasons: string[] = [];
+  if (hasHighValueGuardrail) guardrailReasons.push("High value ₹1,000+ — double-check amount");
+  if (hasUnpricedOrderItems) guardrailReasons.push("Item rate missing");
+  if (hasModerateLowConfidence && !lowConfidence) {
+    guardrailReasons.push("Check voice match before saving");
+  }
+
   const statusPill = (() => {
     if (!isConfirmed) {
       if (entry.ledgerAction === "payment_received") {
-        return { text: "Wasooli Draft", cls: "bg-[#E5F0E4] text-[#2E6B2E]" };
+        return {
+          text: "Wasooli Draft",
+          cls: "border border-[#A7F3D0] border-light-primary/40 dark:border-dark-secondary/40 bg-[#ECFDF5] bg-light-surface-variant dark:bg-dark-secondary-container text-[#047857] text-light-primary dark:text-dark-on-secondary-container",
+        };
       }
       if (entry.type === "ledger" || entry.ledgerAction === "credit_given") {
-        return { text: "Udhaar Draft", cls: "bg-[#FFF0CC] text-[#8A5300]" };
+        return {
+          text: "Udhaar Draft",
+          cls: "border border-[#FCD34D] border-light-secondary/40 dark:border-dark-tertiary/40 bg-[#FFFBEB] bg-light-secondary-container dark:bg-dark-surface-container-high text-[#B45309] text-light-on-secondary-container dark:text-dark-tertiary",
+        };
       }
-      return { text: "Order Draft", cls: "bg-[#F3EDE0] text-inkSoft" };
+      return {
+        text: "Order Draft",
+        cls: "border border-[#BFDBFE] border-light-primary/30 dark:border-dark-primary/40 bg-[#EFF6FF] bg-light-surface-container dark:bg-dark-surface-container-high text-[#1D4ED8] text-light-primary dark:text-dark-primary",
+      };
     }
     if (entry.ledgerAction === "payment_received") {
-      return { text: "✓ Saved · Wasooli", cls: "bg-[#E5F0E4] text-[#2E6B2E]" };
+      return {
+        text: "✓ Saved · Wasooli",
+        cls: "border border-[#6EE7B7] border-light-primary/40 dark:border-dark-secondary/40 bg-[#ECFDF5] bg-light-surface-variant dark:bg-dark-secondary-container text-[#047857] text-light-primary dark:text-dark-on-secondary-container",
+      };
     }
     if (entry.ledgerAction === "credit_given" || entry.type === "ledger") {
-      return { text: "✓ Saved · Udhaar", cls: "bg-[#FBF1E3] text-saffronDeep" };
+      return {
+        text: "✓ Saved · Udhaar",
+        cls: "border border-[#FDBA74] border-light-secondary/40 dark:border-dark-tertiary/40 bg-[#FFF7ED] bg-light-secondary-container dark:bg-dark-surface-container-high text-saffronDeep text-light-on-secondary-container dark:text-dark-tertiary",
+      };
     }
-    return { text: "✓ Saved · Paid", cls: "bg-[#E5F0E4] text-[#2E6B2E]" };
+    return {
+      text: "✓ Saved · Paid",
+      cls: "border border-[#6EE7B7] border-light-primary/40 dark:border-dark-secondary/40 bg-[#ECFDF5] bg-light-surface-variant dark:bg-dark-secondary-container text-[#047857] text-light-primary dark:text-dark-on-secondary-container",
+    };
   })();
 
   function beginEdit() {
@@ -130,6 +178,7 @@ function EntryCard({
       dueDate: entry.dueDate,
     });
     setShowMore(false);
+    setRatePromptIdx(null);
     setEditing(true);
   }
 
@@ -210,50 +259,60 @@ function EntryCard({
     setEditing(false);
   }
 
+  function handleSwitchToCash() {
+    if (onToggleBillToKhata) {
+      onToggleBillToKhata(entry);
+      return;
+    }
+    onUpdate(entry.id, {
+      ledgerAction: null,
+      billToKhata: false,
+      amount: entry.amountOrigin === "catalog" ? null : entry.amount,
+      amountOrigin: entry.amountOrigin === "catalog" ? undefined : entry.amountOrigin,
+    });
+  }
+
   const timeLabel = useMemo(() => formatEntryTime(entry.createdAt), [entry.createdAt]);
 
-  const billLineTotal = (it: EntryItem, idx: number) => {
+  const billLineAt = (it: EntryItem, idx: number) => {
     const line = bill?.lines[idx];
-    if (line && line.product === it.product) {
-      return line.lineTotal > 0 ? line.lineTotal : 0;
-    }
-    const found = bill?.lines.find((l) => l.product === it.product);
-    return found && found.lineTotal > 0 ? found.lineTotal : 0;
+    if (line && line.product === it.product) return line;
+    return bill?.lines.find((l) => l.product === it.product);
   };
 
   return (
     <article
       aria-label={entry.type === "order" ? "Order entry" : "Udhaar entry"}
       className={[
-        "rounded-2xl border bg-card p-4 shadow-sm transition-colors",
+        "rounded-xl border-2 bg-light-surface-container-lowest/90 dark:bg-dark-surface-container-low/90 p-4 shadow-sm backdrop-blur-md transition-all",
         isClarifying
-          ? "border-2 border-saffron bg-[#FFFCF6] ring-2 ring-saffron/20"
+          ? "border-light-secondary dark:border-dark-tertiary ring-2 ring-saffron/20"
           : isHighlighted
-            ? "border-2 border-[#2E6B2E] ring-2 ring-[#2E6B2E]/20"
+            ? "border-light-primary dark:border-dark-secondary ring-2 ring-emeraldPop/20"
             : !isConfirmed
-              ? "border-2 border-saffron bg-[#FFFCF6]"
-              : "border-line",
+              ? "border-light-primary/70 dark:border-dark-primary/70"
+              : "border-light-outline-variant dark:border-dark-outline-variant",
       ].join(" ")}
     >
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <h3 className="truncate text-[17px] font-extrabold text-ink">
+          <h3 className="truncate text-[17px] font-extrabold text-light-on-surface dark:text-dark-on-surface">
             {entry.party || (entry.type === "order" ? "Cash / Walk-in Order" : "Khata Entry")}
           </h3>
-          <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-inkSoft">
+          <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-inkSoft text-light-on-surface-variant dark:text-dark-on-surface-variant">
             <span>{timeLabel}</span>
             <span>·</span>
             <span>{isConfirmed ? "Passbook updated" : "Draft check kijiye"}</span>
             {typeof entry.parseMs === "number" && (
               <>
                 <span>·</span>
-                <span className="rounded-full bg-[#EFEAE0] px-1.5 py-0.5 font-mono text-[11px] font-semibold text-inkSoft">
+                <span className="rounded-full bg-[#EFEAE0] bg-light-surface-container dark:bg-dark-surface-container-high px-1.5 py-0.5 font-mono text-[11px] font-semibold tabular-nums text-inkSoft text-light-on-surface-variant dark:text-dark-on-surface-variant">
                   ⚡ {entry.parseMs}ms{entry.degraded ? " · fallback" : ""}
                 </span>
               </>
             )}
             {isHighlighted && (
-              <span className="rounded-full bg-[#E5F0E4] px-2 py-0.5 text-[11px] font-bold text-[#2E6B2E]">
+              <span className="rounded-full bg-[#E5F0E4] bg-light-surface-variant dark:bg-dark-secondary-container px-2 py-0.5 text-[11px] font-bold text-[#2E6B2E] text-light-primary dark:text-dark-on-secondary-container">
                 Updated
               </span>
             )}
@@ -262,15 +321,15 @@ function EntryCard({
         <div className="shrink-0 text-right">
           <div
             className={[
-              "font-mono text-xl font-extrabold leading-none",
+              "font-mono text-xl font-extrabold leading-none tabular-nums",
               entry.ledgerAction === "payment_received"
-                ? "text-[#2E6B2E]"
+                ? "text-[#2E6B2E] text-light-primary dark:text-dark-secondary"
                 : entry.ledgerAction === "credit_given" || entry.type === "ledger"
-                  ? "text-saffronDeep"
-                  : "text-ink",
+                  ? "text-saffronDeep text-light-secondary dark:text-dark-tertiary"
+                  : "text-ink text-light-on-surface dark:text-dark-on-surface",
             ].join(" ")}
           >
-            {heroTotal !== null ? `₹${heroTotal}` : "—"}
+            {heroTotal !== null ? `₹${heroTotal.toLocaleString("en-IN")}` : "—"}
           </div>
           <span
             className={[
@@ -283,16 +342,23 @@ function EntryCard({
         </div>
       </div>
 
+      {guardrailReasons.length > 0 && !editing && (
+        <div className="mt-2.5 flex flex-wrap items-center gap-1.5 rounded-xl border border-[#F59E0B] border-light-secondary/50 dark:border-dark-tertiary/50 bg-[#FFFBEB] bg-light-secondary-container/80 dark:bg-dark-surface-container-high px-3 py-1.5 text-sm font-semibold text-[#92400E] text-light-on-secondary-container dark:text-dark-tertiary">
+          <span aria-hidden="true">⚠</span>
+          <span>{guardrailReasons.join(" · ")}</span>
+        </div>
+      )}
+
       {lowConfidence && !isConfirmed && !editing && (
-        <div className="mt-3 rounded-xl border border-saffron/70 bg-[#FBF1E3] p-3">
-          <p className="text-sm font-medium text-saffronDeep">
+        <div className="mt-3 rounded-xl border border-saffron/70 border-light-secondary dark:border-dark-tertiary bg-[#FBF1E3] bg-light-secondary-container dark:bg-dark-surface-container-high p-3">
+          <p className="text-sm font-medium text-saffronDeep text-light-on-secondary-container dark:text-dark-tertiary">
             Ye entry pakki nahi hai.{" "}
             {entry.clarification ? `Sawaal: ${entry.clarification}` : "Kripya check kijiye."}
           </p>
           <button
             type="button"
             onClick={() => onClarify(entry)}
-            className="mt-2.5 min-h-11 rounded-xl bg-saffron px-4 py-2.5 text-sm font-bold text-white hover:bg-saffronDeep"
+            className="mt-2.5 min-h-[44px] rounded-full bg-light-secondary dark:bg-dark-tertiary px-4 py-2 text-sm font-bold text-light-on-secondary dark:text-dark-on-tertiary hover:opacity-90"
           >
             {isClarifying ? "Jawaab neeche likh rahe hain…" : "Clarify kijiye"}
           </button>
@@ -311,12 +377,12 @@ function EntryCard({
                 type="text"
                 value={quickReply}
                 onChange={(e) => setQuickReply(e.target.value)}
+                className="min-h-[44px] w-full rounded-xl border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container px-3.5 py-2 text-base text-light-on-surface dark:text-dark-on-surface"
                 placeholder="Yahan jawaab likhein (jaise: 5 kg ya Gupta store)"
-                className="min-h-11 w-full rounded-xl border border-saffron/50 bg-white px-3.5 py-2 text-base text-ink"
               />
               <button
                 type="submit"
-                className="min-h-11 shrink-0 rounded-xl bg-ink px-4 py-2.5 text-sm font-bold text-white hover:opacity-90"
+                className="min-h-[44px] shrink-0 rounded-full bg-light-primary dark:bg-dark-primary px-4 py-2 text-sm font-bold text-light-on-primary dark:text-dark-on-primary hover:opacity-90"
               >
                 Update
               </button>
@@ -326,7 +392,7 @@ function EntryCard({
       )}
 
       {editing ? (
-        <div className="mt-3 space-y-3 rounded-xl border border-line bg-surface p-3.5">
+        <div className="mt-3 space-y-3 rounded-xl border border-line border-light-outline-variant dark:border-dark-outline-variant bg-surface bg-light-surface-container-low dark:bg-dark-surface-container p-3.5">
           <div className="flex flex-wrap gap-2">
             <select
               aria-label="Entry type"
@@ -340,7 +406,7 @@ function EntryCard({
                     nextType === "ledger" ? draft.ledgerAction ?? "credit_given" : null,
                 });
               }}
-              className="min-h-11 rounded-card border border-line bg-white px-3 py-2 text-sm font-semibold text-ink"
+              className="min-h-[44px] rounded-xl border border-line border-light-outline-variant dark:border-dark-outline-variant bg-white bg-light-surface-container-lowest dark:bg-dark-surface-container-high px-3 py-2 text-sm font-semibold text-ink text-light-on-surface dark:text-dark-on-surface"
             >
               <option value="order">Order</option>
               <option value="ledger">Udhaar / Khata</option>
@@ -355,7 +421,7 @@ function EntryCard({
                     ledgerAction: e.target.value as "credit_given" | "payment_received",
                   })
                 }
-                className="min-h-11 rounded-card border border-line bg-white px-3 py-2 text-sm font-semibold text-ink"
+                className="min-h-[44px] rounded-xl border border-line border-light-outline-variant dark:border-dark-outline-variant bg-white bg-light-surface-container-lowest dark:bg-dark-surface-container-high px-3 py-2 text-sm font-semibold text-ink text-light-on-surface dark:text-dark-on-surface"
               >
                 <option value="credit_given">Udhaar diya (+₹)</option>
                 <option value="payment_received">Wasooli / Jama (-₹)</option>
@@ -363,18 +429,22 @@ function EntryCard({
             )}
           </div>
           <div>
-            <label className="block text-sm font-medium text-inkSoft">Party / Dukaan</label>
+            <label className="block text-sm font-medium text-inkSoft text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              Party / Dukaan
+            </label>
             <input
               value={draft.party}
               onChange={(e) => setDraft({ ...draft, party: e.target.value })}
-              className="mt-1 min-h-11 w-full rounded-card border border-line bg-white px-3 py-2 text-base text-ink"
+              className="mt-1 min-h-[44px] w-full rounded-xl border border-line border-light-outline-variant dark:border-dark-outline-variant bg-white bg-light-surface-container-lowest dark:bg-dark-surface-container-high px-3 py-2 text-base text-ink text-light-on-surface dark:text-dark-on-surface"
               placeholder="Gupta store"
             />
           </div>
           {draft.type === "order" && (
             <div className="space-y-2">
               <div className="flex items-center justify-between">
-                <span className="text-sm font-medium text-inkSoft">Items</span>
+                <span className="text-sm font-medium text-inkSoft text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                  Items
+                </span>
                 <button
                   type="button"
                   onClick={() =>
@@ -383,7 +453,7 @@ function EntryCard({
                       items: [...draft.items, { product: "", quantity: 1, unit: "kg" }],
                     })
                   }
-                  className="inline-flex min-h-11 items-center rounded-xl px-2 text-sm font-semibold text-saffronDeep underline"
+                  className="inline-flex min-h-[44px] items-center rounded-xl px-2 text-sm font-semibold text-saffronDeep text-light-secondary dark:text-dark-secondary underline"
                 >
                   + Item jodein
                 </button>
@@ -403,7 +473,7 @@ function EntryCard({
                       );
                       setDraft({ ...draft, items });
                     }}
-                    className="col-span-3 min-h-11 rounded-card border border-line bg-white px-2.5 py-2 text-base text-ink"
+                    className="col-span-3 min-h-[44px] rounded-xl border border-line border-light-outline-variant dark:border-dark-outline-variant bg-white bg-light-surface-container-lowest dark:bg-dark-surface-container-high px-2.5 py-2 font-mono text-base tabular-nums text-ink text-light-on-surface dark:text-dark-on-surface"
                   />
                   <input
                     aria-label={`Unit ${idx + 1}`}
@@ -414,7 +484,7 @@ function EntryCard({
                       );
                       setDraft({ ...draft, items });
                     }}
-                    className="col-span-3 min-h-11 rounded-card border border-line bg-white px-2.5 py-2 text-base text-ink"
+                    className="col-span-3 min-h-[44px] rounded-xl border border-line border-light-outline-variant dark:border-dark-outline-variant bg-white bg-light-surface-container-lowest dark:bg-dark-surface-container-high px-2.5 py-2 text-base text-ink text-light-on-surface dark:text-dark-on-surface"
                     placeholder="kg"
                   />
                   <input
@@ -426,7 +496,7 @@ function EntryCard({
                       );
                       setDraft({ ...draft, items });
                     }}
-                    className="col-span-4 min-h-11 rounded-card border border-line bg-white px-2.5 py-2 text-base text-ink sm:col-span-5"
+                    className="col-span-4 min-h-[44px] rounded-xl border border-line border-light-outline-variant dark:border-dark-outline-variant bg-white bg-light-surface-container-lowest dark:bg-dark-surface-container-high px-2.5 py-2 text-base text-ink text-light-on-surface dark:text-dark-on-surface sm:col-span-5"
                     placeholder="chawal"
                   />
                   <button
@@ -438,7 +508,7 @@ function EntryCard({
                         items: draft.items.filter((_, r) => r !== idx),
                       })
                     }
-                    className="col-span-2 inline-flex min-h-11 min-w-11 items-center justify-center rounded-xl border border-[#D8A49A]/50 bg-white text-base font-bold text-[#A03325] hover:bg-[#F8E9E5] sm:col-span-1"
+                    className="col-span-2 inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-[#D8A49A]/50 bg-white dark:bg-dark-error-container text-base font-bold text-[#A03325] dark:text-dark-on-error-container hover:bg-[#F8E9E5] sm:col-span-1"
                   >
                     ×
                   </button>
@@ -448,24 +518,28 @@ function EntryCard({
           )}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <label className="block text-sm font-medium text-inkSoft">Raqam (₹)</label>
+              <label className="block text-sm font-medium text-inkSoft text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                Raqam (₹)
+              </label>
               <input
                 type="number"
                 value={draft.amount ?? ""}
                 onChange={(e) =>
                   setDraft({ ...draft, amount: e.target.value === "" ? null : Number(e.target.value) })
                 }
-                className="mt-1 min-h-11 w-full rounded-card border border-line bg-white px-3 py-2 text-base text-ink"
+                className="mt-1 min-h-[44px] w-full rounded-xl border border-line border-light-outline-variant dark:border-dark-outline-variant bg-white bg-light-surface-container-lowest dark:bg-dark-surface-container-high px-3 py-2 font-mono text-base tabular-nums text-ink text-light-on-surface dark:text-dark-on-surface"
                 placeholder="500"
               />
             </div>
             <div>
-              <label className="block text-sm font-medium text-inkSoft">Delivery Date</label>
+              <label className="block text-sm font-medium text-inkSoft text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                Delivery Date
+              </label>
               <input
                 type="date"
                 value={draft.dueDate}
                 onChange={(e) => setDraft({ ...draft, dueDate: e.target.value })}
-                className="mt-1 min-h-11 w-full rounded-card border border-line bg-white px-3 py-2 text-base text-ink"
+                className="mt-1 min-h-[44px] w-full rounded-xl border border-line border-light-outline-variant dark:border-dark-outline-variant bg-white bg-light-surface-container-lowest dark:bg-dark-surface-container-high px-3 py-2 text-base text-ink text-light-on-surface dark:text-dark-on-surface"
               />
             </div>
           </div>
@@ -473,14 +547,14 @@ function EntryCard({
             <button
               type="button"
               onClick={saveEdit}
-              className="min-h-11 rounded-xl bg-ink px-4 py-2.5 text-sm font-bold text-white hover:opacity-90"
+              className="min-h-[44px] rounded-full bg-light-primary dark:bg-dark-primary px-5 py-2 text-sm font-bold text-light-on-primary dark:text-dark-on-primary hover:opacity-90"
             >
               Save edits
             </button>
             <button
               type="button"
               onClick={() => setEditing(false)}
-              className="min-h-11 rounded-xl border border-line bg-white px-4 py-2.5 text-sm font-bold text-ink hover:bg-[#F3EDE0]"
+              className="min-h-[44px] rounded-full border border-line border-light-outline-variant dark:border-dark-outline-variant bg-white bg-light-surface-container-lowest dark:bg-dark-surface-container-high px-4 py-2 text-sm font-bold text-ink text-light-on-surface dark:text-dark-on-surface hover:opacity-90"
             >
               Cancel
             </button>
@@ -489,34 +563,78 @@ function EntryCard({
       ) : (
         <div className="mt-3 space-y-2">
           {entry.items.length > 0 ? (
-            <div className="rounded-xl bg-surface px-3 py-2 text-sm font-semibold text-ink">
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <div className="rounded-xl bg-surface bg-light-surface-container-low dark:bg-dark-surface-container px-3 py-2 text-sm font-semibold text-ink text-light-on-surface dark:text-dark-on-surface">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
                 {entry.items.map((it, idx) => {
-                  const lineTotal = billLineTotal(it, idx);
+                  const line = billLineAt(it, idx);
+                  const lineTotal = line && line.lineTotal > 0 ? line.lineTotal : 0;
+                  const unpriced = it.quantity > 0 && (!line || line.unitPrice <= 0);
                   return (
-                    <span key={idx} className="inline-flex items-center gap-1">
+                    <span key={idx} className="inline-flex flex-wrap items-center gap-1.5">
                       <span>
                         • {it.quantity} {it.unit} {it.product}
                       </span>
                       {lineTotal > 0 && (
-                        <span className="font-mono text-xs font-bold text-inkSoft">
-                          — ₹{lineTotal}
+                        <span className="font-mono text-xs font-bold tabular-nums text-inkSoft text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                          — ₹{lineTotal.toLocaleString("en-IN")}
                         </span>
                       )}
                       {it.quantity === 0 && (
-                        <span className="rounded bg-[#FBF1E3] px-1.5 py-0.5 text-[11px] font-semibold text-saffronDeep">
+                        <span className="rounded bg-[#FBF1E3] bg-light-secondary-container px-1.5 py-0.5 text-[11px] font-semibold text-saffronDeep text-light-on-secondary-container">
                           matra?
                         </span>
+                      )}
+                      {unpriced && onSetItemRate && (
+                        ratePromptIdx === idx ? (
+                          <form
+                            className="inline-flex items-center gap-1.5"
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              const val = Number(rateInput);
+                              if (!Number.isFinite(val) || val <= 0) return;
+                              onSetItemRate(idx, Math.round(val));
+                              setRatePromptIdx(null);
+                              setRateInput("");
+                            }}
+                          >
+                            <input
+                              type="number"
+                              min="1"
+                              step="1"
+                              aria-label={`Rate for ${it.product}`}
+                              value={rateInput}
+                              onChange={(e) => setRateInput(e.target.value)}
+                              className="min-h-[44px] w-24 rounded-xl border border-light-outline dark:border-dark-outline bg-white dark:bg-dark-surface-container-high px-2.5 py-1 font-mono text-sm tabular-nums text-ink dark:text-dark-on-surface"
+                            />
+                            <button
+                              type="submit"
+                              className="min-h-[44px] rounded-full bg-light-primary dark:bg-dark-primary px-3 py-1 text-sm font-bold text-light-on-primary dark:text-dark-on-primary"
+                            >
+                              Set
+                            </button>
+                          </form>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setRatePromptIdx(idx);
+                              setRateInput("");
+                            }}
+                            className="inline-flex min-h-[44px] items-center rounded-full border border-light-secondary/50 border-[#F59E0B] bg-light-secondary-container bg-[#FFFBEB] dark:bg-dark-surface-container-high px-3 py-1 text-sm font-semibold text-light-on-secondary-container text-[#92400E] dark:text-dark-tertiary"
+                          >
+                            Rate daalein
+                          </button>
+                        )
                       )}
                     </span>
                   );
                 })}
               </div>
               {bill && bill.total > 0 && (
-                <p className="mt-1 text-xs font-semibold text-saffronDeep">
+                <p className="mt-1 text-xs font-semibold text-saffronDeep text-light-secondary dark:text-dark-tertiary">
                   SKU rate-card estimate: ₹{bill.total} · Not a tax invoice.
                   {entry.amount !== null && entry.amount > 0 && (
-                    <> {entry.ledgerAction === "credit_given"
+                    <>{" "}{entry.ledgerAction === "credit_given"
                       ? entry.amountOrigin === "catalog"
                         ? `Khata/udhaar from estimate: ₹${entry.amount}.`
                         : `Khata/udhaar amount entered: ₹${entry.amount}.`
@@ -528,51 +646,87 @@ function EntryCard({
               )}
             </div>
           ) : entry.amount !== null ? (
-            <div className="rounded-xl bg-surface px-3 py-2 text-sm font-semibold text-ink">
-              {entry.ledgerAction === "payment_received"
-                ? `Wasooli / Jama: ₹${entry.amount}`
-                : `Udhaar entry: ₹${entry.amount}`}
+            <div className="rounded-xl bg-surface bg-light-surface-container-low dark:bg-dark-surface-container px-3 py-2 text-sm font-semibold text-ink text-light-on-surface dark:text-dark-on-surface">
+              <span className="font-mono tabular-nums">
+                {entry.ledgerAction === "payment_received"
+                  ? `Wasooli / Jama: ₹${entry.amount}`
+                  : `Udhaar entry: ₹${entry.amount}`}
+              </span>
               {typeof entry.balanceFrom === "number" && typeof entry.balanceTarget === "number" && (
-                <span className="ml-2 text-xs font-medium text-saffronDeep">
+                <span className="ml-2 font-mono text-xs font-medium tabular-nums text-saffronDeep text-light-secondary dark:text-dark-tertiary">
                   (₹{entry.balanceFrom} → ₹{entry.balanceTarget})
                 </span>
               )}
             </div>
           ) : (
-            <p className="rounded-xl bg-surface px-3 py-2 text-sm text-inkSoft">
+            <p className="rounded-xl bg-surface bg-light-surface-container-low dark:bg-dark-surface-container px-3 py-2 text-sm text-inkSoft text-light-on-surface-variant dark:text-dark-on-surface-variant">
               Koi item ya raqam samajh nahi aayi.
             </p>
           )}
 
-          {entry.type === "order" && bill && bill.total > 0 && entry.amount === null && onAddBillToKhata && (
+          {entry.type === "order" && !isConfirmed && isCreditOrder && (
             <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-              <span className="text-inkSoft">
-                Cash / Paid order (Bill: <span className="font-mono font-bold text-ink">₹{bill.total}</span>)
+              <span className="text-inkSoft text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                Udhaar / Khata order
+                {heroTotal !== null && (
+                  <> (<span className="font-mono font-bold tabular-nums text-ink text-light-on-surface dark:text-dark-on-surface">₹{heroTotal}</span>)</>
+                )}
               </span>
               <button
                 type="button"
-                onClick={() => onAddBillToKhata(entry.id, bill.total)}
-                className="min-h-11 rounded-full border border-saffron/40 bg-[#FBF1E3] px-4 py-2 text-sm font-bold text-saffronDeep hover:bg-[#F5E1C7]"
+                onClick={handleSwitchToCash}
+                className="min-h-[44px] rounded-full border border-emeraldPop/40 border-light-primary/40 dark:border-dark-secondary/40 bg-[#ECFDF5] bg-light-surface-variant dark:bg-dark-secondary-container px-4 py-2 text-sm font-bold text-emeraldPop text-light-primary dark:text-dark-on-secondary-container hover:opacity-90"
               >
-                Add ₹{bill.total} to Khata
+                Switch to Cash
               </button>
             </div>
           )}
 
+          {entry.type === "order" &&
+            !isCreditOrder &&
+            bill &&
+            bill.total > 0 &&
+            entry.amount === null &&
+            onAddBillToKhata && (
+              <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                <span className="text-inkSoft text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                  Cash / Paid order (Bill:{" "}
+                  <span className="font-mono font-bold tabular-nums text-ink text-light-on-surface dark:text-dark-on-surface">
+                    ₹{bill.total}
+                  </span>
+                  )
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onAddBillToKhata(entry.id, bill.total)}
+                  className="min-h-[44px] rounded-full border border-saffron/40 border-light-secondary/40 dark:border-dark-tertiary/40 bg-[#FBF1E3] bg-light-secondary-container dark:bg-dark-surface-container-high px-4 py-2 text-sm font-bold text-saffronDeep text-light-on-secondary-container dark:text-dark-tertiary hover:opacity-90"
+                >
+                  Add ₹{bill.total} to Khata
+                </button>
+              </div>
+            )}
+
           {entry.dueDate && (
-            <p className="text-xs font-medium text-inkSoft">Delivery: {entry.dueDate}</p>
+            <p className="text-xs font-medium text-inkSoft text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              Delivery: {entry.dueDate}
+            </p>
           )}
 
           {entry.source.includes(" ↳ ") ? (
-            <div className="space-y-0.5 text-xs italic text-inkSoft">
+            <div className="space-y-0.5 text-xs italic text-inkSoft text-light-on-surface-variant dark:text-dark-on-surface-variant">
               {entry.source.split(" ↳ ").map((part, idx) => (
-                <p key={idx} className={idx > 0 ? "pl-2 text-[#2E6B2E]" : ""}>
+                <p
+                  key={idx}
+                  className={idx > 0 ? "pl-2 text-[#2E6B2E] text-light-primary dark:text-dark-secondary" : ""}
+                >
                   {idx === 0 ? `“${part}”` : `↳ “${part}”`}
                 </p>
               ))}
             </div>
           ) : (
-            <p className="line-clamp-1 text-xs italic text-inkSoft">“{entry.source}”</p>
+            <p className="line-clamp-1 text-xs italic text-inkSoft text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              “{entry.source}”
+            </p>
           )}
         </div>
       )}
@@ -588,7 +742,7 @@ function EntryCard({
                     aria-label="Bill / Print"
                     title="Open printable counter bill"
                     onClick={() => onOpenBill(entry)}
-                    className="min-h-11 rounded-xl border border-ink/25 bg-white px-3.5 py-2 text-sm font-bold text-ink hover:bg-[#F3EDE0]"
+                    className="min-h-[44px] rounded-full border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-high px-3.5 py-2 text-sm font-bold text-light-on-surface dark:text-dark-on-surface hover:border-light-primary dark:hover:border-dark-outline"
                   >
                     Bill / Print
                   </button>
@@ -598,9 +752,10 @@ function EntryCard({
                     type="button"
                     onClick={() => onSpeak(entry)}
                     aria-label="Speak entry summary"
-                    className="min-h-11 rounded-xl border border-line bg-surface px-3.5 py-2 text-sm font-bold text-ink hover:bg-[#F3EDE0]"
+                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container dark:bg-dark-surface-container-high px-3.5 py-2 text-sm font-bold text-light-on-surface dark:text-dark-on-surface hover:border-light-primary dark:hover:border-dark-outline"
                   >
-                    Suniye
+                    <SpeakerIcon size={15} />
+                    <span>Suniye</span>
                   </button>
                 )}
                 <button
@@ -608,7 +763,7 @@ function EntryCard({
                   aria-label="More actions"
                   aria-expanded={showMore}
                   onClick={() => setShowMore((v) => !v)}
-                  className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-xl border border-line bg-surface px-3 py-2 text-sm font-bold text-ink hover:bg-[#F3EDE0]"
+                  className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container dark:bg-dark-surface-container-high px-3 py-2 text-sm font-bold text-light-on-surface dark:text-dark-on-surface hover:border-light-primary dark:hover:border-dark-outline"
                 >
                   ⋯
                 </button>
@@ -617,14 +772,14 @@ function EntryCard({
                     <button
                       type="button"
                       onClick={beginEdit}
-                      className="min-h-11 rounded-xl border border-line bg-white px-3.5 py-2 text-sm font-bold text-ink hover:bg-[#F3EDE0]"
+                      className="min-h-[44px] rounded-full border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-high px-3.5 py-2 text-sm font-bold text-light-on-surface dark:text-dark-on-surface hover:border-light-primary"
                     >
                       Edit
                     </button>
                     <button
                       type="button"
                       onClick={() => onDelete(entry.id)}
-                      className="min-h-11 rounded-xl border border-[#D8A49A] bg-[#F8E9E5] px-3.5 py-2 text-sm font-bold text-[#A03325] hover:opacity-90"
+                      className="min-h-[44px] rounded-full border border-[#FCA5A5] dark:border-dark-error/50 bg-[#FEF2F2] bg-light-error-container dark:bg-dark-error-container px-3.5 py-2 text-sm font-bold text-[#991B1B] text-light-on-error-container dark:text-dark-on-error-container hover:border-[#DC2626]"
                     >
                       Delete
                     </button>
@@ -632,11 +787,11 @@ function EntryCard({
                 )}
               </div>
               <a
-                href={buildEntryWhatsAppUrl(entry, bill?.total ?? null)}
+                href={buildEntryWhatsAppUrl(entry, bill?.total ?? null, partyPhone, upiId)}
                 target="_blank"
                 rel="noopener noreferrer"
                 aria-label="WhatsApp pe bhejein"
-                className="inline-flex min-h-11 items-center justify-center rounded-xl border border-line bg-surface px-3.5 py-2 text-sm font-semibold text-inkSoft hover:bg-[#F3EDE0] hover:text-ink"
+                className="inline-flex min-h-[44px] items-center justify-center rounded-full border border-lineSoft border-light-outline-variant dark:border-dark-outline-variant bg-surface bg-light-surface-variant dark:bg-dark-secondary-container px-3.5 py-2 text-sm font-semibold text-inkSoft text-light-primary dark:text-dark-on-secondary-container hover:opacity-90"
               >
                 WhatsApp ↗
               </a>
@@ -647,7 +802,7 @@ function EntryCard({
                 <button
                   type="button"
                   onClick={beginEdit}
-                  className="min-h-11 rounded-xl border border-line bg-surface px-3.5 py-2 text-sm font-bold text-ink hover:bg-[#F3EDE0]"
+                  className="min-h-[44px] rounded-full border border-lineSoft border-light-outline-variant dark:border-dark-outline-variant bg-surface bg-light-surface-container dark:bg-dark-surface-container-high px-3.5 py-2 text-sm font-bold text-ink text-light-on-surface dark:text-dark-on-surface hover:border-ink"
                 >
                   Edit
                 </button>
@@ -656,15 +811,26 @@ function EntryCard({
                     type="button"
                     onClick={() => onSpeak(entry)}
                     aria-label="Speak entry summary"
-                    className="min-h-11 rounded-xl border border-line bg-surface px-3.5 py-2 text-sm font-bold text-ink hover:bg-[#F3EDE0]"
+                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-lineSoft border-light-outline-variant dark:border-dark-outline-variant bg-surface bg-light-surface-container dark:bg-dark-surface-container-high px-3.5 py-2 text-sm font-bold text-ink text-light-on-surface dark:text-dark-on-surface hover:border-ink"
                   >
-                    Suniye
+                    <SpeakerIcon size={15} />
+                    <span>Suniye</span>
+                  </button>
+                )}
+                {onHoldDraft && (
+                  <button
+                    type="button"
+                    onClick={() => onHoldDraft(entry)}
+                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-lineSoft border-light-outline-variant dark:border-dark-outline-variant bg-surface bg-light-surface-container dark:bg-dark-surface-container-high px-3.5 py-2 text-sm font-bold text-ink text-light-on-surface dark:text-dark-on-surface hover:border-ink"
+                  >
+                    <PauseCircleIcon size={15} />
+                    <span>Hold</span>
                   </button>
                 )}
                 <button
                   type="button"
                   onClick={() => onDelete(entry.id)}
-                  className="min-h-11 rounded-xl border border-line bg-surface px-3.5 py-2 text-sm font-bold text-[#A03325] hover:bg-[#F8E9E5]"
+                  className="min-h-[44px] rounded-full border border-lineSoft border-light-outline-variant dark:border-dark-outline-variant bg-surface bg-light-surface-container dark:bg-dark-surface-container-high px-3.5 py-2 text-sm font-bold text-[#991B1B] text-light-error dark:text-dark-error hover:border-[#DC2626]"
                 >
                   Delete
                 </button>
@@ -675,7 +841,7 @@ function EntryCard({
                 disabled={lowConfidence}
                 title={lowConfidence ? "Pehle Clarify ya Edit kijiye" : undefined}
                 onClick={() => onConfirm(entry.id)}
-                className="min-h-12 rounded-xl bg-ink px-5 py-2.5 text-sm font-bold text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
+                className="min-h-[48px] rounded-full border-[1.5px] border-light-primary dark:border-dark-primary bg-light-primary dark:bg-dark-primary px-5 py-2.5 text-sm font-extrabold text-light-on-primary dark:text-dark-on-primary shadow-sm hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
               >
                 ✓ Confirm &amp; Save
               </button>
@@ -692,6 +858,8 @@ function areEntryCardPropsEqual(prev: Props, next: Props): boolean {
     prev.entry !== next.entry ||
     prev.isClarifying !== next.isClarifying ||
     prev.isHighlighted !== next.isHighlighted ||
+    prev.partyPhone !== next.partyPhone ||
+    prev.upiId !== next.upiId ||
     prev.onUpdate !== next.onUpdate ||
     prev.onDelete !== next.onDelete ||
     prev.onConfirm !== next.onConfirm ||
@@ -699,6 +867,9 @@ function areEntryCardPropsEqual(prev: Props, next: Props): boolean {
     prev.onQuickClarify !== next.onQuickClarify ||
     prev.onOpenBill !== next.onOpenBill ||
     prev.onAddBillToKhata !== next.onAddBillToKhata ||
+    prev.onToggleBillToKhata !== next.onToggleBillToKhata ||
+    prev.onSetItemRate !== next.onSetItemRate ||
+    prev.onHoldDraft !== next.onHoldDraft ||
     prev.onSpeak !== next.onSpeak
   ) {
     return false;

@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
   ProviderHttpError,
+  resolveLocalWhisperConfig,
   resolveServerProvider,
   sanitizeSecretText,
+  transcribeWithLocalWhisper,
   transcribeWithProvider,
 } from "@/lib/ai-provider";
 
@@ -87,7 +89,8 @@ export async function POST(req: NextRequest) {
     ""
   ).trim();
   const resolved = resolveServerProvider(headerKey, req.headers.get(PROVIDER_HEADER));
-  if (!resolved) {
+  const localWhisper = !resolved ? resolveLocalWhisperConfig() : null;
+  if (!resolved && !localWhisper) {
     return NextResponse.json(
       { error: "Server voice transcription is not configured" },
       { status: 400 },
@@ -104,18 +107,33 @@ export async function POST(req: NextRequest) {
   const timer = setTimeout(() => controller.abort(), TRANSCRIBE_TIMEOUT_MS);
 
   try {
-    const { text } = await transcribeWithProvider({
-      resolved,
-      audio,
-      filename: inferFilename(audio),
-      prompt,
-      language: whisperLang,
-      abortSignal: controller.signal,
-    });
+    const { text } = resolved
+      ? await transcribeWithProvider({
+          resolved,
+          audio,
+          filename: inferFilename(audio),
+          prompt,
+          language: whisperLang,
+          abortSignal: controller.signal,
+        })
+      : await transcribeWithLocalWhisper({
+          config: localWhisper!,
+          audio,
+          filename: inferFilename(audio),
+          prompt,
+          language: whisperLang,
+          abortSignal: controller.signal,
+        });
+    const providerLabel = resolved ? resolved.provider : "local-whisper";
     const durationMs = Math.max(1, Math.round(performance.now() - started));
     return NextResponse.json(
-      { text, durationMs },
-      { headers: { "X-Transcribe-Ms": String(durationMs) } },
+      { text, durationMs, provider: providerLabel },
+      {
+        headers: {
+          "X-Transcribe-Ms": String(durationMs),
+          "X-Transcribe-Provider": providerLabel,
+        },
+      },
     );
   } catch (err: unknown) {
     if (err instanceof ProviderHttpError) {

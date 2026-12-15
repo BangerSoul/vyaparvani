@@ -24,12 +24,12 @@ function assert(cond, msg) {
   if (!cond) throw new Error(msg);
 }
 
-await check("/api/health returns healthy with mode=demo when no keys set", async () => {
+await check("/api/health returns healthy with mode=local when no keys set", async () => {
   const res = await fetch(`${base}/api/health`);
   assert(res.ok, `HTTP ${res.status}`);
   const data = await res.json();
   assert(data.status === "healthy", `status=${data.status}`);
-  assert(data.mode === "demo" || data.mode === "model", `unexpected mode=${data.mode}`);
+  assert(data.mode === "local" || data.mode === "model", `unexpected mode=${data.mode}`);
   return `mode=${data.mode}, provider=${data.provider}, store=${data.storeBackend}`;
 });
 

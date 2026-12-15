@@ -6,6 +6,34 @@ import MicControl from "@/components/MicControl";
 import EntryCard from "@/components/EntryCard";
 import BillModal from "@/components/BillModal";
 import TranscriptDisplay, { type TranscriptDisplayHandle } from "@/components/TranscriptDisplay";
+import AskAiSheet, { type CounterScreen } from "@/components/AskAiSheet";
+import VoiceCheatSheetModal from "@/components/VoiceCheatSheetModal";
+import HeldBillsDock from "@/components/counter/HeldBillsDock";
+import KhaataTab from "@/components/counter/KhaataTab";
+import StockTab from "@/components/counter/StockTab";
+import SetupTab from "@/components/counter/SetupTab";
+import {
+  AskAiIcon,
+  BookIcon,
+  ChevronDownIcon,
+  CloseIcon,
+  GlobeIcon,
+  HelpCircleIcon,
+  MicIcon,
+  MoonIcon,
+  PackageIcon,
+  ReceiptIcon,
+  SearchIcon,
+  SlidersIcon,
+  SunIcon,
+  VolumeIcon,
+  WaveIcon,
+} from "@/components/Icons";
+import {
+  computeConfirmedOrderValue,
+  computeMtdAndTillDate,
+  formatMtdMonthLabel,
+} from "@/lib/mtd";
 import {
   buildWasooliEntry,
   computePartyBalances,
@@ -19,29 +47,47 @@ import {
   buildDayCloseCsv,
   buildDistributorCsv,
   buildEntryWhatsAppUrl,
-  buildKhataWhatsAppUrl,
   normalizeWhatsAppPhone,
 } from "@/lib/share";
 import {
   DEFAULT_STOCK,
   addCustomSku,
+  adjustSkuQuantity,
   applyOrderStockDeduction,
   applyOrderStockRollback,
   applyRestock,
   buildReorderWhatsAppUrl,
   computeOrderBill,
+  findCatalogStockItem,
   getLowStockItems,
   loadStock,
-  normalizeSkuKey,
-  parseRestockIntent,
   parseStockOperation,
+  removeCustomSku,
   removeSkuItem,
   saveStock,
   snapshotOrderItems,
-  stripRestockBoilerplate,
+  updateSkuLowThreshold,
   updateSkuPrice,
   type StockItem,
 } from "@/lib/inventory";
+import {
+  createHeldBillSession,
+  holdBillSession,
+  loadHeldBills,
+  MAX_HELD_BILLS,
+  removeHeldBill,
+  resumeHeldBill,
+  saveHeldBills,
+  type HeldBillSession,
+} from "@/lib/held-bills";
+import {
+  hydrateAllFromLocalDb,
+  syncPartyPhonesToLocalDb,
+  syncWorkspaceSettingsToLocalDb,
+} from "@/lib/local-db";
+import { getQueuedVoiceNoteCount, retryQueuedVoiceNotes, type QueuedVoiceNote } from "@/lib/local-asr";
+import { mergeLocalClarification, parseLocalUtterance } from "@/lib/local-nlu";
+import type { AskAiAction } from "@/lib/local-ask-ai";
 import { extractPhoneDigits, parseVoiceCommand } from "@/lib/voice-commands";
 import { getIstDate, type ParsedEntry } from "@/lib/schema";
 import {
@@ -65,9 +111,8 @@ import {
 } from "@/lib/shop-identity";
 
 type Status = "idle" | "listening" | "parsing" | "error";
-type CounterTab = "all" | "khata" | "stock";
 type StoreSyncStatus = "idle" | "syncing" | "synced" | "pending" | "offline";
-const COUNTER_TABS: CounterTab[] = ["all", "khata", "stock"];
+const COUNTER_TABS: CounterScreen[] = ["all", "khata", "stock", "setup"];
 
 const KIRANA_DICTIONARY_TERMS = [
   "drib",
@@ -82,7 +127,7 @@ const KIRANA_DICTIONARY_TERMS = [
   "Sharma Kirana",
 ];
 
-const WISPR_SNIPPETS = [
+const QUICK_PHRASE_SNIPPETS = [
   "5 kg chawal Gupta store ko bhej do",
   "1 drib tel Verma store ke liye",
   "8 kalawa agarbatti Sharma kirana ko",
@@ -100,18 +145,28 @@ export default function Home() {
   const [hydrated, setHydrated] = useState(false);
   const [stock, setStock] = useState<StockItem[]>([]);
   const [stockHydrated, setStockHydrated] = useState(false);
-  const [showStockDrawer, setShowStockDrawer] = useState(false);
+  const [heldBills, setHeldBills] = useState<HeldBillSession[]>([]);
+  const [activeHeldBillId, setActiveHeldBillId] = useState<string | null>(null);
   const [status, setStatus] = useState<Status>("idle");
   const [errorMsg, setErrorMsg] = useState("");
   const [toast, setToast] = useState("");
-  const [filter, setFilter] = useState<"all" | "khata" | "stock">("all");
+  const [filter, setFilter] = useState<CounterScreen>("all");
+  const [tabDirection, setTabDirection] = useState<"right" | "left">("right");
+  const prevTabIdxRef = useRef(0);
   const [subFilter, setSubFilter] = useState<"all" | "order" | "ledger">("all");
-  const [showSetup, setShowSetup] = useState(false);
+  const [entrySearch, setEntrySearch] = useState("");
+  const [askAiOpen, setAskAiOpen] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
+  const [theme, setTheme] = useState<"light" | "dark">("light");
   const [showVoiceOptions, setShowVoiceOptions] = useState(false);
   const [showLangMenu, setShowLangMenu] = useState(false);
   const [selectedPartyKey, setSelectedPartyKey] = useState<string | null>(null);
   const [shopCode, setShopCode] = useState(DEFAULT_SHOP_CODE);
   const [shopName, setShopName] = useState("Apni Dukaan");
+  const [shopLogo, setShopLogo] = useState("");
+  const [shopPhone, setShopPhone] = useState("");
+  const [shopAddress, setShopAddress] = useState("");
+  const [upiId, setUpiId] = useState("");
   const [writeToken, setWriteToken] = useState("");
   const [syncStatus, setSyncStatus] = useState<StoreSyncStatus>("idle");
   const [syncDetail, setSyncDetail] = useState("");
@@ -148,6 +203,8 @@ export default function Home() {
   const [showDictionary, setShowDictionary] = useState(false);
   const [useWhisperFallback, setUseWhisperFallback] = useState(false);
   const [autoStartMicKey, setAutoStartMicKey] = useState(0);
+  const [micRearmNonce, setMicRearmNonce] = useState(0);
+  const [queuedVoiceCount, setQueuedVoiceCount] = useState(0);
   const [dictationPending, setDictationPending] = useState(false);
   const [selectedLangId, setSelectedLangId] = useState<LanguageId>("hinglish");
   const selectedLangIdRef = useRef(selectedLangId);
@@ -159,16 +216,19 @@ export default function Home() {
   const [lastDraftMeta, setLastDraftMeta] = useState<{ id: string; at: number } | null>(null);
   const [highlightedEntryId, setHighlightedEntryId] = useState<string | null>(null);
   const [stockUndo, setStockUndo] = useState<{ prevStock: StockItem[] } | null>(null);
-  // The shop id is always code + tag of the write token, so it is derived, not stored.
+  const [wasooliUndo, setWasooliUndo] = useState<{ entryId: string; party: string } | null>(null);
+  const [headerLogoFallback, setHeaderLogoFallback] = useState(false);
+
   const shopId = useMemo(
     () => (writeToken ? deriveShopId(shopCode, writeToken) : ""),
     [shopCode, writeToken],
   );
   const textRef = useRef<HTMLInputElement>(null);
-  const counterTabRefs = useRef<Record<CounterTab, HTMLButtonElement | null>>({
+  const counterTabRefs = useRef<Record<CounterScreen, HTMLButtonElement | null>>({
     all: null,
     khata: null,
     stock: null,
+    setup: null,
   });
   const voicesRef = useRef<SpeechSynthesisVoice[]>([]);
   const mutedRef = useRef(muted);
@@ -177,7 +237,7 @@ export default function Home() {
   const dictationTrackerRef = useRef({ prevLen: 0, lastAt: 0, fastStreak: 0, burst: false });
   const parsingLockRef = useRef(false);
   const hasSyncedStoreRef = useRef(false);
-  const lastSyncedStoreKeyRef = useRef<string | null>(null);
+  const lastSyncedStoreSigRef = useRef<string | null>(null);
   const syncAttemptRef = useRef(0);
   const syncRevisionRef = useRef(0);
   const transcriptBoxRef = useRef<TranscriptDisplayHandle>(null);
@@ -185,6 +245,8 @@ export default function Home() {
   entriesRef.current = entries;
   const stockRef = useRef(stock);
   stockRef.current = stock;
+  const heldBillsRef = useRef(heldBills);
+  heldBillsRef.current = heldBills;
   const parseAndAddRef = useRef<
     (text: string, options?: { resetClarify?: boolean; targetClarifyEntry?: Entry }) => Promise<void>
   >(async () => {});
@@ -204,10 +266,27 @@ export default function Home() {
     setDictationPending(false);
   }, []);
 
+  const applyTheme = useCallback((next: "light" | "dark") => {
+    setTheme(next);
+    if (typeof document !== "undefined") {
+      document.documentElement.classList.toggle("dark", next === "dark");
+      document.documentElement.style.colorScheme = next;
+    }
+    try {
+      localStorage.setItem("vv.theme", next);
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
   const clarifyingEntry = useMemo(
     () => entries.find((e) => e.id === clarifyingEntryId) ?? null,
     [entries, clarifyingEntryId],
   );
+
+  useEffect(() => {
+    setHeaderLogoFallback(false);
+  }, [shopLogo]);
 
   useEffect(() => {
     setMounted(true);
@@ -226,6 +305,7 @@ export default function Home() {
           d &&
           (d.storeBackend === "upstash" ||
             d.storeBackend === "turso" ||
+            d.storeBackend === "local-sqlite" ||
             d.storeBackend === "local-json")
         ) {
           setStoreBackend(d.storeBackend);
@@ -256,20 +336,47 @@ export default function Home() {
 
   useEffect(() => () => clearDictationTimer(), [clearDictationTimer]);
 
+  // Synchronous localStorage hydration + async IndexedDB recovery
   useEffect(() => {
-    setEntries(loadEntries());
-    setStock(loadStock());
+    const lsEntries = loadEntries();
+    const lsStock = loadStock();
+    const lsHeldBills = loadHeldBills();
+    setEntries(lsEntries);
+    setStock(lsStock);
+    setHeldBills(lsHeldBills);
     setHydrated(true);
     setStockHydrated(true);
+
+    let active = true;
+    let resolvedCode = DEFAULT_SHOP_CODE;
+    let resolvedToken = "";
     try {
+      const savedTheme = localStorage.getItem("vv.theme");
+      if (savedTheme === "dark") {
+        applyTheme("dark");
+      } else {
+        applyTheme("light");
+      }
+
       const savedLang = localStorage.getItem(LANG_STORAGE_KEY);
       if (savedLang) {
         setSelectedLangId(getLanguageSpec(savedLang).id);
       }
       setMuted(localStorage.getItem("vv.muted") === "true");
 
-      const savedName = localStorage.getItem("vyaparvani.shopName.v1");
+      const savedName =
+        localStorage.getItem("vyaparvani.shopName.v1") || localStorage.getItem("vv.shopName.v1");
       if (savedName && savedName.trim()) setShopName(savedName.trim());
+
+      const savedLogo = localStorage.getItem("vyaparvani.shopLogo.v1");
+      if (savedLogo && savedLogo.startsWith("data:image/")) setShopLogo(savedLogo);
+
+      const savedPhone = localStorage.getItem("vv.shopPhone.v1");
+      if (savedPhone) setShopPhone(savedPhone);
+      const savedAddress = localStorage.getItem("vv.shopAddress.v1");
+      if (savedAddress) setShopAddress(savedAddress);
+      const savedUpi = localStorage.getItem("vv.upiId.v1");
+      if (savedUpi) setUpiId(savedUpi);
 
       const savedPhones = localStorage.getItem("vv.partyPhones.v1");
       if (savedPhones) {
@@ -280,18 +387,79 @@ export default function Home() {
       }
 
       const savedToken = localStorage.getItem("vyaparvani.writeToken.v1");
-      const finalToken = (savedToken && savedToken.trim()) || generateWriteToken();
-      setWriteToken(finalToken);
-      localStorage.setItem("vyaparvani.writeToken.v1", finalToken);
+      resolvedToken = (savedToken && savedToken.trim()) || generateWriteToken();
+      setWriteToken(resolvedToken);
+      localStorage.setItem("vyaparvani.writeToken.v1", resolvedToken);
 
-      // Older builds saved only a full shop id; keep its code part.
       const savedCode = localStorage.getItem("vyaparvani.shopCode.v1");
       const legacyId = localStorage.getItem("vyaparvani.shopId.v1");
-      setShopCode(sanitizeShopCode(savedCode || (legacyId ? splitShopId(legacyId).code : "")));
+      resolvedCode = sanitizeShopCode(savedCode || (legacyId ? splitShopId(legacyId).code : ""));
+      setShopCode(resolvedCode);
     } catch {
       // ignore storage errors
     }
+
+    const derivedId = resolvedToken ? deriveShopId(resolvedCode, resolvedToken) : "default";
+    void hydrateAllFromLocalDb(derivedId).then((idbData) => {
+      if (!active) return;
+      if (lsEntries.length === 0 && idbData.entries.length > 0) {
+        setEntries(idbData.entries);
+      }
+      if (idbData.stock.length > 0 && !localStorage.getItem("vyaparvani.stock.v1")) {
+        setStock(idbData.stock);
+      }
+      if (
+        Object.keys(idbData.partyPhones).length > 0 &&
+        !localStorage.getItem("vv.partyPhones.v1")
+      ) {
+        setPartyPhones(idbData.partyPhones);
+      }
+      if (lsHeldBills.length === 0 && idbData.heldBills.length > 0) {
+        setHeldBills(idbData.heldBills);
+      }
+      if (idbData.workspace) {
+        if (!localStorage.getItem("vyaparvani.shopName.v1") && idbData.workspace.shopName) {
+          setShopName(idbData.workspace.shopName);
+        }
+        if (!localStorage.getItem(LANG_STORAGE_KEY) && idbData.workspace.language) {
+          setSelectedLangId(getLanguageSpec(idbData.workspace.language).id);
+        }
+        if (!localStorage.getItem("vv.upiId.v1") && idbData.workspace.upiId) {
+          setUpiId(idbData.workspace.upiId);
+        }
+      }
+      setQueuedVoiceCount(idbData.voiceQueueCount);
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [applyTheme]);
+
+  // Retry queued offline voice notes and store sync when browser returns online
+  const runOfflineVoiceRetry = useCallback(async () => {
+    const res = await retryQueuedVoiceNotes({
+      onTranscribed: async (_note, text) => {
+        if (text.trim()) {
+          await parseAndAddRef.current(text);
+        }
+      },
+    });
+    setQueuedVoiceCount(res.remaining);
+    if (res.succeeded > 0) {
+      setToast(`${res.succeeded} offline voice note process ho gaye.`);
+    }
   }, []);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const onOnline = () => {
+      setSyncRetry((v) => v + 1);
+      void runOfflineVoiceRetry();
+    };
+    window.addEventListener("online", onOnline);
+    return () => window.removeEventListener("online", onOnline);
+  }, [runOfflineVoiceRetry]);
 
   useEffect(() => {
     if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
@@ -331,10 +499,35 @@ export default function Home() {
     if (!mounted) return;
     try {
       localStorage.setItem("vyaparvani.shopName.v1", shopName);
+      localStorage.setItem("vv.shopName.v1", shopName);
     } catch {
       // ignore
     }
   }, [shopName, mounted]);
+
+  useEffect(() => {
+    if (!mounted) return;
+    try {
+      if (shopLogo) {
+        localStorage.setItem("vyaparvani.shopLogo.v1", shopLogo);
+      } else {
+        localStorage.removeItem("vyaparvani.shopLogo.v1");
+      }
+    } catch {
+      // ignore
+    }
+  }, [shopLogo, mounted]);
+
+  useEffect(() => {
+    if (!mounted) return;
+    try {
+      localStorage.setItem("vv.shopPhone.v1", shopPhone);
+      localStorage.setItem("vv.shopAddress.v1", shopAddress);
+      localStorage.setItem("vv.upiId.v1", upiId);
+    } catch {
+      // ignore
+    }
+  }, [shopPhone, shopAddress, upiId, mounted]);
 
   useEffect(() => {
     if (!mounted) return;
@@ -344,6 +537,24 @@ export default function Home() {
       // ignore
     }
   }, [shopCode, mounted]);
+
+  // Mirror workspace metadata cleanly to IndexedDB
+  useEffect(() => {
+    if (!mounted || !hydrated) return;
+    const t = setTimeout(() => {
+      void syncWorkspaceSettingsToLocalDb({
+        shopId: shopId || "default",
+        shopName,
+        language: selectedLangId,
+        muted,
+        theme,
+        ...(upiId.trim() ? { upiId: upiId.trim() } : {}),
+        shopCode,
+        updatedAt: new Date().toISOString(),
+      });
+    }, 250);
+    return () => clearTimeout(t);
+  }, [mounted, hydrated, shopId, shopName, selectedLangId, muted, theme, upiId, shopCode]);
 
   useEffect(() => {
     if (!hydrated || !stockHydrated || !mounted || !shopId) return;
@@ -370,8 +581,8 @@ export default function Home() {
       return;
     }
 
-    const syncKey = JSON.stringify([shopId, shopName, selectedLangId, entries, stock]);
-    if (lastSyncedStoreKeyRef.current === syncKey) {
+    const syncSig = `${shopId}|${shopName}|${selectedLangId}|${entries.length}|${entries[0]?.id ?? ""}|${entries[0]?.status ?? ""}|${entries[0]?.edited ? 1 : 0}|${entries[0]?.amount ?? ""}|${stock.length}|${stock.map((s) => `${s.sku}:${s.quantity}:${s.unitPrice}:${s.lowThreshold}`).join(",")}|${syncRetry}`;
+    if (lastSyncedStoreSigRef.current === syncSig) {
       return;
     }
 
@@ -438,7 +649,7 @@ export default function Home() {
             }
             return;
           }
-          lastSyncedStoreKeyRef.current = syncKey;
+          lastSyncedStoreSigRef.current = syncSig;
           if (data.durableSync) {
             hasSyncedStoreRef.current = true;
             setSyncStatus("synced");
@@ -482,6 +693,10 @@ export default function Home() {
   }, [stock, stockHydrated]);
 
   useEffect(() => {
+    if (hydrated) saveHeldBills(heldBills);
+  }, [heldBills, hydrated]);
+
+  useEffect(() => {
     if (!toast) return;
     const t = setTimeout(() => setToast(""), 12000);
     return () => clearTimeout(t);
@@ -489,6 +704,18 @@ export default function Home() {
 
   const partyBalances = useMemo(() => computePartyBalances(entries), [entries]);
   const lowStockItems = useMemo(() => getLowStockItems(stock), [stock]);
+  const mtdSummary = useMemo(
+    () => computeMtdAndTillDate(entries, stock, partyBalances),
+    [entries, stock, partyBalances],
+  );
+  const latestDraft = useMemo(
+    () => entries.find((e) => e.status === "draft") ?? null,
+    [entries],
+  );
+  const latestConfirmed = useMemo(
+    () => entries.find((e) => e.status === "confirmed") ?? null,
+    [entries],
+  );
 
   const dailySummary = useMemo(() => {
     const todayIso = getIstDate(0);
@@ -499,7 +726,7 @@ export default function Home() {
     const billTotalsById: Record<string, number> = {};
     let salesBilledToday = 0;
     for (const e of ordersToday) {
-      const total = computeOrderBill(e.items, stock).total;
+      const total = computeConfirmedOrderValue(e, stock);
       billTotalsById[e.id] = total;
       salesBilledToday += total;
     }
@@ -530,6 +757,21 @@ export default function Home() {
     () => (billEntryId ? entries.find((e) => e.id === billEntryId) ?? null : null),
     [billEntryId, entries],
   );
+
+  const billPreviousBalance = useMemo(() => {
+    if (!billEntry || !billEntry.party.trim()) return null;
+    const key = billEntry.party.trim().toLowerCase();
+    const partyRow = partyBalances.find((p) => p.partyKey === key);
+    if (!partyRow) return null;
+    const thisEntryCredit =
+      billEntry.status === "confirmed" &&
+      billEntry.ledgerAction === "credit_given" &&
+      billEntry.amount
+        ? billEntry.amount
+        : 0;
+    const prev = Math.max(0, partyRow.netBalance - thisEntryCredit);
+    return prev > 0 ? prev : null;
+  }, [billEntry, partyBalances]);
 
   function downloadDayCloseCsv() {
     const csv = buildDayCloseCsv(dailySummary.todayConfirmed, shopName, dailySummary.todayIso);
@@ -581,22 +823,31 @@ export default function Home() {
     setToast("Distributor Order Sheet CSV copied.");
   }
 
-  const filtered = useMemo(
-    () =>
-      entries
-        .filter((e) => {
-          if (filter === "all" && subFilter !== "all") {
-            if (subFilter === "order" && e.type !== "order") return false;
-            if (subFilter === "ledger" && e.type !== "ledger" && !e.ledgerAction) return false;
-          }
-          if (selectedPartyKey && (e.party || "").trim().toLowerCase() !== selectedPartyKey) {
-            return false;
-          }
-          return true;
-        })
-        .sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
-    [entries, filter, subFilter, selectedPartyKey],
-  );
+  const filtered = useMemo(() => {
+    const q = entrySearch.trim().toLowerCase();
+    return entries
+      .filter((e) => {
+        if (filter === "all" && subFilter !== "all") {
+          if (subFilter === "order" && e.type !== "order") return false;
+          if (subFilter === "ledger" && e.type !== "ledger" && !e.ledgerAction) return false;
+        }
+        if (selectedPartyKey && (e.party || "").trim().toLowerCase() !== selectedPartyKey) {
+          return false;
+        }
+        if (q) {
+          const hay = [
+            e.party,
+            e.source,
+            ...e.items.map((it) => it.product),
+          ]
+            .join(" ")
+            .toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      })
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }, [entries, filter, subFilter, selectedPartyKey, entrySearch]);
 
   const { todayEntries, earlierEntries } = useMemo(() => {
     if (!hydrated) return { todayEntries: [] as Entry[], earlierEntries: [] as Entry[] };
@@ -615,7 +866,7 @@ export default function Home() {
 
   const readTyped = () => (textRef.current?.value || "").trim();
 
-  function speakHinglishSummary(text: string) {
+  function speakHinglishSummary(text: string, opts?: { rearmIfHandsFree?: boolean }) {
     if (mutedRef.current || typeof window === "undefined" || !("speechSynthesis" in window)) return;
     try {
       window.speechSynthesis.cancel();
@@ -630,13 +881,20 @@ export default function Home() {
         try {
           utter.voice = voice;
         } catch {
-          // fallback cleanly to browser default voice when synthetic/mock voice objects fail WebIDL checks
+          // fallback cleanly when mock voice objects fail WebIDL checks
         }
       }
       utter.rate = 1;
+      if (opts?.rearmIfHandsFree) {
+        utter.onend = () => {
+          if (handsFreeRef.current && !mutedRef.current) {
+            setMicRearmNonce((n) => n + 1);
+          }
+        };
+      }
       window.speechSynthesis.speak(utter);
     } catch {
-      // ignore speechSynthesis failures in headless/restricted browsers
+      // ignore speechSynthesis failures
     }
   }
 
@@ -683,11 +941,7 @@ export default function Home() {
     if (!key || !cleanPhone) return;
     setPartyPhones((prev) => {
       const next = { ...prev, [key]: cleanPhone };
-      try {
-        localStorage.setItem("vv.partyPhones.v1", JSON.stringify(next));
-      } catch {
-        // ignore storage errors
-      }
+      void syncPartyPhonesToLocalDb(next);
       return next;
     });
   }
@@ -700,7 +954,7 @@ export default function Home() {
     if (finalPhone) {
       persistPartyPhone(target.party, finalPhone);
     }
-    const url = buildEntryWhatsAppUrl(target.entry, target.billTotal, finalPhone);
+    const url = buildEntryWhatsAppUrl(target.entry, target.billTotal, finalPhone, upiId);
     setPendingWhatsAppConfirm(null);
     let opened: Window | null = null;
     try {
@@ -719,23 +973,7 @@ export default function Home() {
   }
 
   function findStockMatch(rawProduct: string): StockItem | undefined {
-    const rawTrim = rawProduct.trim();
-    if (!rawTrim) return undefined;
-    const sku = normalizeSkuKey(rawTrim);
-    const lower = rawTrim.toLowerCase();
-    return (
-      stockRef.current.find(
-        (s) =>
-          s.sku === sku ||
-          s.sku.toLowerCase() === lower ||
-          s.label.toLowerCase() === lower,
-      ) ??
-      stockRef.current.find(
-        (s) =>
-          s.label.toLowerCase().includes(lower) ||
-          s.sku.toLowerCase().includes(lower),
-      )
-    );
+    return findCatalogStockItem(rawProduct, stockRef.current);
   }
 
   function buildVoiceQueryAnswer(query: ParsedEntry): {
@@ -855,6 +1093,159 @@ export default function Home() {
     };
   }
 
+  function navigateTab(next: CounterScreen) {
+    const nextIdx = COUNTER_TABS.indexOf(next);
+    const prevIdx = prevTabIdxRef.current;
+    setTabDirection(nextIdx >= prevIdx ? "right" : "left");
+    prevTabIdxRef.current = nextIdx;
+    setFilter(next);
+  }
+
+  function handleHoldDraft(draftEntry: Entry) {
+    if (draftEntry.status !== "draft") return;
+    const session = createHeldBillSession(
+      {
+        id: activeHeldBillId ?? undefined,
+        party: draftEntry.party,
+        items: draftEntry.items,
+        draftText: draftEntry.source,
+        entryId: draftEntry.id,
+        amount: draftEntry.amount,
+        billToKhata: draftEntry.billToKhata,
+      },
+      stockRef.current,
+    );
+    const res = holdBillSession(heldBillsRef.current, session);
+    if (!res.ok) {
+      setToast(res.error || `Max ${MAX_HELD_BILLS} held bills reached.`);
+      return;
+    }
+    heldBillsRef.current = res.bills;
+    setHeldBills(res.bills);
+    const remainingEntries = entriesRef.current.filter((e) => e.id !== draftEntry.id);
+    entriesRef.current = remainingEntries;
+    setEntries(remainingEntries);
+    if (clarifyingEntryId === draftEntry.id) setClarifyingEntryId(null);
+    if (lastDraftMeta?.id === draftEntry.id) setLastDraftMeta(null);
+    setActiveHeldBillId(null);
+    setWasooliUndo(null);
+    setStockUndo(null);
+    setToast(`Bill hold par rakha: ${session.label}`);
+  }
+
+  function handleHoldCurrentDraft() {
+    const target =
+      clarifyingEntry ?? entriesRef.current.find((e) => e.status === "draft") ?? null;
+    if (!target) {
+      setToast("Hold karne ke liye abhi koi active draft nahi hai.");
+      return;
+    }
+    handleHoldDraft(target);
+  }
+
+  function handleSelectHeldBill(id: string) {
+    const { resumed, remaining } = resumeHeldBill(heldBillsRef.current, id);
+    if (!resumed) return;
+
+    let nextHeld = remaining;
+    const currentDraft = entriesRef.current.find((e) => e.status === "draft") ?? null;
+    let workingEntries = entriesRef.current;
+
+    if (currentDraft && currentDraft.id !== resumed.entryId) {
+      if (nextHeld.length < MAX_HELD_BILLS) {
+        const parkedCurrent = createHeldBillSession(
+          {
+            party: currentDraft.party,
+            items: currentDraft.items,
+            draftText: currentDraft.source,
+            entryId: currentDraft.id,
+            amount: currentDraft.amount,
+            billToKhata: currentDraft.billToKhata,
+          },
+          stockRef.current,
+        );
+        const holdRes = holdBillSession(nextHeld, parkedCurrent);
+        if (holdRes.ok) {
+          nextHeld = holdRes.bills;
+          workingEntries = workingEntries.filter((e) => e.id !== currentDraft.id);
+        }
+      }
+    }
+
+    const restoredDraft = toDraft(
+      {
+        intent: "entry",
+        queryKind: null,
+        language: selectedLangIdRef.current,
+        billToKhata: Boolean(resumed.billToKhata),
+        type: resumed.items.length > 0 ? "order" : "ledger",
+        ledgerAction: resumed.billToKhata ? "credit_given" : null,
+        items: resumed.items,
+        party: resumed.party,
+        dueDate: "",
+        amount: resumed.amount,
+        confidence: resumed.party && (resumed.items.length > 0 || resumed.amount !== null) ? 0.9 : 0.55,
+        missing: [
+          ...(!resumed.party ? ["party"] : []),
+          ...(resumed.items.length === 0 && resumed.amount === null ? ["items"] : []),
+        ],
+        clarification: "",
+      },
+      resumed.draftText || `${resumed.party || "Customer"} bill`,
+      "local",
+    );
+    const withPreservedId: Entry = resumed.entryId
+      ? { ...restoredDraft, id: resumed.entryId }
+      : restoredDraft;
+
+    heldBillsRef.current = nextHeld;
+    setHeldBills(nextHeld);
+    setActiveHeldBillId(resumed.id);
+
+    const deduped = workingEntries.filter((e) => e.id !== withPreservedId.id);
+    const updatedEntries = [withPreservedId, ...deduped];
+    entriesRef.current = updatedEntries;
+    setEntries(updatedEntries);
+    setLastDraftMeta({ id: withPreservedId.id, at: Date.now() });
+    setHighlightedEntryId(withPreservedId.id);
+    setTimeout(() => {
+      setHighlightedEntryId((cur) => (cur === withPreservedId.id ? null : cur));
+    }, 2500);
+    navigateTab("all");
+    setToast(`Held bill khul gaya: ${resumed.label}`);
+  }
+
+  function handleRemoveHeldBill(id: string) {
+    const next = removeHeldBill(heldBillsRef.current, id);
+    heldBillsRef.current = next;
+    setHeldBills(next);
+    if (activeHeldBillId === id) setActiveHeldBillId(null);
+    setToast("Held bill hata diya gaya.");
+  }
+
+  function handleUndoLastAction() {
+    if (stockUndo) {
+      setStock(stockUndo.prevStock);
+      setStockUndo(null);
+      setToast("Stock change wapas ho gaya.");
+      return true;
+    }
+    if (wasooliUndo) {
+      const next = entriesRef.current.filter((e) => e.id !== wasooliUndo.entryId);
+      entriesRef.current = next;
+      setEntries(next);
+      setWasooliUndo(null);
+      setToast(`${wasooliUndo.party} ki wasooli wapas (undo) ho gayi.`);
+      return true;
+    }
+    const latest = entriesRef.current[0];
+    if (latest) {
+      deleteEntryFn(latest.id);
+      return true;
+    }
+    return false;
+  }
+
   async function parseAndAdd(
     text: string,
     options?: { resetClarify?: boolean; targetClarifyEntry?: Entry },
@@ -881,7 +1272,6 @@ export default function Home() {
       parsingLockRef.current = false;
     };
 
-    // Handle active voice follow-ups & explicit voice action commands locally with zero latency
     if (!activeClarify && !options?.resetClarify) {
       if (pendingWhatsAppConfirm) {
         if (/^(?:nahi|cancel|mat\s*bhejo|ruko|band\s*karo)$/i.test(utterance)) {
@@ -996,6 +1386,50 @@ export default function Home() {
         knownSkus: stockRef.current.map((s) => s.sku),
       });
       if (voiceCmd) {
+        if (voiceCmd.kind === "undo_last") {
+          clearInputAndReset();
+          const didUndo = handleUndoLastAction();
+          if (!didUndo) {
+            setToast("Abhi undo karne ke liye koi action nahi hai.");
+          }
+          return;
+        }
+
+        if (voiceCmd.kind === "cancel_draft") {
+          clearInputAndReset();
+          if (clarifyingEntry) {
+            setClarifyingEntryId(null);
+            setToast("Clarify cancel ho gaya.");
+            return;
+          }
+          const topDraft = entriesRef.current.find((e) => e.status === "draft");
+          if (topDraft) {
+            deleteEntryFn(topDraft.id);
+          } else {
+            setToast("Abhi cancel karne ke liye koi draft nahi hai.");
+          }
+          return;
+        }
+
+        if (voiceCmd.kind === "navigate_tab") {
+          clearInputAndReset();
+          navigateTab(voiceCmd.tab);
+          return;
+        }
+
+        if (voiceCmd.kind === "hold_bill") {
+          clearInputAndReset();
+          handleHoldCurrentDraft();
+          return;
+        }
+
+        if (voiceCmd.kind === "set_theme") {
+          clearInputAndReset();
+          applyTheme(voiceCmd.theme);
+          setToast(voiceCmd.theme === "dark" ? "Dark mode chalu ho gaya." : "Light mode chalu ho gaya.");
+          return;
+        }
+
         if (voiceCmd.kind === "confirm_latest") {
           const targetDraft =
             clarifyingEntry ?? entriesRef.current.find((e) => e.status === "draft") ?? null;
@@ -1055,7 +1489,7 @@ export default function Home() {
               `Naya SKU ${voiceCmd.name} add ho gaya — ${voiceCmd.quantity} ${voiceCmd.unit}, rate ₹${voiceCmd.price}.`,
             );
           } else {
-            setFilter("stock");
+            navigateTab("stock");
             setShowAddSku(true);
             setNewSkuName(voiceCmd.name);
             setNewSkuQty(voiceCmd.quantity !== null ? String(voiceCmd.quantity) : "");
@@ -1190,30 +1624,66 @@ export default function Home() {
     }));
     const knownSkusPayload = stock.map((s) => s.sku).slice(0, 30);
 
+    const runClientLocalParse = (existing: Entry | null) => {
+      const t0 = performance.now();
+      const ctx = {
+        knownParties: knownPartyNames,
+        knownSkus: knownSkusPayload,
+        languageHint: selectedLangIdRef.current,
+      };
+      const entriesOut = existing
+        ? [mergeLocalClarification(parseInput, buildExistingPayload(existing), ctx)]
+        : parseLocalUtterance(parseInput, ctx);
+      const durationMs = Math.max(1, Math.round(performance.now() - t0));
+      return {
+        headerMs: durationMs,
+        body: {
+          entries: entriesOut,
+          mode: "local" as const,
+          durationMs,
+          degraded: true,
+        },
+      };
+    };
+
     try {
       const requestParse = async (existing: Entry | null) => {
-        const res = await fetch("/api/parse", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify(
-            existing
-              ? {
-                  utterance: parseInput,
-                  existingEntry: buildExistingPayload(existing),
-                  languageHint: selectedLangIdRef.current,
-                  knownParties: knownPartiesPayload,
-                  knownSkus: knownSkusPayload,
-                }
-              : {
-                  utterance: parseInput,
-                  languageHint: selectedLangIdRef.current,
-                  knownParties: knownPartiesPayload,
-                  knownSkus: knownSkusPayload,
-                },
-          ),
-        });
+        if (typeof navigator !== "undefined" && navigator.onLine === false) {
+          return runClientLocalParse(existing);
+        }
+
+        let res: Response;
+        try {
+          res = await fetch("/api/parse", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify(
+              existing
+                ? {
+                    utterance: parseInput,
+                    existingEntry: buildExistingPayload(existing),
+                    languageHint: selectedLangIdRef.current,
+                    knownParties: knownPartiesPayload,
+                    knownSkus: knownSkusPayload,
+                  }
+                : {
+                    utterance: parseInput,
+                    languageHint: selectedLangIdRef.current,
+                    knownParties: knownPartiesPayload,
+                    knownSkus: knownSkusPayload,
+                  },
+            ),
+          });
+        } catch (netErr) {
+          // ONLY fall back in-browser on genuine network errors (TypeError), NOT HTTP 4xx/5xx.
+          if (netErr instanceof TypeError || (typeof navigator !== "undefined" && !navigator.onLine)) {
+            return runClientLocalParse(existing);
+          }
+          throw netErr;
+        }
+
         if (!res.ok) {
           const body = await res.json().catch(() => ({}));
           throw new Error(body.detail || body.error || `Server ne ${res.status} bheja`);
@@ -1221,7 +1691,7 @@ export default function Home() {
         const headerMs = Number(res.headers.get("x-parse-ms"));
         const body: {
           entries: ParsedEntry[];
-          mode?: "demo" | "model";
+          mode?: "local" | "model" | "demo";
           durationMs?: number;
           degraded?: boolean;
         } = await res.json();
@@ -1230,7 +1700,6 @@ export default function Home() {
 
       let { headerMs, body: parsed } = await requestParse(activeTarget);
 
-      // Non-connector low-confidence item fragment ("2 kilo chini") while a recent draft exists -> merge
       if (
         !activeTarget &&
         !isRestock &&
@@ -1250,7 +1719,7 @@ export default function Home() {
         parsed = merged.body;
       }
 
-      const mode = parsed.mode === "model" ? "model" : "demo";
+      const mode: "local" | "model" = parsed.mode === "model" ? "model" : "local";
       const parseMs = Number.isFinite(headerMs)
         ? headerMs
         : typeof parsed.durationMs === "number"
@@ -1284,7 +1753,7 @@ export default function Home() {
           textRef.current.value = "";
         }
         setStatus("idle");
-        speakHinglishSummary(queryResult.answer);
+        speakHinglishSummary(queryResult.answer, { rearmIfHandsFree: true });
         return;
       }
 
@@ -1298,6 +1767,7 @@ export default function Home() {
         setStatus("idle");
         if (updated.length > 0) {
           setStockUndo({ prevStock: stock.map((s) => ({ ...s })) });
+          setWasooliUndo(null);
           setStock(nextStock);
           const summary = updated
             .map((u) =>
@@ -1314,7 +1784,7 @@ export default function Home() {
             )
             .join(", ");
           setToast(`Stock updated: ${summary}`);
-          speakHinglishSummary(spokenStock);
+          speakHinglishSummary(spokenStock, { rearmIfHandsFree: true });
         } else {
           setStockUndo(null);
           const errStockTxt =
@@ -1389,7 +1859,9 @@ export default function Home() {
               : "Entry clear ho gayi, confirm kijiye.",
         );
         if (stillUnsure || handsFreeRef.current) {
-          speakHinglishSummary(summarizeEntryForSpeech(patched, { stockSnapshot: stock }));
+          speakHinglishSummary(summarizeEntryForSpeech(patched, { stockSnapshot: stock }), {
+            rearmIfHandsFree: true,
+          });
         }
         return;
       }
@@ -1400,8 +1872,6 @@ export default function Home() {
           : rawParsed.party;
         let resolvedEntry: ParsedEntry = { ...rawParsed, party: canonicalParty };
 
-        // Reconcile single-target balance overrides (e.g. "Samir Bhai ka udhaar 20,000 kar do")
-        // against existing confirmed Khata balance without affecting additive phrases ("khata me 7000").
         if (
           resolvedEntry.type === "ledger" &&
           typeof resolvedEntry.balanceTarget === "number" &&
@@ -1451,6 +1921,7 @@ export default function Home() {
         return withTiming;
       });
       setStockUndo(null);
+      setWasooliUndo(null);
       setEntries((prev) => [...drafts, ...prev]);
       setLastDraftMeta(drafts.length > 0 ? { id: drafts[0].id, at: Date.now() } : null);
       transcriptBoxRef.current?.clear();
@@ -1461,7 +1932,9 @@ export default function Home() {
       const unsure = drafts.some((d) => d.confidence < 0.6 || d.missing.length > 0);
       setToast(unsure ? "Entry bani hai — ek sawaal poochhna hai." : "Entry ban gayi, confirm kijiye.");
       if ((unsure || handsFreeRef.current) && parsed.entries.length > 0) {
-        speakHinglishSummary(summarizeEntryForSpeech(parsed.entries[0]));
+        speakHinglishSummary(summarizeEntryForSpeech(parsed.entries[0]), {
+          rearmIfHandsFree: true,
+        });
       }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Kuch galat ho gaya");
@@ -1547,6 +2020,65 @@ export default function Home() {
     entriesRef.current = nextEntries;
     setEntries(nextEntries);
     setToast(`Bill ₹${billTotal} party ke Khata mein add ho gaya.`);
+  }, []);
+
+  const handleToggleBillToKhata = useCallback((entry: Entry) => {
+    if (entry.status === "confirmed" || entry.type !== "order") return;
+    const isCurrentlyCredit = entry.billToKhata === true || entry.ledgerAction === "credit_given";
+    if (isCurrentlyCredit) {
+      updateEntryRef.current(entry.id, {
+        ledgerAction: null,
+        billToKhata: false,
+        amount: entry.amountOrigin === "catalog" ? null : entry.amount,
+        amountOrigin: entry.amountOrigin === "catalog" ? undefined : entry.amountOrigin,
+      });
+      setToast(`${entry.party || "Order"} Cash bill mein badal gaya.`);
+    } else {
+      const billTotal = computeOrderBill(entry.items, stockRef.current).total;
+      if (billTotal > 0) {
+        addBillToKhata(entry.id, billTotal);
+      } else {
+        updateEntryRef.current(entry.id, {
+          ledgerAction: "credit_given",
+          billToKhata: true,
+        });
+        setToast(`${entry.party || "Order"} Udhaar / Khata mein mark ho gaya.`);
+      }
+    }
+  }, [addBillToKhata]);
+
+  const handleSetEntryItemRate = useCallback((entry: Entry, idx: number, unitPrice: number) => {
+    const targetItem = entry.items[idx];
+    if (!targetItem || !Number.isFinite(unitPrice) || unitPrice <= 0) return;
+    const cleanPrice = Math.round(unitPrice);
+    const currentStock = stockRef.current;
+    const matched = findCatalogStockItem(targetItem.product, currentStock);
+    setStockUndo({ prevStock: currentStock.map((s) => ({ ...s })) });
+    setWasooliUndo(null);
+    const nextStock = matched
+      ? updateSkuPrice(currentStock, matched.sku, cleanPrice)
+      : addCustomSku(currentStock, {
+          label: targetItem.product,
+          quantity: 0,
+          unit: targetItem.unit || "unit",
+          unitPrice: cleanPrice,
+        });
+    stockRef.current = nextStock;
+    setStock(nextStock);
+
+    const nextItems = entry.items.map((it, i) =>
+      i === idx ? { ...it, unitPrice: cleanPrice } : it,
+    );
+    const nextBill = computeOrderBill(nextItems, nextStock).total;
+    const syncCredit =
+      (entry.billToKhata || entry.ledgerAction === "credit_given") &&
+      entry.amountOrigin === "catalog" &&
+      nextBill > 0;
+    updateEntryRef.current(entry.id, {
+      items: nextItems,
+      ...(syncCredit ? { amount: nextBill } : {}),
+    });
+    setToast(`Rate updated: ${targetItem.product} ₹${cleanPrice}/${targetItem.unit || "unit"}`);
   }, []);
 
   function deleteEntryFn(id: string) {
@@ -1641,6 +2173,14 @@ export default function Home() {
     );
     entriesRef.current = nextEntries;
     setEntries(nextEntries);
+    if (heldBillsRef.current.some((b) => b.entryId === id || b.id === activeHeldBillId)) {
+      const cleanedHeld = heldBillsRef.current.filter(
+        (b) => b.entryId !== id && b.id !== activeHeldBillId,
+      );
+      heldBillsRef.current = cleanedHeld;
+      setHeldBills(cleanedHeld);
+      setActiveHeldBillId(null);
+    }
     if (clarifyingEntryId === id) setClarifyingEntryId(null);
     if (lastDraftMeta?.id === id) setLastDraftMeta(null);
     setToast(`Entry save ho gayi.${lowAlert}`);
@@ -1649,6 +2189,7 @@ export default function Home() {
         { ...entry, items: frozenItems },
         { confirmed: true, stockSnapshot: currentStock },
       ),
+      { rearmIfHandsFree: true },
     );
   }
 
@@ -1665,6 +2206,92 @@ export default function Home() {
     const promptMsg = entry.clarification || "Bataiye — kya aur kitna?";
     setToast(promptMsg);
     speakHinglishSummary(promptMsg);
+  }
+
+  function handleRecordWasooli(party: string, partyKey: string, amount: number) {
+    if (!Number.isFinite(amount) || amount <= 0) return;
+    const current = computePartyBalances(entriesRef.current).find((p) => p.partyKey === partyKey);
+    if (!current || current.netBalance <= 0) return;
+    const capped = Math.min(Math.round(amount), current.netBalance);
+    if (capped <= 0) return;
+    const wasooli = buildWasooliEntry(current.party || party, capped);
+    const nextEntries = [wasooli, ...entriesRef.current];
+    entriesRef.current = nextEntries;
+    setEntries(nextEntries);
+    setStockUndo(null);
+    setWasooliUndo({ entryId: wasooli.id, party: current.party || party });
+    setToast(`${current.party || party} ka ₹${capped} wasooli record ho gaya.`);
+  }
+
+  function handleAskAiAction(action: AskAiAction) {
+    if (action.type === "undo_last") {
+      handleUndoLastAction();
+      return;
+    }
+    if (action.type === "confirm_draft") {
+      const target =
+        (action.entryId ? entriesRef.current.find((e) => e.id === action.entryId) : null) ??
+        entriesRef.current.find((e) => e.status === "draft") ??
+        null;
+      if (!target) {
+        setToast("Abhi confirm karne ke liye koi pending draft nahi hai.");
+        return;
+      }
+      if (target.confidence < 0.6 || target.missing.length > 0) {
+        clarify(target);
+        return;
+      }
+      confirmEntry(target.id);
+      return;
+    }
+    if (action.type === "switch_tab") {
+      navigateTab(action.tab);
+      return;
+    }
+    if (action.type === "toggle_theme") {
+      const next = action.theme ?? (theme === "dark" ? "light" : "dark");
+      applyTheme(next);
+      return;
+    }
+    if (action.type === "hold_bill") {
+      handleHoldCurrentDraft();
+      return;
+    }
+    if (action.type === "open_bill") {
+      const target =
+        (action.entryId ? entriesRef.current.find((e) => e.id === action.entryId) : null) ??
+        (action.party
+          ? entriesRef.current.find(
+              (e) =>
+                e.type === "order" &&
+                e.items.length > 0 &&
+                e.party.trim().toLowerCase() === action.party!.trim().toLowerCase(),
+            )
+          : null) ??
+        entriesRef.current.find((e) => e.type === "order" && e.items.length > 0) ??
+        null;
+      if (target) {
+        setBillEntryId(target.id);
+      } else {
+        setToast("Bill kholne ke liye koi itemized order nahi mila.");
+      }
+      return;
+    }
+    if (action.type === "open_stock_add") {
+      navigateTab("stock");
+      setShowAddSku(true);
+      setNewSkuName(action.skuName ?? "");
+      setNewSkuQty("");
+      setNewSkuPrice("");
+      setNewSkuUnit("kg");
+      setNewSkuError("");
+      return;
+    }
+    if (action.type === "search_party") {
+      setSelectedPartyKey(action.party.trim().toLowerCase());
+      setSubFilter("all");
+      navigateTab("all");
+    }
   }
 
   parseAndAddRef.current = parseAndAdd;
@@ -1697,8 +2324,15 @@ export default function Home() {
     (text: string) => void parseAndAddRef.current(text),
     [],
   );
+  const handleOfflineAudioQueued = useCallback((_note: QueuedVoiceNote) => {
+    void getQueuedVoiceNoteCount().then((c) => setQueuedVoiceCount(c));
+    setToast("Offline voice note save ho gaya — online hone par sync hoga.");
+  }, []);
 
-  function handleCounterTabKeyDown(event: ReactKeyboardEvent<HTMLButtonElement>, current: CounterTab) {
+  function handleCounterTabKeyDown(
+    event: ReactKeyboardEvent<HTMLButtonElement>,
+    current: CounterScreen,
+  ) {
     const index = COUNTER_TABS.indexOf(current);
     let nextIndex: number | null = null;
     if (event.key === "ArrowRight") nextIndex = (index + 1) % COUNTER_TABS.length;
@@ -1708,8 +2342,54 @@ export default function Home() {
     if (nextIndex === null) return;
     event.preventDefault();
     const next = COUNTER_TABS[nextIndex];
-    setFilter(next);
+    navigateTab(next);
     counterTabRefs.current[next]?.focus();
+  }
+
+  async function handleLogoUpload(file: File | null) {
+    if (!file || !file.type.startsWith("image/")) {
+      setToast("Kripya valid image file chuniye.");
+      return;
+    }
+    try {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ""));
+        reader.onerror = () => reject(new Error("Read failed"));
+        reader.readAsDataURL(file);
+      });
+      const img = new Image();
+      await new Promise<void>((resolve, reject) => {
+        img.onload = () => resolve();
+        img.onerror = () => reject(new Error("Invalid image"));
+        img.src = dataUrl;
+      });
+      const size = 96;
+      const canvas = document.createElement("canvas");
+      canvas.width = size;
+      canvas.height = size;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) throw new Error("Canvas unavailable");
+      const scale = Math.max(size / img.width, size / img.height);
+      const dw = img.width * scale;
+      const dh = img.height * scale;
+      ctx.drawImage(img, (size - dw) / 2, (size - dh) / 2, dw, dh);
+      setShopLogo(canvas.toDataURL("image/png"));
+      setToast("Shop logo save ho gaya.");
+    } catch {
+      setToast("Shop logo load nahi ho paya.");
+    }
+  }
+
+  function triggerSingleMicControl() {
+    const btn = document.querySelector<HTMLButtonElement>(
+      '[aria-label="Start recording"], [aria-label="Stop recording"]',
+    );
+    if (btn && !btn.disabled) {
+      btn.click();
+    } else {
+      setAutoStartMicKey((k) => k + 1);
+    }
   }
 
   const listening = status === "listening";
@@ -1733,1459 +2413,1375 @@ export default function Home() {
     };
   }, [showLangMenu]);
 
+  const effectiveHeaderLogo = !headerLogoFallback && shopLogo ? shopLogo : "/vyaparvani-logo.png";
+
+  const tabHeading =
+    filter === "all"
+      ? "Orders & Voice Counter"
+      : filter === "khata"
+        ? "Udhaar & Wasooli Ledger"
+        : filter === "stock"
+          ? "Dukaan Ka Stock"
+          : "Dukaan Setup";
+
+  const dockedMicLabel = listening
+    ? "Sun Raha Hoon..."
+    : filter === "khata"
+      ? "Bolke Udhaar Likho"
+      : filter === "stock"
+        ? "Bolke Stock Badhao"
+        : filter === "setup"
+          ? "Bolke Setup Badlo"
+          : "Bolke Likho";
+
+  const syncStatusText =
+    syncStatus === "syncing"
+      ? "Saving to cloud…"
+      : syncStatus === "synced"
+        ? "Saved to cloud"
+        : syncStatus === "pending"
+          ? syncDetail.toLowerCase().includes("cloud storage is not configured")
+            ? "Saved on this device; cloud sync not set up."
+            : "Saved on this device; cloud sync pending."
+          : syncStatus === "offline"
+            ? "Cloud sync failed; saved on this device."
+            : "Saved on this device";
+
+  const showRetrySyncButton =
+    syncStatus === "offline" ||
+    (syncStatus === "pending" &&
+      !syncDetail.toLowerCase().includes("cloud storage is not configured"));
+
+  const askAiContext = useMemo(
+    () => ({
+      entries,
+      stock,
+      partyBalances,
+      mtdSummary,
+      dailySummary,
+      heldBills,
+      languageHint: selectedLangId,
+      todayIst: dailySummary.todayIso,
+    }),
+    [entries, stock, partyBalances, mtdSummary, dailySummary, heldBills, selectedLangId],
+  );
+
   return (
-    <main className="mx-auto max-w-4xl px-4 pb-24 pt-5 sm:px-6 print:max-w-none print:p-0">
-      <div className={billEntry ? "print:hidden" : ""}>
-      <header className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-card px-4 py-4 shadow-sm sm:px-5">
-        <div className="flex min-w-0 items-center gap-3">
-          <div
-            aria-hidden="true"
-            className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-saffron text-base font-extrabold text-white shadow-sm"
-          >
-            V
-          </div>
-          <div className="min-w-0">
-            <h1 className="truncate text-base font-extrabold leading-tight text-ink sm:text-lg">
-              {shopName || "Apni Dukaan"}
-            </h1>
-            <div className="mt-1 flex flex-wrap items-center gap-2 text-sm text-inkSoft">
-              <span className="inline-flex items-center gap-2 font-semibold">
-                <span
-                  className={[
-                    "h-1.5 w-1.5 rounded-full",
-                    syncStatus === "synced"
-                      ? "bg-[#2E6B2E]"
-                      : syncStatus === "offline"
-                        ? "bg-[#A03325]"
-                        : "bg-saffron",
-                  ].join(" ")}
-                />
-                <span
-                  role="status"
-                  aria-live="polite"
-                  aria-label="Store synchronization status"
-                  title={syncDetail || undefined}
-                >
-                  {syncStatus === "syncing"
-                    ? "Saving to cloud…"
-                    : syncStatus === "synced"
-                      ? "Saved to cloud"
-                      : syncStatus === "pending"
-                        ? syncDetail.toLowerCase().includes("cloud storage is not configured")
-                          ? "Saved on this device; cloud sync not set up."
-                          : "Saved on this device; cloud sync pending."
-                        : syncStatus === "offline"
-                          ? "Cloud sync failed; saved on this device."
-                          : "Saved on this device"}
-                </span>
-              </span>
-              {(syncStatus === "offline" ||
-                (syncStatus === "pending" && !syncDetail.toLowerCase().includes("cloud storage is not configured"))) && (
-                <button
-                  type="button"
-                  onClick={() => setSyncRetry((value) => value + 1)}
-                  className="min-h-11 rounded-xl border border-saffron/50 bg-[#FBF1E3] px-3 py-2 text-sm font-bold text-saffronDeep hover:bg-[#F5E1C7]"
-                >
-                  Retry sync
-                </button>
-              )}
-            </div>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            aria-expanded={showSetup}
-            onClick={() => setShowSetup((v) => !v)}
-            className={[
-              "min-h-12 rounded-xl border px-4 py-2.5 text-sm font-bold transition-colors",
-              showSetup
-                ? "border-saffron bg-[#FBF1E3] text-saffronDeep"
-                : "border-line bg-surface text-ink hover:bg-[#F3EDE0]",
-            ].join(" ")}
-          >
-            Settings
-          </button>
-        </div>
-      </header>
-
-      {showSetup && (
-        <section
-          aria-label="Settings"
-          className="mt-3 space-y-3 rounded-2xl border border-line bg-card p-4 shadow-sm"
+    <main className="min-h-screen bg-gradient-to-br from-light-surface via-light-surface-variant/35 to-light-surface-container-low dark:from-dark-surface dark:via-dark-surface-container-low dark:to-dark-surface-container pb-44 text-light-on-surface dark:text-dark-on-surface lg:pb-0 print:min-h-0 print:bg-white print:pb-0">
+      <div className={billEntry ? "print:hidden lg:flex lg:min-h-screen" : "lg:flex lg:min-h-screen"}>
+        {/* Unified Responsive Navigation Shell: Fixed Frosted Bottom Dock (< lg) / Persistent w-72 Left Sidebar (>= lg) */}
+        <aside
+          className="fixed inset-x-0 bottom-0 z-30 flex flex-col gap-2 border-t-2 border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest/90 dark:bg-dark-surface-container-lowest/90 px-3 py-2 shadow-lg backdrop-blur-lg lg:sticky lg:top-0 lg:bottom-auto lg:inset-x-auto lg:h-screen lg:w-72 lg:shrink-0 lg:justify-between lg:border-t-0 lg:border-r-2 lg:p-6 lg:shadow-none print:hidden"
         >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <label className="flex min-h-12 items-center gap-2 rounded-xl border border-line bg-surface px-3 py-1 text-sm">
-              <span className="font-semibold text-inkSoft">Business name:</span>
-              <input
-                type="text"
-                aria-label="Business name"
-                value={shopName}
-                onChange={(e) => setShopName(e.target.value)}
-                maxLength={60}
-                className="min-h-11 w-40 bg-transparent py-1.5 text-base font-bold text-ink focus:outline-none sm:w-52"
+          <div className="flex flex-col gap-2 lg:gap-6">
+            {/* Desktop Sidebar Store Branding */}
+            <div className="hidden items-center gap-3 lg:flex">
+              <img
+                src={effectiveHeaderLogo}
+                alt={`${shopName || "Apni Dukaan"} logo`}
+                onError={() => setHeaderLogoFallback(true)}
+                className="h-12 w-12 shrink-0 rounded-full border-2 border-light-primary dark:border-dark-primary bg-white object-cover"
               />
-            </label>
-            <div className="flex flex-wrap items-center gap-2">
+              <div className="min-w-0">
+                <p className="truncate font-headline text-title-lg text-light-on-surface dark:text-dark-on-surface">
+                  {shopName || "Apni Dukaan"}
+                </p>
+                <p className="truncate font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                  VyaparVani · {cloudAiEnabled ? "Voice Ready" : "Local Ready"}
+                </p>
+              </div>
+            </div>
+
+            {/* Mobile Bottom Dock Row 1: Giant Mic CTA + Ask AI Pill */}
+            <div className="flex items-center gap-2 lg:hidden">
               <button
                 type="button"
-                aria-pressed={muted}
-                aria-label={muted ? "Unmute sound" : "Mute sound"}
-                onClick={() => {
-                  const next = !muted;
-                  setMuted(next);
-                  if (next && typeof window !== "undefined" && "speechSynthesis" in window) {
-                    try {
-                      window.speechSynthesis.cancel();
-                    } catch {
-                      // ignore
-                    }
-                  }
-                }}
-                className="min-h-12 rounded-xl border border-line bg-surface px-4 py-2.5 text-sm font-bold text-ink hover:bg-[#F3EDE0]"
+                onClick={triggerSingleMicControl}
+                aria-label={listening ? "Stop voice entry" : "Bolke Likho"}
+                className={[
+                  "inline-flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-full px-4 py-2 text-sm font-bold shadow-sm transition-transform active:scale-95",
+                  listening
+                    ? "bg-light-secondary text-light-on-secondary dark:bg-dark-secondary dark:text-dark-on-secondary"
+                    : "bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary",
+                ].join(" ")}
               >
-                {muted ? "Read answers aloud: Off" : "Read answers aloud: On"}
+                <MicIcon size={18} />
+                <span className="truncate">{dockedMicLabel}</span>
               </button>
-            </div>
-          </div>
-
-          <details className="rounded-xl border border-line bg-surface">
-            <summary className="min-h-12 cursor-pointer px-4 py-3 text-sm font-bold text-ink">
-              Voice &amp; counter diagnostics
-            </summary>
-            <div className="space-y-3 border-t border-line p-4">
-              <div className="flex flex-wrap items-center gap-3 text-sm text-inkSoft">
-                <span>
-                  Counter parser: {cloudAiEnabled && !lastDegraded ? "Cloud + offline backup" : "Offline fallback"}
-                </span>
-                {lastParseMs !== null && (
-                  <span aria-label={`Last parse latency ${lastParseMs}ms`} className="font-medium">
-                    Last response: {lastParseMs} ms{lastDegraded ? " · fallback used" : ""}
-                  </span>
-                )}
-                {hydrated && (
-                  <span aria-label="No-edit accuracy" className="font-medium">
-                    No-edit accuracy:{" "}
-                    {noEditMetrics.pct !== null
-                      ? `${noEditMetrics.pct}% (${noEditMetrics.unedited}/${noEditMetrics.total})`
-                      : "—"}
-                  </span>
-                )}
-              </div>
-
-              <div className="grid gap-2.5 sm:grid-cols-2">
-                <div className="rounded-xl border border-line bg-white p-3 text-sm">
-                  <p className="font-bold text-ink">Whisper fallback status</p>
-                  <p className="mt-0.5 text-inkSoft">
-                    {!mounted
-                      ? "Voice fallback check ho raha hai…"
-                      : cloudAiEnabled
-                        ? usingWhisper
-                          ? "Active — browser voice blocked hone par audio upload chal raha hai."
-                          : "Ready — browser voice na chale toh audio backup apne aap chalega."
-                        : "Offline — microphone unavailable; type an entry or use device dictation."}
-                  </p>
-                </div>
-                <div className="rounded-xl border border-line bg-white p-3 text-sm">
-                  <p className="font-bold text-ink">Offline fallback status</p>
-                  <p className="mt-0.5 text-inkSoft">
-                    {lastDegraded
-                      ? "Active — network slow hone par turant local parser chala."
-                      : cloudAiEnabled
-                        ? "Ready — slow network par instant offline parser sambhal lega."
-                        : "Active — bina internet ke bhi local offline parser chal raha hai."}
-                  </p>
-                </div>
-              </div>
-            </div>
-          </details>
-        </section>
-      )}
-
-      {/* Pinned Voice Counter Dock */}
-      <section
-        aria-label="Voice entry"
-        className="mt-3.5 rounded-2xl border-[1.5px] border-[#EBC194] bg-card p-5 shadow-sm sm:p-6"
-      >
-        <div className="flex flex-col items-center gap-4 sm:flex-row sm:items-center">
-          <div className="flex shrink-0 flex-col items-center">
-            <MicControl
-              listening={listening}
-              disabled={!mounted || status === "parsing"}
-              adapter={speechAdapter}
-              speechLang={selectedLang.speechLang}
-              autoStartKey={autoStartMicKey}
-              autoStopSilence
-              muted={muted}
-              onStart={() => {
-                setStatus("listening");
-                setErrorMsg("");
-              }}
-              onStop={() => setStatus((s) => (s === "listening" ? "idle" : s))}
-              onResult={(final, interim) => transcriptBoxRef.current?.set((final + interim).trim())}
-              onSessionEnd={(finalText) => {
-                if (finalText.trim()) void parseAndAdd(finalText);
-              }}
-              onError={(m) => {
-                const browserMicUnavailable =
-                  m === "network" ||
-                  m === "service-not-allowed" ||
-                  m === "audio-capture" ||
-                  m === "language-not-supported" ||
-                  m === "speech-recognition-unsupported" ||
-                  (!cloudAiEnabled && m === "not-allowed");
-                if (browserMicUnavailable) {
-                  if (m === "language-not-supported" || !webSpeechSupported) {
-                    setLangMicHint(
-                      `${selectedLang.label} (${selectedLang.speechLang}) ka browser mic support nahi hai — neeche type karein ya device dictation use karein.`,
-                    );
-                  }
-                  if (cloudAiEnabled) {
-                    setErrorMsg("");
-                    setStatus("idle");
-                    setUseWhisperFallback(true);
-                    setAutoStartMicKey((k) => k + 1);
-                    setToast("Browser voice unavailable — Whisper fallback chalu ho raha hai.");
-                  } else {
-                    setErrorMsg(
-                      m === "not-allowed"
-                        ? "Microphone permission was denied. Allow it in browser site settings, reload, or type below."
-                        : m === "language-not-supported"
-                          ? `${selectedLang.label} (${selectedLang.speechLang}) ka browser mic support nahi hai — neeche type karein ya device dictation use karein`
-                          : `Browser speech (${m}) uplabdh nahi hai — Whisper fallback offline hai, neeche type karke entry banayein`,
-                    );
-                    setStatus("error");
-                  }
-                  return;
-                }
-                setErrorMsg(
-                  m === "not-allowed"
-                    ? "Microphone permission was denied. Allow it in browser site settings, reload, or type below."
-                    : `Voice input failed (${m}). Check your connection and microphone permission, then retry or type below.`,
-                );
-                if (m !== "no-speech") setStatus("error");
-              }}
-            />
-          </div>
-
-          {/* Spacious Live Transcript Speech Bubble */}
-          <div className="w-full min-w-0 flex-1 rounded-2xl border border-[#F2D8B8] bg-[#FFF9F1] p-3.5">
-            <div ref={langPopoverRef} className="relative flex flex-wrap items-center justify-between gap-2">
-              <span className="text-sm font-bold text-saffronDeep">
-                {listening
-                  ? "Sun raha hoon · Bolke ruk jaiye"
-                  : status === "parsing"
-                    ? "Samajh raha hoon…"
-                    : "Bolo · Ek tap mein bill aur khata"}
-              </span>
-              <div className="shrink-0">
-                <button
-                  type="button"
-                  aria-label="Select counter language"
-                  aria-expanded={showLangMenu}
-                  onClick={() => setShowLangMenu((v) => !v)}
-                  className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-line bg-white px-3 py-2 text-sm font-bold text-ink hover:border-saffron"
-                >
-                  <span>🌐 {selectedLang.label}</span>
-                  <span aria-hidden="true" className="text-[10px]">
-                    ▾
-                  </span>
-                </button>
-                {showLangMenu && (
-                  <div
-                    role="radiogroup"
-                    aria-label="Counter language"
-                    className="absolute right-0 top-full z-30 mt-1.5 w-56 max-w-[calc(100vw-3rem)] space-y-1 rounded-xl border border-line bg-white p-1.5 shadow-lg"
-                  >
-                    {SUPPORTED_LANGUAGES.map((lang) => {
-                      const active = lang.id === selectedLangId;
-                      return (
-                        <button
-                          key={lang.id}
-                          type="button"
-                          role="radio"
-                          aria-checked={active}
-                          onClick={() => {
-                            setSelectedLangId(lang.id);
-                            setLangMicHint("");
-                            setErrorMsg("");
-                            setShowLangMenu(false);
-                          }}
-                          className={[
-                            "flex min-h-11 w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm transition-colors",
-                            active
-                              ? "bg-[#FBF1E3] font-bold text-saffronDeep"
-                              : "font-medium text-ink hover:bg-surface",
-                          ].join(" ")}
-                        >
-                          <span>{lang.label}</span>
-                          {active && <span aria-hidden="true">✓</span>}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            </div>
-
-            <TranscriptDisplay
-              ref={transcriptBoxRef}
-              listening={listening}
-              parsing={status === "parsing"}
-              disabled={!mounted || status === "parsing"}
-              hint={langMicHint}
-              onSubmit={handleTranscriptSubmit}
-            />
-          </div>
-        </div>
-
-        {/* Inline Clarify Banner + Type Fallback Bar + Voice Options Toggle */}
-        <form
-          className="mt-3.5 border-t border-dashed border-line pt-3"
-          onSubmit={(e) => {
-            e.preventDefault();
-            clearDictationTimer();
-            dictationTrackerRef.current = { prevLen: 0, lastAt: 0, fastStreak: 0, burst: false };
-            parseAndAdd(readTyped());
-          }}
-        >
-          {clarifyingEntry && (
-            <div
-              role="status"
-              className="mb-2.5 flex items-center justify-between gap-2 rounded-xl border border-saffron bg-[#FBF1E3] px-3.5 py-2.5 text-sm font-medium text-saffronDeep"
-            >
-              <span>
-                Clarifying draft:{" "}
-                <strong className="font-bold">“{clarifyingEntry.source}”</strong>
-                {clarifyingEntry.clarification ? ` — ${clarifyingEntry.clarification}` : ""}
-              </span>
               <button
                 type="button"
-                onClick={() => setClarifyingEntryId(null)}
-                className="min-h-11 shrink-0 rounded-xl border border-saffron/40 bg-white px-4 py-2 text-sm font-bold text-saffronDeep hover:bg-[#F6EBDD]"
+                aria-label="Ask AI"
+                aria-expanded={askAiOpen}
+                onClick={() => setAskAiOpen((v) => !v)}
+                className="inline-flex min-h-[48px] shrink-0 items-center gap-1.5 rounded-full border-2 border-light-secondary dark:border-dark-secondary bg-light-secondary-container dark:bg-dark-secondary-container px-4 py-2 text-sm font-extrabold text-light-on-secondary-container dark:text-dark-on-secondary-container shadow-sm active:scale-95"
               >
-                Cancel
-              </button>
-            </div>
-          )}
-
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-            <div className="flex flex-1 items-center gap-2">
-              <label htmlFor="typed" className="sr-only">
-                {clarifyingEntry
-                  ? "Is entry ka jawaab boliye ya type kijiye"
-                  : dictationPending
-                    ? "Speech recognize hua — pause par auto-process hoga"
-                    : "Boliye ya type karke OK dabayein"}
-              </label>
-              <input
-                id="typed"
-                ref={textRef}
-                onChange={(e) => {
-                  clearDictationTimer();
-                  const raw = e.target.value;
-                  const trimmed = raw.trim();
-                  if (!trimmed) {
-                    dictationTrackerRef.current = { prevLen: 0, lastAt: 0, fastStreak: 0, burst: false };
-                    return;
-                  }
-                  const now = performance.now();
-                  const prev = dictationTrackerRef.current;
-                  const delta = raw.length - prev.prevLen;
-                  const dt = prev.lastAt > 0 ? now - prev.lastAt : 999;
-                  const inputType = (e.nativeEvent as InputEvent | undefined)?.inputType ?? "";
-                  const isBulkOrDictationInsert =
-                    inputType === "insertFromDictation" ||
-                    inputType === "insertFromPaste" ||
-                    inputType === "insertReplacementText" ||
-                    inputType === "insertCompositionText" ||
-                    delta >= 4;
-                  let nextStreak = prev.fastStreak;
-                  if (delta > 0 && delta <= 3 && dt <= 42) {
-                    nextStreak += delta;
-                  } else if (dt > 120 && !isBulkOrDictationInsert) {
-                    nextStreak = 0;
-                  }
-                  const burst =
-                    isBulkOrDictationInsert ||
-                    (prev.burst && delta !== 0) ||
-                    nextStreak >= 8;
-                  dictationTrackerRef.current = {
-                    prevLen: raw.length,
-                    lastAt: now,
-                    fastStreak: nextStreak,
-                    burst,
-                  };
-                  if (status === "parsing" || !burst) return;
-                  const words = trimmed.split(/\s+/).filter(Boolean).length;
-                  const endsSentence = /[.!?।]$/.test(trimmed);
-                  if (clarifyingEntry ? words >= 1 : words >= 2 || endsSentence) {
-                    setDictationPending(true);
-                    const delayMs = endsSentence ? 700 : clarifyingEntry ? 1100 : 1200;
-                    dictationTimerRef.current = setTimeout(() => {
-                      const current = readTyped();
-                      if (current) {
-                        dictationTrackerRef.current = { prevLen: 0, lastAt: 0, fastStreak: 0, burst: false };
-                        void parseAndAdd(current);
-                      }
-                    }, delayMs);
-                  }
-                }}
-                className="min-h-12 w-full rounded-xl border border-line bg-surface px-4 py-3 text-base text-ink placeholder:text-inkSoft"
-                placeholder={
-                  clarifyingEntry
-                    ? "Jawaab likhein (jaise: 5 kg Verma store)..."
-                    : `Boliye ya type karein (${selectedLang.sample})...`
-                }
-                defaultValue=""
-              />
-              <button
-                type="submit"
-                aria-label="OK"
-                title="Type ki hui entry process karein"
-                disabled={!mounted || status === "parsing"}
-                className="inline-flex h-12 min-h-11 w-14 min-w-11 shrink-0 items-center justify-center rounded-xl bg-ink px-3 py-2 text-base font-extrabold text-white hover:opacity-90 disabled:opacity-40"
-              >
-                OK
+                <AskAiIcon size={17} />
+                <span>Ask AI</span>
               </button>
             </div>
 
-            <button
-              type="button"
-              aria-expanded={showVoiceOptions}
-              onClick={() => setShowVoiceOptions((v) => !v)}
-              className="min-h-12 shrink-0 rounded-xl border border-line bg-surface px-4 py-2.5 text-sm font-bold text-ink hover:bg-[#F3EDE0]"
+            {/* Single 4-Tab Nav (ONLY 4 role="tab" elements in DOM) */}
+            <nav
+              role="tablist"
+              aria-label="Filter entries"
+              className="grid grid-cols-4 gap-1 lg:flex lg:flex-col lg:gap-2"
             >
-              {showVoiceOptions ? "Hide voice options" : "More voice options"}
-            </button>
-          </div>
-
-          {dictationPending && (
-            <p className="mt-1.5 text-sm font-semibold text-saffronDeep">
-              Voice dictation detect hua — rukne par apne aap process hoga (turant karne ke liye OK dabayein)
-            </p>
-          )}
-
-          {showVoiceOptions && (
-            <div className="mt-3 space-y-3 rounded-xl border border-line bg-surface p-4 text-sm">
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-                <span className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-[#B4DABF] bg-[#E5F3E8] px-3 py-2 font-semibold text-[#1E6B38]">
-                  Voice &amp; Wispr dictation: Auto-active
-                </span>
-
-                <label className="inline-flex min-h-11 cursor-pointer items-center gap-3 font-semibold text-ink">
-                  <input
-                    type="checkbox"
-                    checked={handsFree}
-                    onChange={(e) => setHandsFree(e.target.checked)}
-                    className="h-6 w-6 rounded border-line accent-saffron"
-                  />
-                  <span>Hands-free mode</span>
-                </label>
-
-                <button
-                  type="button"
-                  aria-expanded={showDictionary}
-                  onClick={() => setShowDictionary((v) => !v)}
-                  className="min-h-11 rounded-lg border border-line bg-white px-3 py-2 font-semibold text-ink hover:bg-[#F3EDE0]"
-                >
-                  Kirana terms for Wispr Flow
-                </button>
-
-                {mounted && cloudAiEnabled && (
+              {(
+                [
+                  { id: "all", label: "Hisaab", Icon: ReceiptIcon },
+                  { id: "khata", label: "Khaata", Icon: BookIcon },
+                  { id: "stock", label: "Stock", Icon: PackageIcon },
+                  { id: "setup", label: "Setup", Icon: SlidersIcon },
+                ] as const
+              ).map(({ id, label, Icon }) => {
+                const active = filter === id;
+                return (
                   <button
+                    key={id}
                     type="button"
-                    aria-pressed={usingWhisper}
-                    onClick={() => setUseWhisperFallback((v) => !v)}
-                    disabled={!webSpeechSupported}
+                    ref={(element) => {
+                      counterTabRefs.current[id] = element;
+                    }}
+                    id={`counter-tab-${id}`}
+                    data-counter-tab={id}
+                    role="tab"
+                    aria-controls="counter-tabpanel"
+                    aria-selected={active}
+                    tabIndex={active ? 0 : -1}
+                    onKeyDown={(event) => handleCounterTabKeyDown(event, id)}
+                    onClick={() => navigateTab(id)}
                     className={[
-                      "min-h-11 rounded-xl border px-3 py-2 font-semibold transition-colors",
-                      usingWhisper
-                        ? "border-saffron bg-[#FBF1E3] text-saffronDeep"
-                        : "border-line bg-white text-inkSoft hover:text-ink",
+                      "flex min-h-[52px] flex-col items-center justify-center gap-0.5 rounded-xl border px-2 py-1.5 text-base font-bold transition-colors lg:flex-row lg:justify-start lg:gap-3 lg:px-4",
+                      active
+                        ? "border-light-primary dark:border-dark-primary bg-light-surface-variant dark:bg-dark-secondary-container text-light-primary dark:text-dark-on-secondary-container shadow-sm"
+                        : "border-transparent text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container-high",
                     ].join(" ")}
                   >
-                    {usingWhisper ? "Whisper fallback ON" : "Whisper fallback"}
+                    <Icon size={18} />
+                    <span className="text-[12px] font-bold leading-none lg:text-[15px]">{label}</span>
                   </button>
-                )}
-              </div>
+                );
+              })}
+            </nav>
+          </div>
 
-              <p className="text-sm text-inkSoft">
-                Mic upar hai, ya neeche box mein Wispr Flow / device dictation se seedha bolein — speech pause hone par apne aap process hogi. Manual typing ke liye OK dabayein.
-              </p>
+          {/* Desktop Sidebar Bottom Docked Mic CTA */}
+          <div className="hidden flex-col gap-2 lg:flex">
+            <button
+              type="button"
+              onClick={triggerSingleMicControl}
+              aria-label={listening ? "Stop voice entry" : "Bolke Likho"}
+              className={[
+                "inline-flex min-h-[56px] w-full items-center justify-center gap-2 rounded-full px-5 py-3 text-base font-bold shadow-sm transition-transform active:scale-95",
+                listening
+                  ? "bg-light-secondary text-light-on-secondary dark:bg-dark-secondary dark:text-dark-on-secondary"
+                  : "bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary",
+              ].join(" ")}
+            >
+              <MicIcon size={20} />
+              <span>{dockedMicLabel}</span>
+            </button>
+          </div>
+        </aside>
 
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-inkSoft">
-                <span>
-                  Whisper fallback:{" "}
-                  <strong className="text-ink">
-                    {!mounted ? "Checking…" : usingWhisper ? "On" : cloudAiEnabled ? "Ready" : "Offline"}
-                  </strong>
-                </span>
-                <span>
-                  Offline fallback:{" "}
-                  <strong className="text-ink">{lastDegraded ? "Active" : "Ready"}</strong>
-                </span>
-              </div>
-
-              {showDictionary && (
-                <div className="rounded-lg border border-line bg-white p-2.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <p className="font-semibold text-ink">
-                      Copy these Hinglish kirana terms into Wispr Flow yourself
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        navigator.clipboard?.writeText(KIRANA_DICTIONARY_TERMS.join(", "));
-                        setToast("Kirana dictionary copied.");
-                      }}
-                      className="min-h-11 rounded-xl border border-line bg-surface px-3.5 py-2 text-sm font-semibold text-ink hover:bg-[#F3EDE0]"
-                    >
-                      Copy dictionary
-                    </button>
-                  </div>
-                  <div className="mt-2 flex flex-wrap gap-1.5">
-                    {KIRANA_DICTIONARY_TERMS.map((term) => (
+        {/* Right Main Content Column */}
+        <div className="flex min-w-0 flex-1 flex-col">
+          {/* 1. Sticky Frosted Glass Header */}
+          <header className="sticky top-0 z-20 border-b-2 border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest/85 dark:bg-dark-surface-container-lowest/85 px-3 py-2.5 shadow-sm backdrop-blur-lg sm:px-6 lg:px-8 print:hidden">
+            <div className="mx-auto flex max-w-5xl items-center justify-between gap-2">
+              <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                <img
+                  src={effectiveHeaderLogo}
+                  alt={`${shopName || "Apni Dukaan"} logo`}
+                  onError={() => setHeaderLogoFallback(true)}
+                  className="h-11 w-11 shrink-0 rounded-full border-2 border-light-primary dark:border-dark-primary bg-white object-cover lg:hidden"
+                />
+                <div className="min-w-0 flex-1 overflow-hidden">
+                  <h1 className="truncate font-headline text-title-lg text-light-on-surface dark:text-dark-on-surface lg:hidden">
+                    {shopName || "Apni Dukaan"}
+                  </h1>
+                  <h2 className="hidden truncate font-headline text-headline-md text-light-on-surface dark:text-dark-on-surface lg:block">
+                    {tabHeading}
+                  </h2>
+                  <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                    <span className="flex min-w-0 max-w-full items-center gap-1.5 font-semibold">
                       <span
-                        key={term}
-                        className="rounded-full border border-line bg-surface px-2 py-0.5 text-inkSoft"
+                        className={[
+                          "h-2 w-2 shrink-0 rounded-full",
+                          syncStatus === "synced"
+                            ? "bg-light-primary dark:bg-dark-secondary"
+                            : syncStatus === "offline"
+                              ? "bg-light-error dark:bg-dark-error"
+                              : "bg-light-secondary dark:bg-dark-tertiary",
+                        ].join(" ")}
+                      />
+                      <span
+                        role="status"
+                        aria-live="polite"
+                        aria-label="Store synchronization status"
+                        title={syncDetail || undefined}
+                        className="block min-w-0 truncate font-semibold"
                       >
-                        {term}
+                        {syncStatusText}
                       </span>
-                    ))}
-                  </div>
-                  <p className="mt-2 font-semibold text-inkSoft">Quick dictation snippets:</p>
-                  <div className="mt-1 flex flex-wrap gap-1.5">
-                    {WISPR_SNIPPETS.map((snippet) => (
+                    </span>
+                    <span className="hidden rounded-full border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container dark:bg-dark-surface-container px-2 py-0.5 text-[11px] font-bold text-light-primary dark:text-dark-primary sm:inline-block">
+                      {storeBackend === "upstash"
+                        ? "Cloud · Upstash"
+                        : storeBackend === "turso"
+                          ? "Cloud · Turso"
+                          : storeBackend === "local-sqlite"
+                            ? "Local · SQLite"
+                            : "Local"}
+                    </span>
+                    {showRetrySyncButton && (
                       <button
-                        key={snippet}
                         type="button"
-                        onClick={() => {
-                          clearDictationTimer();
-                          dictationTrackerRef.current = { prevLen: 0, lastAt: 0, fastStreak: 0, burst: false };
-                          if (textRef.current) {
-                            textRef.current.value = snippet;
-                            textRef.current.focus();
-                          }
-                        }}
-                        className="min-h-11 rounded-xl border border-line bg-surface px-3.5 py-2 text-left text-sm text-ink hover:border-saffron hover:bg-[#FBF1E3]"
+                        onClick={() => setSyncRetry((value) => value + 1)}
+                        className="min-h-[44px] rounded-full border border-light-secondary dark:border-dark-tertiary bg-light-secondary-container dark:bg-dark-surface-container-high px-3 py-1 text-sm font-bold text-light-on-secondary-container dark:text-dark-tertiary"
                       >
-                        {snippet}
+                        Retry sync
                       </button>
-                    ))}
+                    )}
                   </div>
                 </div>
-              )}
-            </div>
-          )}
-        </form>
+              </div>
 
-        {status === "error" && (
-          <div
-            role="alert"
-            className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#D8A49A] bg-[#F8E9E5] p-3 text-xs font-medium text-[#A03325] sm:text-sm"
-          >
-            <span>{errorMsg} — dobara koshish kijiye.</span>
-          </div>
-        )}
-      </section>
-
-      {voiceAnswer && (
-        <section
-          role="region"
-          aria-label="Voice assistant answer"
-          className="mt-3.5 rounded-2xl border-2 border-saffron bg-[#FFF9F2] p-4 shadow-sm"
-        >
-          <div className="flex flex-wrap items-start justify-between gap-2">
-            <div>
-              <p className="text-[11px] font-bold uppercase tracking-wider text-saffronDeep">
-                Voice Q&amp;A •{" "}
-                {voiceAnswer.kind === "party_balance"
-                  ? "Khata Balance"
-                  : voiceAnswer.kind === "stock_level"
-                    ? "Stock Check"
-                    : "Daily Hisaab"}
-              </p>
-              <p className="mt-1 text-xs text-inkSoft">&ldquo;{voiceAnswer.question}&rdquo;</p>
-              <p className="mt-1 text-base font-bold text-ink">{voiceAnswer.answer}</p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              {voiceAnswer.missingSku && (
+              <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
                 <button
                   type="button"
-                  onClick={() => {
-                    const skuTarget = voiceAnswer.missingSku!;
-                    setFilter("stock");
-                    setShowAddSku(true);
-                    setNewSkuName(skuTarget);
-                    setNewSkuQty("");
-                    setNewSkuPrice("");
-                    setNewSkuUnit("kg");
-                    setNewSkuError("");
-                    setVoiceAnswer(null);
-                  }}
-                  className="min-h-11 rounded-xl bg-saffron px-3.5 py-2 text-sm font-bold text-white hover:bg-saffronDeep"
+                  aria-label="Toggle dark mode"
+                  aria-pressed={theme === "dark"}
+                  onClick={() => applyTheme(theme === "dark" ? "light" : "dark")}
+                  className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container dark:bg-dark-surface-container-high text-sm font-bold text-light-on-surface dark:text-dark-on-surface hover:opacity-90"
                 >
-                  + Add &ldquo;{voiceAnswer.missingSku}&rdquo; SKU
+                  {theme === "dark" ? <SunIcon size={18} /> : <MoonIcon size={18} />}
+                </button>
+
+                <div ref={langPopoverRef} className="relative">
+                  <button
+                    type="button"
+                    aria-label="Select counter language"
+                    aria-expanded={showLangMenu}
+                    onClick={() => setShowLangMenu((v) => !v)}
+                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container dark:bg-dark-surface-container-high px-2.5 py-2 text-sm font-bold text-light-on-surface dark:text-dark-on-surface sm:px-3"
+                  >
+                    <GlobeIcon size={15} />
+                    <span className="max-w-[54px] truncate sm:max-w-none">{selectedLang.label}</span>
+                    <ChevronDownIcon size={14} className="text-light-on-surface-variant dark:text-dark-on-surface-variant" />
+                  </button>
+                  {showLangMenu && (
+                    <div
+                      role="radiogroup"
+                      aria-label="Counter language"
+                      className="absolute right-0 top-full z-40 mt-2 w-56 max-w-[calc(100vw-1.5rem)] space-y-1 rounded-xl border-2 border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low p-1.5 shadow-xl"
+                    >
+                      {SUPPORTED_LANGUAGES.map((lang) => {
+                        const active = lang.id === selectedLangId;
+                        return (
+                          <button
+                            key={lang.id}
+                            type="button"
+                            role="radio"
+                            aria-checked={active}
+                            onClick={() => {
+                              setSelectedLangId(lang.id);
+                              setLangMicHint("");
+                              setErrorMsg("");
+                              setShowLangMenu(false);
+                            }}
+                            className={[
+                              "flex min-h-[44px] w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm transition-colors",
+                              active
+                                ? "bg-light-surface-variant dark:bg-dark-secondary-container font-extrabold text-light-primary dark:text-dark-on-secondary-container"
+                                : "font-medium text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container dark:hover:bg-dark-surface-container-high",
+                            ].join(" ")}
+                          >
+                            <span>{lang.label}</span>
+                            {active && <span aria-hidden="true">✓</span>}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setGuideOpen(true)}
+                  className="inline-flex min-h-[44px] items-center gap-1 rounded-full border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container dark:bg-dark-surface-container-high px-2.5 py-2 text-sm font-bold text-light-on-surface dark:text-dark-on-surface sm:px-3"
+                >
+                  <HelpCircleIcon size={16} />
+                  <span>Guide</span>
+                </button>
+
+                <button
+                  type="button"
+                  aria-label="Ask AI"
+                  aria-expanded={askAiOpen}
+                  onClick={() => setAskAiOpen((v) => !v)}
+                  className="hidden min-h-[44px] items-center gap-1.5 rounded-full border border-light-secondary dark:border-dark-secondary bg-light-secondary-container dark:bg-dark-secondary-container px-4 py-2 text-sm font-extrabold text-light-on-secondary-container dark:text-dark-on-secondary-container shadow-sm hover:opacity-95 lg:inline-flex"
+                >
+                  <AskAiIcon size={16} />
+                  <span>Ask AI</span>
+                </button>
+              </div>
+            </div>
+          </header>
+
+          {/* 2. ABOVE MIC: Aaj + Till Date Summary Strip */}
+          <div className="mx-auto w-full max-w-5xl px-3.5 pt-3 sm:px-6 lg:px-8 print:hidden">
+            <div className="mb-1.5 flex items-center justify-between px-0.5">
+              <span className="text-[11px] font-extrabold uppercase tracking-wider text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                Aaj + Till Date Summary
+              </span>
+              <span className="text-[11px] font-bold text-light-primary dark:text-dark-secondary">
+                {hydrated && entries.length > 0 ? "Counter Active" : "Counter Ready"}
+              </span>
+            </div>
+            {hydrated && (
+              <section aria-label="Aaj ka Hisaab" className="grid grid-cols-3 gap-2 sm:gap-3">
+                <div className="min-w-0 rounded-xl border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest/85 dark:bg-dark-surface-container-low/90 px-2.5 py-2.5 shadow-sm backdrop-blur-md sm:px-4 sm:py-3">
+                  <div className="flex items-center justify-between gap-1">
+                    <p className="truncate text-xs font-bold text-light-on-surface-variant dark:text-dark-on-surface-variant sm:text-sm">
+                      Aaj Billed
+                    </p>
+                    <span className="h-2 w-2 shrink-0 rounded-full bg-light-primary dark:bg-dark-primary" />
+                  </div>
+                  <p className="mt-0.5 truncate font-mono text-lg font-extrabold tabular-nums text-light-on-surface dark:text-dark-on-surface sm:text-2xl">
+                    ₹{dailySummary.salesBilledToday}
+                  </p>
+                  <p className="mt-0.5 truncate text-[11px] font-semibold text-light-on-surface-variant dark:text-dark-on-surface-variant sm:text-xs">
+                    Till Date ₹{mtdSummary.salesBilledTillDate}
+                  </p>
+                </div>
+                <div className="min-w-0 rounded-xl border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest/85 dark:bg-dark-surface-container-low/90 px-2.5 py-2.5 shadow-sm backdrop-blur-md sm:px-4 sm:py-3">
+                  <div className="flex items-center justify-between gap-1">
+                    <p className="truncate text-xs font-bold text-light-on-surface-variant dark:text-dark-on-surface-variant sm:text-sm">
+                      Aaj Udhaar
+                    </p>
+                    <span className="h-2 w-2 shrink-0 rounded-full bg-light-secondary dark:bg-dark-tertiary" />
+                  </div>
+                  <p className="mt-0.5 truncate font-mono text-lg font-extrabold tabular-nums text-light-secondary dark:text-dark-tertiary sm:text-2xl">
+                    ₹{dailySummary.creditToday}
+                  </p>
+                  <p className="mt-0.5 truncate text-[11px] font-bold text-light-on-surface dark:text-dark-on-surface sm:text-xs">
+                    Kul Baki: <span className="font-mono">₹{dailySummary.totalOutstanding}</span>
+                  </p>
+                  <p className="truncate text-[11px] font-semibold text-light-on-surface-variant dark:text-dark-on-surface-variant sm:text-xs">
+                    Till Date ₹{mtdSummary.creditTillDate}
+                  </p>
+                </div>
+                <div className="min-w-0 rounded-xl border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest/85 dark:bg-dark-surface-container-low/90 px-2.5 py-2.5 shadow-sm backdrop-blur-md sm:px-4 sm:py-3">
+                  <div className="flex items-center justify-between gap-1">
+                    <p className="truncate text-xs font-bold text-light-on-surface-variant dark:text-dark-on-surface-variant sm:text-sm">
+                      Aaj Wasooli
+                    </p>
+                    <span className="h-2 w-2 shrink-0 rounded-full bg-emeraldPop dark:bg-dark-secondary" />
+                  </div>
+                  <p className="mt-0.5 truncate font-mono text-lg font-extrabold tabular-nums text-light-primary dark:text-dark-secondary sm:text-2xl">
+                    ₹{dailySummary.wasooliToday}
+                  </p>
+                  <p className="mt-0.5 truncate text-[11px] font-semibold text-light-on-surface-variant dark:text-dark-on-surface-variant sm:text-xs">
+                    Till Date ₹{mtdSummary.wasooliTillDate}
+                  </p>
+                </div>
+              </section>
+            )}
+          </div>
+
+          {/* 3. VOICE ENTRY & HELD BILLS WORKSPACE */}
+          <div className="mx-auto w-full max-w-5xl px-3.5 pt-3 sm:px-6 lg:px-8 print:hidden">
+            <section
+              aria-label="Voice entry"
+              className="w-full rounded-xl border-2 border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest/90 dark:bg-dark-surface-container-low/90 p-3.5 shadow-sm backdrop-blur-md sm:p-4"
+            >
+              <div className="flex items-start gap-3 sm:gap-4">
+                <div className="shrink-0 pt-0.5">
+                  <MicControl
+                    listening={listening}
+                    disabled={!mounted || status === "parsing"}
+                    adapter={speechAdapter}
+                    speechLang={selectedLang.speechLang}
+                    autoStartKey={autoStartMicKey}
+                    rearmNonce={micRearmNonce}
+                    autoStopSilence
+                    muted={muted}
+                    onOfflineAudioQueued={handleOfflineAudioQueued}
+                    onStart={() => {
+                      setStatus("listening");
+                      setErrorMsg("");
+                    }}
+                    onStop={() => setStatus((s) => (s === "listening" ? "idle" : s))}
+                    onResult={(final, interim) => transcriptBoxRef.current?.set((final + interim).trim())}
+                    onSessionEnd={(finalText) => {
+                      if (finalText.trim()) void parseAndAdd(finalText);
+                    }}
+                    onError={(m) => {
+                      const browserMicUnavailable =
+                        m === "network" ||
+                        m === "service-not-allowed" ||
+                        m === "audio-capture" ||
+                        m === "language-not-supported" ||
+                        m === "speech-recognition-unsupported" ||
+                        (!cloudAiEnabled && m === "not-allowed");
+                      if (browserMicUnavailable) {
+                        if (m === "language-not-supported" || !webSpeechSupported) {
+                          setLangMicHint(
+                            `${selectedLang.label} (${selectedLang.speechLang}) ka browser mic support nahi hai — neeche type karein ya device dictation use karein.`,
+                          );
+                        }
+                        if (cloudAiEnabled) {
+                          setErrorMsg("");
+                          setStatus("idle");
+                          setUseWhisperFallback(true);
+                          setAutoStartMicKey((k) => k + 1);
+                          setToast("Browser voice unavailable — Whisper fallback chalu ho raha hai.");
+                        } else {
+                          setErrorMsg(
+                            m === "not-allowed"
+                              ? "Microphone permission was denied. Allow it in browser site settings, reload, or type below."
+                              : m === "language-not-supported"
+                                ? `${selectedLang.label} (${selectedLang.speechLang}) ka browser mic support nahi hai — neeche type karein ya device dictation use karein`
+                                : `Browser speech (${m}) uplabdh nahi hai — Whisper fallback offline hai, neeche type karke entry banayein`,
+                          );
+                          setStatus("error");
+                        }
+                        return;
+                      }
+                      setErrorMsg(
+                        m === "not-allowed"
+                          ? "Microphone permission was denied. Allow it in browser site settings, reload, or type below."
+                          : `Voice input failed (${m}). Check your connection and microphone permission, then retry or type below.`,
+                      );
+                      if (m !== "no-speech") setStatus("error");
+                    }}
+                  />
+                </div>
+
+                <div className="min-w-0 flex-1 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="inline-flex items-center gap-2">
+                      <span className="text-sm font-extrabold text-light-on-surface dark:text-dark-on-surface">
+                        {listening
+                          ? "Sun raha hoon · Bolke ruk jaiye"
+                          : status === "parsing"
+                            ? "Samajh raha hoon…"
+                            : "Auto-Voice Ready"}
+                      </span>
+                      <WaveIcon
+                        size={16}
+                        className={
+                          listening
+                            ? "text-light-secondary dark:text-dark-tertiary"
+                            : "text-light-primary dark:text-dark-secondary opacity-80"
+                        }
+                      />
+                    </div>
+                    <span className="rounded-full border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container dark:bg-dark-surface-container px-2.5 py-0.5 text-xs font-semibold text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                      7 Languages
+                    </span>
+                  </div>
+
+                  <div className="rounded-xl border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container px-3 py-2">
+                    <TranscriptDisplay
+                      ref={transcriptBoxRef}
+                      listening={listening}
+                      parsing={status === "parsing"}
+                      disabled={!mounted || status === "parsing"}
+                      hint={langMicHint}
+                      onSubmit={handleTranscriptSubmit}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <form
+                className="mt-3"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  clearDictationTimer();
+                  dictationTrackerRef.current = { prevLen: 0, lastAt: 0, fastStreak: 0, burst: false };
+                  void parseAndAdd(readTyped());
+                }}
+              >
+                {clarifyingEntry && (
+                  <div
+                    role="status"
+                    className="mb-2.5 flex items-center justify-between gap-2 rounded-xl border border-light-secondary dark:border-dark-tertiary bg-light-secondary-container dark:bg-dark-surface-container-high px-3.5 py-2.5 text-sm font-medium text-light-on-secondary-container dark:text-dark-tertiary"
+                  >
+                    <span>
+                      Clarifying draft:{" "}
+                      <strong className="font-bold">“{clarifyingEntry.source}”</strong>
+                      {clarifyingEntry.clarification ? ` — ${clarifyingEntry.clarification}` : ""}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setClarifyingEntryId(null)}
+                      className="min-h-[44px] shrink-0 rounded-full border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container px-4 py-2 text-sm font-bold text-light-on-surface dark:text-dark-on-surface"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                )}
+
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                  <div className="flex flex-1 items-center gap-2">
+                    <label htmlFor="typed" className="sr-only">
+                      {clarifyingEntry
+                        ? "Is entry ka jawaab boliye ya type kijiye"
+                        : dictationPending
+                          ? "Speech recognize hua — pause par auto-process hoga"
+                          : "Boliye ya type karke OK dabayein"}
+                    </label>
+                    <input
+                      id="typed"
+                      ref={textRef}
+                      onChange={(e) => {
+                        clearDictationTimer();
+                        const raw = e.target.value;
+                        const trimmed = raw.trim();
+                        if (!trimmed) {
+                          dictationTrackerRef.current = { prevLen: 0, lastAt: 0, fastStreak: 0, burst: false };
+                          return;
+                        }
+                        const now = performance.now();
+                        const prev = dictationTrackerRef.current;
+                        const delta = raw.length - prev.prevLen;
+                        const dt = prev.lastAt > 0 ? now - prev.lastAt : 999;
+                        const inputType = (e.nativeEvent as InputEvent | undefined)?.inputType ?? "";
+                        const isBulkOrDictationInsert =
+                          inputType === "insertFromDictation" ||
+                          inputType === "insertFromPaste" ||
+                          inputType === "insertReplacementText" ||
+                          inputType === "insertCompositionText" ||
+                          delta >= 4;
+                        let nextStreak = prev.fastStreak;
+                        if (delta > 0 && delta <= 3 && dt <= 42) {
+                          nextStreak += delta;
+                        } else if (dt > 120 && !isBulkOrDictationInsert) {
+                          nextStreak = 0;
+                        }
+                        const burst =
+                          isBulkOrDictationInsert ||
+                          (prev.burst && delta !== 0) ||
+                          nextStreak >= 8;
+                        dictationTrackerRef.current = {
+                          prevLen: raw.length,
+                          lastAt: now,
+                          fastStreak: nextStreak,
+                          burst,
+                        };
+                        if (status === "parsing" || !burst) return;
+                        const words = trimmed.split(/\s+/).filter(Boolean).length;
+                        const endsSentence = /[.!?।]$/.test(trimmed);
+                        if (clarifyingEntry ? words >= 1 : words >= 2 || endsSentence) {
+                          setDictationPending(true);
+                          const delayMs = endsSentence ? 700 : clarifyingEntry ? 1100 : 1200;
+                          dictationTimerRef.current = setTimeout(() => {
+                            const current = readTyped();
+                            if (current) {
+                              dictationTrackerRef.current = { prevLen: 0, lastAt: 0, fastStreak: 0, burst: false };
+                              void parseAndAdd(current);
+                            }
+                          }, delayMs);
+                        }
+                      }}
+                      className="min-h-[48px] w-full rounded-full border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container px-4 py-2.5 text-base text-light-on-surface dark:text-dark-on-surface placeholder:text-light-on-surface-variant dark:placeholder:text-dark-on-surface-variant focus:border-light-primary dark:focus:border-dark-primary"
+                      placeholder={
+                        clarifyingEntry
+                          ? "Jawaab likhein (jaise: 5 kg Verma store)..."
+                          : `Boliye ya type karein (${selectedLang.sample})...`
+                      }
+                      defaultValue=""
+                    />
+                    <button
+                      type="submit"
+                      aria-label="OK"
+                      title="Type ki hui entry process karein"
+                      disabled={!mounted || status === "parsing"}
+                      className="inline-flex h-12 min-h-[44px] w-14 min-w-[44px] shrink-0 items-center justify-center rounded-full bg-light-primary dark:bg-dark-primary px-3 py-2 text-base font-extrabold text-light-on-primary dark:text-dark-on-primary shadow-sm hover:opacity-90 disabled:opacity-40"
+                    >
+                      OK
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    aria-expanded={showVoiceOptions}
+                    onClick={() => setShowVoiceOptions((v) => !v)}
+                    className="min-h-[48px] shrink-0 rounded-full border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container dark:bg-dark-surface-container-high px-4 py-2 text-sm font-bold text-light-on-surface dark:text-dark-on-surface hover:opacity-90"
+                  >
+                    {showVoiceOptions ? "Hide voice options" : "More voice options"}
+                  </button>
+                </div>
+
+                {dictationPending && (
+                  <p className="mt-1.5 text-sm font-semibold text-light-secondary dark:text-dark-tertiary">
+                    Voice dictation detect hua — rukne par apne aap process hoga (turant karne ke liye OK dabayein)
+                  </p>
+                )}
+
+                {showVoiceOptions && (
+                  <div className="mt-3 space-y-3 rounded-xl border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container p-4 text-sm">
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                      <span className="inline-flex min-h-[44px] items-center gap-2 rounded-full border border-light-primary/30 dark:border-dark-secondary/40 bg-light-surface-variant dark:bg-dark-secondary-container px-3.5 py-2 font-bold text-light-primary dark:text-dark-on-secondary-container">
+                        Voice &amp; keyboard dictation: Auto-active
+                      </span>
+
+                      <label className="inline-flex min-h-[44px] cursor-pointer items-center gap-3 font-semibold text-light-on-surface dark:text-dark-on-surface">
+                        <input
+                          type="checkbox"
+                          checked={handsFree}
+                          onChange={(e) => setHandsFree(e.target.checked)}
+                          className="h-6 w-6 rounded border-light-outline accent-light-primary dark:accent-dark-primary"
+                        />
+                        <span>Hands-free mode</span>
+                      </label>
+
+                      <button
+                        type="button"
+                        aria-expanded={showDictionary}
+                        onClick={() => setShowDictionary((v) => !v)}
+                        className="min-h-[44px] rounded-full border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-high px-3.5 py-2 text-sm font-bold text-light-on-surface dark:text-dark-on-surface"
+                      >
+                        Kirana voice dictionary
+                      </button>
+
+                      {mounted && cloudAiEnabled && (
+                        <button
+                          type="button"
+                          aria-pressed={usingWhisper}
+                          onClick={() => setUseWhisperFallback((v) => !v)}
+                          disabled={!webSpeechSupported}
+                          className={[
+                            "min-h-[44px] rounded-full border px-3.5 py-2 text-sm font-bold transition-colors",
+                            usingWhisper
+                              ? "border-light-secondary dark:border-dark-tertiary bg-light-secondary-container dark:bg-dark-tertiary-container text-light-on-secondary-container dark:text-dark-on-tertiary-container"
+                              : "border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-high text-light-on-surface-variant dark:text-dark-on-surface-variant",
+                          ].join(" ")}
+                        >
+                          {usingWhisper ? "Whisper fallback ON" : "Whisper fallback"}
+                        </button>
+                      )}
+                    </div>
+
+                    <p className="text-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                      Box Mic upar hai, ya input box mein device dictation se seedha bolein — speech pause hone par apne aap process hogi. Manual typing ke liye OK dabayein.
+                    </p>
+
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                      <span>
+                        Whisper fallback:{" "}
+                        <strong className="text-light-on-surface dark:text-dark-on-surface">
+                          {!mounted ? "Checking…" : usingWhisper ? "On" : cloudAiEnabled ? "Ready" : "Offline"}
+                        </strong>
+                      </span>
+                      <span>
+                        Offline fallback:{" "}
+                        <strong className="text-light-on-surface dark:text-dark-on-surface">
+                          {lastDegraded ? "Active" : "Ready"}
+                        </strong>
+                      </span>
+                      {queuedVoiceCount > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => void runOfflineVoiceRetry()}
+                          className="min-h-[44px] rounded-full bg-light-secondary dark:bg-dark-secondary px-3.5 py-1.5 text-sm font-bold text-light-on-secondary dark:text-dark-on-secondary"
+                        >
+                          Retry Offline Voice ({queuedVoiceCount})
+                        </button>
+                      )}
+                    </div>
+
+                    {showDictionary && (
+                      <div className="rounded-xl border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-high p-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <p className="font-semibold text-light-on-surface dark:text-dark-on-surface">
+                            Common Hinglish &amp; regional kirana terms
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              navigator.clipboard?.writeText(KIRANA_DICTIONARY_TERMS.join(", "));
+                              setToast("Kirana dictionary copied.");
+                            }}
+                            className="min-h-[44px] rounded-full border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container dark:bg-dark-surface-container px-3.5 py-2 text-sm font-bold text-light-on-surface dark:text-dark-on-surface"
+                          >
+                            Copy dictionary
+                          </button>
+                        </div>
+                        <div className="mt-2 flex flex-wrap gap-1.5">
+                          {KIRANA_DICTIONARY_TERMS.map((term) => (
+                            <span
+                              key={term}
+                              className="rounded-full border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container dark:bg-dark-surface-container px-2.5 py-0.5 text-xs font-semibold text-light-on-surface-variant dark:text-dark-on-surface-variant"
+                            >
+                              {term}
+                            </span>
+                          ))}
+                        </div>
+                        <p className="mt-2 font-semibold text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                          Quick dictation snippets:
+                        </p>
+                        <div className="mt-1 flex flex-wrap gap-1.5">
+                          {QUICK_PHRASE_SNIPPETS.map((snippet) => (
+                            <button
+                              key={snippet}
+                              type="button"
+                              onClick={() => {
+                                clearDictationTimer();
+                                dictationTrackerRef.current = { prevLen: 0, lastAt: 0, fastStreak: 0, burst: false };
+                                if (textRef.current) {
+                                  textRef.current.value = snippet;
+                                  textRef.current.focus();
+                                }
+                              }}
+                              className="min-h-[44px] rounded-full border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container dark:bg-dark-surface-container px-3.5 py-2 text-left text-sm font-semibold text-light-on-surface dark:text-dark-on-surface"
+                            >
+                              {snippet}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </form>
+
+              <HeldBillsDock
+                bills={heldBills}
+                activeBillId={activeHeldBillId}
+                canHoldCurrent={Boolean(latestDraft)}
+                maxHeldBills={MAX_HELD_BILLS}
+                onSelectBill={handleSelectHeldBill}
+                onRemoveBill={handleRemoveHeldBill}
+                onHoldCurrent={handleHoldCurrentDraft}
+              />
+
+              {status === "error" && (
+                <div
+                  role="alert"
+                  className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-light-error dark:border-dark-error bg-light-error-container dark:bg-dark-error-container p-3 text-sm font-semibold text-light-on-error-container dark:text-dark-on-error-container"
+                >
+                  <span>{errorMsg} — dobara koshish kijiye.</span>
+                </div>
+              )}
+            </section>
+          </div>
+
+          {/* 4. LOWER DYNAMIC SCREEN WORKSPACE */}
+          <div className="mx-auto w-full max-w-5xl px-3.5 pt-4 sm:px-6 lg:px-8 print:max-w-none print:p-0">
+            {voiceAnswer && (
+              <section
+                role="region"
+                aria-label="Voice assistant answer"
+                className="mb-3.5 rounded-xl border-2 border-light-primary dark:border-dark-primary bg-light-surface-container-lowest/95 dark:bg-dark-surface-container-low/95 p-4 shadow-sm backdrop-blur-md print:hidden"
+              >
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <p className="text-xs font-extrabold uppercase tracking-wider text-light-primary dark:text-dark-primary">
+                      Voice Q&amp;A •{" "}
+                      {voiceAnswer.kind === "party_balance"
+                        ? "Khata Balance"
+                        : voiceAnswer.kind === "stock_level"
+                          ? "Stock Check"
+                          : "Daily Hisaab"}
+                    </p>
+                    <p className="mt-1 text-xs font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                      &ldquo;{voiceAnswer.question}&rdquo;
+                    </p>
+                    <p className="mt-1 text-base font-extrabold text-light-on-surface dark:text-dark-on-surface">
+                      {voiceAnswer.answer}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {voiceAnswer.missingSku && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const skuTarget = voiceAnswer.missingSku!;
+                          navigateTab("stock");
+                          setShowAddSku(true);
+                          setNewSkuName(skuTarget);
+                          setNewSkuQty("");
+                          setNewSkuPrice("");
+                          setNewSkuUnit("kg");
+                          setNewSkuError("");
+                          setVoiceAnswer(null);
+                        }}
+                        className="min-h-[44px] rounded-full bg-light-secondary dark:bg-dark-secondary px-4 py-2 text-sm font-bold text-light-on-secondary dark:text-dark-on-secondary shadow-sm"
+                      >
+                        + Add &ldquo;{voiceAnswer.missingSku}&rdquo; SKU
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => speakHinglishSummary(voiceAnswer.answer)}
+                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container dark:bg-dark-surface-container-high px-4 py-2 text-sm font-bold text-light-on-surface dark:text-dark-on-surface"
+                    >
+                      <VolumeIcon size={15} />
+                      <span>Speak</span>
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="Dismiss voice answer"
+                      onClick={() => {
+                        setVoiceAnswer(null);
+                        setPendingMissingSku(null);
+                        setAwaitingStockSkuQuery(null);
+                      }}
+                      className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container dark:bg-dark-surface-container-high px-3 py-2 text-base font-bold text-light-on-surface-variant dark:text-dark-on-surface-variant"
+                    >
+                      <CloseIcon size={16} />
+                    </button>
+                  </div>
+                </div>
+              </section>
+            )}
+
+            {pendingWhatsAppConfirm && (
+              <section
+                role="region"
+                aria-label="Confirm WhatsApp contact"
+                className="mb-3.5 rounded-xl border-2 border-light-primary dark:border-dark-secondary bg-light-surface-variant/85 dark:bg-dark-secondary-container/60 p-4 shadow-sm print:hidden"
+              >
+                <p className="text-xs font-extrabold uppercase tracking-wider text-light-primary dark:text-dark-on-secondary-container">
+                  WhatsApp Bill Confirmation
+                </p>
+                <p className="mt-1 text-base font-extrabold text-light-on-surface dark:text-dark-on-surface">
+                  {pendingWhatsAppConfirm.party}
+                  {pendingWhatsAppConfirm.amount ? ` · ₹${pendingWhatsAppConfirm.amount}` : ""}
+                </p>
+                <div className="mt-3 flex flex-wrap items-end gap-2">
+                  <div className="min-w-[180px] flex-1">
+                    <label
+                      htmlFor="wa-contact-phone"
+                      className="block text-xs font-bold text-light-on-surface-variant dark:text-dark-on-surface-variant"
+                    >
+                      Contact number (optional 10-digit WhatsApp mobile)
+                    </label>
+                    <input
+                      id="wa-contact-phone"
+                      type="tel"
+                      inputMode="numeric"
+                      value={pendingWhatsAppConfirm.phone}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setPendingWhatsAppConfirm((prev) => (prev ? { ...prev, phone: val } : null));
+                      }}
+                      placeholder="10-digit number ya seedha confirm karein"
+                      className="mt-1 min-h-[44px] w-full rounded-xl border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container px-3 py-2 text-sm text-light-on-surface dark:text-dark-on-surface"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => openConfirmedWhatsApp(pendingWhatsAppConfirm)}
+                    className="min-h-[44px] rounded-full bg-light-primary dark:bg-dark-primary px-4 py-2 text-sm font-extrabold text-light-on-primary dark:text-dark-on-primary shadow-sm"
+                  >
+                    Confirm &amp; Open WhatsApp ↗
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPendingWhatsAppConfirm(null)}
+                    className="min-h-[44px] rounded-full border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-high px-4 py-2 text-sm font-bold text-light-on-surface dark:text-dark-on-surface"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </section>
+            )}
+
+            {blockedWhatsAppUrl && (
+              <div
+                role="status"
+                className="mb-3.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-light-primary dark:border-dark-secondary bg-light-surface-variant dark:bg-dark-secondary-container px-4 py-2.5 text-sm font-semibold text-light-primary dark:text-dark-on-secondary-container print:hidden"
+              >
+                <span>Popup block hua — WhatsApp yahan se kholein:</span>
+                <div className="flex items-center gap-2">
+                  <a
+                    href={blockedWhatsAppUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => setBlockedWhatsAppUrl("")}
+                    className="inline-flex min-h-[44px] items-center rounded-full bg-light-primary dark:bg-dark-primary px-4 py-2 text-sm font-bold text-light-on-primary dark:text-dark-on-primary"
+                  >
+                    Open WhatsApp ↗
+                  </a>
+                  <button
+                    type="button"
+                    aria-label="Close WhatsApp link"
+                    onClick={() => setBlockedWhatsAppUrl("")}
+                    className="min-h-[44px] min-w-[44px] rounded-full border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container px-2 text-sm font-bold text-light-on-surface dark:text-dark-on-surface"
+                  >
+                    ×
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {stockHydrated && lowStockItems.length > 0 && filter !== "stock" && filter !== "setup" && (
+              <div
+                aria-label="Low stock alert"
+                className="mb-3.5 flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-light-secondary/60 dark:border-dark-tertiary/60 bg-light-secondary-container/80 dark:bg-dark-surface-container-high px-4 py-3 text-sm print:hidden"
+              >
+                <div className="flex flex-wrap items-center gap-2 font-bold text-light-on-secondary-container dark:text-dark-tertiary">
+                  {lowStockItems.map((item) => (
+                    <span key={item.sku}>
+                      Low stock: {item.sku} ({item.quantity} {item.unit} bacha)
+                    </span>
+                  ))}
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <a
+                    href={buildReorderWhatsAppUrl(lowStockItems)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex min-h-[44px] items-center rounded-full bg-light-surface-variant dark:bg-dark-secondary-container px-4 py-2 text-sm font-bold text-light-primary dark:text-dark-on-secondary-container hover:opacity-95"
+                  >
+                    Reorder on WhatsApp
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => navigateTab("stock")}
+                    className="min-h-[44px] rounded-full border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container px-4 py-2 text-sm font-bold text-light-secondary dark:text-dark-tertiary"
+                  >
+                    Manage stock →
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <section
+              id="counter-tabpanel"
+              role="tabpanel"
+              tabIndex={0}
+              aria-labelledby={`counter-tab-${filter}`}
+              aria-label={
+                filter === "all"
+                  ? "Hisaab"
+                  : filter === "khata"
+                    ? "Khaata"
+                    : filter === "stock"
+                      ? "Stock"
+                      : "Setup"
+              }
+            >
+              <div
+                key={filter}
+                className={tabDirection === "right" ? "animate-screen-right" : "animate-screen-left"}
+              >
+                {filter === "all" && (entries.length > 0 || selectedPartyKey) && (
+                  <div className="mb-3 space-y-2.5 print:hidden">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h2 className="sr-only">Entries</h2>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {(["all", "order", "ledger"] as const).map((sf) => (
+                          <button
+                            key={sf}
+                            type="button"
+                            onClick={() => setSubFilter(sf)}
+                            className={[
+                              "min-h-[44px] rounded-full border px-4 py-2 text-sm font-bold transition-colors",
+                              subFilter === sf
+                                ? "border-light-primary dark:border-dark-primary bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary shadow-sm"
+                                : "border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container text-light-on-surface-variant dark:text-dark-on-surface-variant",
+                            ].join(" ")}
+                          >
+                            {sf === "all" ? "Sab" : sf === "order" ? "Orders" : "Udhaar / Wasooli"}
+                          </button>
+                        ))}
+                      </div>
+                      {selectedPartyKey && (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-light-secondary/40 dark:border-dark-tertiary/40 bg-light-secondary-container dark:bg-dark-tertiary-container py-0.5 pl-3.5 pr-1 text-sm font-bold text-light-on-secondary-container dark:text-dark-on-tertiary-container">
+                          <span>
+                            Party: {partyBalances.find((p) => p.partyKey === selectedPartyKey)?.party ?? selectedPartyKey}
+                          </span>
+                          <button
+                            type="button"
+                            aria-label="Clear party filter"
+                            onClick={() => setSelectedPartyKey(null)}
+                            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-base font-bold hover:opacity-75"
+                          >
+                            ×
+                          </button>
+                        </span>
+                      )}
+                    </div>
+
+                    <label className="relative flex w-full items-center">
+                      <span className="sr-only">Search entries</span>
+                      <SearchIcon
+                        size={17}
+                        className="pointer-events-none absolute left-4 text-light-on-surface-variant dark:text-dark-on-surface-variant"
+                      />
+                      <input
+                        type="search"
+                        aria-label="Search entries"
+                        value={entrySearch}
+                        onChange={(e) => setEntrySearch(e.target.value)}
+                        placeholder="Entry, customer ya item khojein..."
+                        className="min-h-[44px] w-full rounded-full border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest/90 dark:bg-dark-surface-container pl-11 pr-4 py-2 text-sm text-light-on-surface dark:text-dark-on-surface placeholder:text-light-on-surface-variant dark:placeholder:text-dark-on-surface-variant"
+                      />
+                    </label>
+                  </div>
+                )}
+
+                {status === "parsing" && (
+                  <div
+                    role="status"
+                    aria-label="Parsing draft"
+                    className="mb-4 animate-pulse space-y-2 rounded-xl border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest/85 dark:bg-dark-surface-container-low p-4"
+                  >
+                    <div className="flex items-center justify-between">
+                      <div className="h-4 w-28 rounded bg-light-surface-container-high dark:bg-dark-surface-container-high" />
+                      <span className="text-xs font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                        Aapki baat samajh raha hoon…
+                      </span>
+                    </div>
+                    <div className="h-5 w-3/4 rounded bg-light-surface-container dark:bg-dark-surface-container-high" />
+                    <div className="h-4 w-1/2 rounded bg-light-surface-container dark:bg-dark-surface-container" />
+                  </div>
+                )}
+
+                {!hydrated ? null : filter === "setup" ? (
+                  <SetupTab
+                    shopName={shopName}
+                    onChangeShopName={setShopName}
+                    shopLogo={shopLogo}
+                    onUploadLogo={(file) => void handleLogoUpload(file)}
+                    onRemoveLogo={() => setShopLogo("")}
+                    shopPhone={shopPhone}
+                    onChangeShopPhone={setShopPhone}
+                    shopAddress={shopAddress}
+                    onChangeShopAddress={setShopAddress}
+                    upiId={upiId}
+                    onChangeUpiId={setUpiId}
+                    shopCode={shopCode}
+                    onChangeShopCode={setShopCode}
+                    shopId={shopId}
+                    writeToken={writeToken}
+                    selectedLangId={selectedLangId}
+                    onSelectLanguage={(id) => {
+                      setSelectedLangId(id);
+                      setLangMicHint("");
+                      setErrorMsg("");
+                    }}
+                    theme={theme}
+                    onToggleTheme={() => applyTheme(theme === "dark" ? "light" : "dark")}
+                    muted={muted}
+                    onToggleMuted={() => {
+                      const next = !muted;
+                      setMuted(next);
+                      if (next && typeof window !== "undefined" && "speechSynthesis" in window) {
+                        try {
+                          window.speechSynthesis.cancel();
+                        } catch {
+                          // ignore
+                        }
+                      }
+                    }}
+                    handsFree={handsFree}
+                    onToggleHandsFree={setHandsFree}
+                    mounted={mounted}
+                    cloudAiEnabled={cloudAiEnabled}
+                    usingWhisper={usingWhisper}
+                    lastParseMs={lastParseMs}
+                    lastDegraded={lastDegraded}
+                    hydrated={hydrated}
+                    noEditMetrics={noEditMetrics}
+                    storeBackend={storeBackend}
+                    syncDetail={syncDetail}
+                    queuedVoiceCount={queuedVoiceCount}
+                    onRetryQueuedVoice={() => void runOfflineVoiceRetry()}
+                    onSaveProfileToast={() => setToast("Store profile save ho gaya.")}
+                    onCopySyncPin={() => {
+                      if (!writeToken) return;
+                      navigator.clipboard?.writeText(writeToken);
+                      setToast("Sync PIN copy ho gaya.");
+                    }}
+                  />
+                ) : filter === "stock" ? (
+                  <StockTab
+                    stock={stock}
+                    stockHydrated={stockHydrated}
+                    lowStockItems={lowStockItems}
+                    dailySummary={dailySummary}
+                    confirmedOrderItemsCount={confirmedOrderItemsCount}
+                    showAddSku={showAddSku}
+                    setShowAddSku={setShowAddSku}
+                    newSkuName={newSkuName}
+                    setNewSkuName={setNewSkuName}
+                    newSkuQty={newSkuQty}
+                    setNewSkuQty={setNewSkuQty}
+                    newSkuUnit={newSkuUnit}
+                    setNewSkuUnit={setNewSkuUnit}
+                    newSkuPrice={newSkuPrice}
+                    setNewSkuPrice={setNewSkuPrice}
+                    newSkuError={newSkuError}
+                    setNewSkuError={setNewSkuError}
+                    onAddSkuSubmit={({ label, quantity, unit, unitPrice }) => {
+                      setStockUndo({ prevStock: stock.map((s) => ({ ...s })) });
+                      setWasooliUndo(null);
+                      setStock((prev) =>
+                        addCustomSku(prev, {
+                          label,
+                          quantity,
+                          unit,
+                          unitPrice,
+                        }),
+                      );
+                      setToast(`${label} SKU rate card mein add ho gaya.`);
+                    }}
+                    onUpdatePrice={(sku, price) => {
+                      setStock((prev) => updateSkuPrice(prev, sku, price));
+                    }}
+                    onUpdateLowThreshold={(sku, threshold) => {
+                      setStock((prev) => updateSkuLowThreshold(prev, sku, threshold));
+                    }}
+                    onAdjustQty={(sku, delta) => {
+                      setStockUndo({ prevStock: stock.map((s) => ({ ...s })) });
+                      setWasooliUndo(null);
+                      setStock((prev) => adjustSkuQuantity(prev, sku, delta));
+                      const item = stock.find((s) => s.sku === sku);
+                      const unit = item?.unit ?? "";
+                      setToast(
+                        delta >= 0
+                          ? `${sku} mein +${delta} ${unit} add hua.`
+                          : `Stock updated: ${sku} (${delta} ${unit})`,
+                      );
+                    }}
+                    onDeleteCustomSku={(sku) => {
+                      const { nextStock, removed } = removeCustomSku(stock, sku);
+                      if (!removed) return;
+                      setStockUndo({ prevStock: stock.map((s) => ({ ...s })) });
+                      setWasooliUndo(null);
+                      setStock(nextStock);
+                      setToast(`SKU removed: ${removed.sku}`);
+                    }}
+                    onResetStock={() => {
+                      setStockUndo({ prevStock: stock.map((s) => ({ ...s })) });
+                      setWasooliUndo(null);
+                      setStock(DEFAULT_STOCK.map((s) => ({ ...s })));
+                      setToast("Stock updated: Default kirana stock & rates reset ho gaye.");
+                    }}
+                    onDownloadDayCloseCsv={downloadDayCloseCsv}
+                    onDownloadDistributorCsv={downloadDistributorCsv}
+                    onCopyDistributorCsv={copyDistributorCsv}
+                  />
+                ) : filter === "khata" ? (
+                  <KhaataTab
+                    partyBalances={partyBalances}
+                    mtdSummary={mtdSummary}
+                    entries={entries}
+                    stock={stock}
+                    partyPhones={partyPhones}
+                    upiId={upiId}
+                    totalOutstanding={dailySummary.totalOutstanding}
+                    wasooliToday={dailySummary.wasooliToday}
+                    onRecordWasooli={handleRecordWasooli}
+                    onSavePartyPhone={(party, phone) => {
+                      persistPartyPhone(party, phone);
+                      setToast(`${party} ka phone number save ho gaya.`);
+                    }}
+                    onViewPartyEntries={(partyKey) => {
+                      setSelectedPartyKey(partyKey);
+                      setSubFilter("all");
+                      navigateTab("all");
+                    }}
+                    onOpenBill={handleOpenBill}
+                    onStartVoice={() => setAutoStartMicKey((k) => k + 1)}
+                  />
+                ) : filtered.length === 0 ? (
+                  <div className="flex flex-col items-center justify-center rounded-xl border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest/80 dark:bg-dark-surface-container-low/80 py-10 text-center">
+                    <div className="grid h-12 w-12 place-items-center rounded-full border border-light-primary/30 dark:border-dark-primary/40 bg-light-surface-variant dark:bg-dark-surface-container-high text-light-primary dark:text-dark-primary">
+                      <WaveIcon size={22} />
+                    </div>
+                    <p className="mt-3 text-base font-extrabold text-light-on-surface dark:text-dark-on-surface">
+                      Counter Ready
+                    </p>
+                    <p className="mt-1 max-w-xs text-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                      Box Mic dabake boliye — ya Ask AI se bill, khaata aur stock action chuniye.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="space-y-6">
+                    {todayEntries.length > 0 && (
+                      <section aria-label="Aaj ki entries" className="space-y-3">
+                        <div className="flex items-center justify-between border-b border-light-outline-variant dark:border-dark-outline-variant pb-1.5">
+                          <h3 className="text-xs font-extrabold uppercase tracking-wider text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                            Aaj
+                          </h3>
+                          <span className="text-xs font-bold text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                            {todayEntries.length}
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-2 lg:items-start">
+                          {todayEntries.map((entry) => (
+                            <EntryCard
+                              key={entry.id}
+                              entry={entry}
+                              stock={stock}
+                              isClarifying={entry.id === clarifyingEntryId}
+                              isHighlighted={entry.id === highlightedEntryId}
+                              partyPhone={partyPhones[(entry.party || "").trim().toLowerCase()] ?? ""}
+                              upiId={upiId}
+                              onUpdate={updateEntry}
+                              onDelete={deleteEntry}
+                              onConfirm={handleConfirmEntry}
+                              onClarify={handleClarifyEntry}
+                              onOpenBill={handleOpenBill}
+                              onAddBillToKhata={addBillToKhata}
+                              onToggleBillToKhata={handleToggleBillToKhata}
+                              onSetItemRate={(idx, price) => handleSetEntryItemRate(entry, idx, price)}
+                              onHoldDraft={handleHoldDraft}
+                              onSpeak={handleSpeakEntry}
+                              onQuickClarify={handleQuickClarify}
+                            />
+                          ))}
+                        </div>
+                      </section>
+                    )}
+                    {earlierEntries.length > 0 && (
+                      <section aria-label="Pichhle din ki entries" className="space-y-3">
+                        <div className="flex items-center justify-between border-b border-light-outline-variant dark:border-dark-outline-variant pb-1.5">
+                          <h3 className="text-xs font-extrabold uppercase tracking-wider text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                            Pichhle din
+                          </h3>
+                          <span className="text-xs font-bold text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                            {earlierEntries.length}
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-2 lg:items-start">
+                          {earlierEntries.map((entry) => (
+                            <EntryCard
+                              key={entry.id}
+                              entry={entry}
+                              stock={stock}
+                              isClarifying={entry.id === clarifyingEntryId}
+                              isHighlighted={entry.id === highlightedEntryId}
+                              partyPhone={partyPhones[(entry.party || "").trim().toLowerCase()] ?? ""}
+                              upiId={upiId}
+                              onUpdate={updateEntry}
+                              onDelete={deleteEntry}
+                              onConfirm={handleConfirmEntry}
+                              onClarify={handleClarifyEntry}
+                              onOpenBill={handleOpenBill}
+                              onAddBillToKhata={addBillToKhata}
+                              onToggleBillToKhata={handleToggleBillToKhata}
+                              onSetItemRate={(idx, price) => handleSetEntryItemRate(entry, idx, price)}
+                              onHoldDraft={handleHoldDraft}
+                              onSpeak={handleSpeakEntry}
+                              onQuickClarify={handleQuickClarify}
+                            />
+                          ))}
+                        </div>
+                      </section>
+                    )}
+                  </div>
+                )}
+              </div>
+            </section>
+          </div>
+        </div>
+
+        {/* 5. Ask AI Assistant Sheet (trigger placed cleanly in bottom dock Row 1 on mobile & header on desktop) */}
+        <AskAiSheet
+          open={askAiOpen}
+          onToggle={setAskAiOpen}
+          disabled={!mounted}
+          listening={listening}
+          parsing={status === "parsing"}
+          latestDraft={latestDraft}
+          latestConfirmed={latestConfirmed}
+          topPartyName={mtdSummary.customers[0]?.party ?? ""}
+          mtdBilling={mtdSummary.billingMtd}
+          mtdPartyCount={mtdSummary.customers.length}
+          monthLabel={mtdSummary.monthLabel || formatMtdMonthLabel()}
+          voiceAnswer={voiceAnswer}
+          askAiContext={askAiContext}
+          apiUrlPrefix=""
+          hideFloatingTrigger={true}
+          onRunCommand={(cmd) => void parseAndAdd(cmd)}
+          onAskAiAction={handleAskAiAction}
+          onStartVoice={() => setAutoStartMicKey((k) => k + 1)}
+          onNavigateTab={navigateTab}
+          onOpenAddSku={(prefillName) => {
+            navigateTab("stock");
+            setShowAddSku(true);
+            setNewSkuName(prefillName ?? "");
+            setNewSkuQty("");
+            setNewSkuPrice("");
+            setNewSkuUnit("kg");
+            setNewSkuError("");
+          }}
+          onSpeakAnswer={speakHinglishSummary}
+        />
+
+        {/* 6. Voice Cheat Sheet Modal */}
+        <VoiceCheatSheetModal
+          open={guideOpen}
+          onClose={() => setGuideOpen(false)}
+          onSpeakSample={(sample) => speakHinglishSummary(sample)}
+          onTrySample={(sample) => void parseAndAdd(sample)}
+          onStartVoice={() => setAutoStartMicKey((k) => k + 1)}
+        />
+
+        {/* 7. Fixed Toast with Stock / Wasooli Undo */}
+        {toast && (
+          <div
+            role="status"
+            aria-live="polite"
+            aria-atomic="true"
+            className="fixed bottom-[136px] left-1/2 z-50 flex w-[calc(100%-2rem)] max-w-md -translate-x-1/2 items-center justify-between gap-2 rounded-xl border-2 border-light-primary dark:border-dark-primary bg-light-inverse-surface dark:bg-dark-surface-container-highest px-4 py-3 text-sm font-semibold text-light-inverse-on-surface dark:text-dark-on-surface shadow-xl lg:bottom-6 print:hidden"
+          >
+            <span className="flex-1 text-center">{toast}</span>
+            {stockUndo &&
+              (toast.startsWith("Stock updated:") ||
+                toast.startsWith("Rate updated:") ||
+                toast.startsWith("SKU ")) && (
+                <button
+                  type="button"
+                  aria-label="Undo stock change"
+                  onClick={() => {
+                    setStock(stockUndo.prevStock);
+                    setStockUndo(null);
+                    setToast("Stock change wapas ho gaya.");
+                  }}
+                  className="min-h-[44px] shrink-0 rounded-full bg-light-secondary dark:bg-dark-secondary px-3.5 py-1.5 text-sm font-bold text-light-on-secondary dark:text-dark-on-secondary"
+                >
+                  Undo
                 </button>
               )}
+            {wasooliUndo && toast.includes("wasooli record ho gaya") && (
               <button
                 type="button"
-                onClick={() => speakHinglishSummary(voiceAnswer.answer)}
-                className="min-h-11 rounded-xl border border-saffron/40 bg-white px-4 py-2 text-sm font-bold text-saffronDeep hover:bg-[#FBF1E3]"
-              >
-                Speak
-              </button>
-              <button
-                type="button"
-                aria-label="Dismiss voice answer"
+                aria-label="Undo wasooli"
                 onClick={() => {
-                  setVoiceAnswer(null);
-                  setPendingMissingSku(null);
-                  setAwaitingStockSkuQuery(null);
+                  const next = entriesRef.current.filter((e) => e.id !== wasooliUndo.entryId);
+                  entriesRef.current = next;
+                  setEntries(next);
+                  setWasooliUndo(null);
+                  setToast(`${wasooliUndo.party} ki wasooli wapas (undo) ho gayi.`);
                 }}
-                className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-xl border border-line bg-white px-3 py-2 text-base text-inkSoft hover:text-ink"
+                className="min-h-[44px] shrink-0 rounded-full bg-light-secondary dark:bg-dark-secondary px-3.5 py-1.5 text-sm font-bold text-light-on-secondary dark:text-dark-on-secondary"
               >
-                ✕
+                Undo
               </button>
-            </div>
-          </div>
-        </section>
-      )}
-
-      {pendingWhatsAppConfirm && (
-        <section
-          role="region"
-          aria-label="Confirm WhatsApp contact"
-          className="mt-3.5 rounded-2xl border-2 border-[#2E6B2E] bg-[#F2F9F3] p-4 shadow-sm"
-        >
-          <p className="text-xs font-bold uppercase tracking-wider text-[#1E6B38]">
-            WhatsApp Bill Confirmation
-          </p>
-          <p className="mt-1 text-base font-extrabold text-ink">
-            {pendingWhatsAppConfirm.party}
-            {pendingWhatsAppConfirm.amount ? ` · ₹${pendingWhatsAppConfirm.amount}` : ""}
-          </p>
-          <div className="mt-3 flex flex-wrap items-end gap-2">
-            <div className="min-w-[180px] flex-1">
-              <label htmlFor="wa-contact-phone" className="block text-xs font-bold text-inkSoft">
-                Contact number (optional 10-digit WhatsApp mobile)
-              </label>
-              <input
-                id="wa-contact-phone"
-                type="tel"
-                inputMode="numeric"
-                value={pendingWhatsAppConfirm.phone}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  setPendingWhatsAppConfirm((prev) => (prev ? { ...prev, phone: val } : null));
-                }}
-                placeholder="10-digit number ya seedha confirm karein"
-                className="mt-1 min-h-11 w-full rounded-xl border border-line bg-white px-3 py-2 text-sm text-ink"
-              />
-            </div>
+            )}
             <button
               type="button"
-              onClick={() => openConfirmedWhatsApp(pendingWhatsAppConfirm)}
-              className="min-h-11 rounded-xl bg-[#1E6B38] px-4 py-2 text-sm font-bold text-white hover:opacity-90"
-            >
-              Confirm &amp; Open WhatsApp ↗
-            </button>
-            <button
-              type="button"
-              onClick={() => setPendingWhatsAppConfirm(null)}
-              className="min-h-11 rounded-xl border border-line bg-white px-3.5 py-2 text-sm font-bold text-ink hover:bg-[#F3EDE0]"
-            >
-              Cancel
-            </button>
-          </div>
-        </section>
-      )}
-
-      {blockedWhatsAppUrl && (
-        <div
-          role="status"
-          className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#B4DABF] bg-[#E5F3E8] px-4 py-2.5 text-sm font-semibold text-[#1E6B38]"
-        >
-          <span>Popup block hua — WhatsApp yahan se kholein:</span>
-          <div className="flex items-center gap-2">
-            <a
-              href={blockedWhatsAppUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={() => setBlockedWhatsAppUrl("")}
-              className="inline-flex min-h-11 items-center rounded-xl bg-[#1E6B38] px-4 py-2 text-sm font-bold text-white"
-            >
-              Open WhatsApp ↗
-            </a>
-            <button
-              type="button"
-              aria-label="Close WhatsApp link"
-              onClick={() => setBlockedWhatsAppUrl("")}
-              className="min-h-11 min-w-11 rounded-xl px-2 font-bold text-[#1E6B38]"
+              aria-label="Dismiss notification"
+              onClick={() => {
+                setStockUndo(null);
+                setWasooliUndo(null);
+                setToast("");
+              }}
+              className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-full px-2.5 py-1.5 text-base font-bold opacity-85 hover:opacity-100"
             >
               ×
             </button>
           </div>
-        </div>
-      )}
-
-      {/* Slim 3-Card Summary Strip */}
-      {hydrated && (
-        <section
-          aria-label="Aaj ka Hisaab"
-          className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3"
-        >
-          <div className="rounded-2xl border border-line bg-card px-4 py-3 shadow-sm">
-            <p className="text-sm font-semibold text-inkSoft">Aaj Billed</p>
-            <p className="mt-1 font-mono text-2xl font-extrabold text-ink">
-              ₹{dailySummary.salesBilledToday}
-            </p>
-          </div>
-          <div className="rounded-2xl border border-line bg-card px-4 py-3 shadow-sm">
-            <p className="text-sm font-semibold text-inkSoft">Aaj Udhaar</p>
-            <p className="mt-1 font-mono text-2xl font-extrabold text-saffronDeep">
-              ₹{dailySummary.creditToday}
-            </p>
-            <p className="text-sm font-medium text-inkSoft">
-              Kul Baki: <span className="font-mono font-bold text-ink">₹{dailySummary.totalOutstanding}</span>
-            </p>
-          </div>
-          <div className="rounded-2xl border border-line bg-card px-4 py-3 shadow-sm">
-            <p className="text-sm font-semibold text-inkSoft">Aaj Wasooli</p>
-            <p className="mt-1 font-mono text-2xl font-extrabold text-[#2E6B2E]">
-              ₹{dailySummary.wasooliToday}
-            </p>
-          </div>
-        </section>
-      )}
-
-      {/* Conditional 1-line Urgent Low-Stock Strip on Counter */}
-      {stockHydrated && lowStockItems.length > 0 && filter !== "stock" && (
-        <div
-          aria-label="Low stock alert"
-          className="mt-3 flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-saffron/70 bg-[#FBF1E3] px-4 py-3 text-sm"
-        >
-          <div className="flex flex-wrap items-center gap-2 font-semibold text-saffronDeep">
-            {lowStockItems.map((item) => (
-              <span key={item.sku}>
-                Low stock: {item.sku} ({item.quantity} {item.unit} bacha)
-              </span>
-            ))}
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <a
-              href={buildReorderWhatsAppUrl(lowStockItems)}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex min-h-11 items-center rounded-xl border border-[#B4DABF] bg-[#E5F3E8] px-3.5 py-2 text-sm font-bold text-[#1E6B38] hover:opacity-90"
-            >
-              Reorder on WhatsApp
-            </a>
-            <button
-              type="button"
-              onClick={() => setFilter("stock")}
-              className="min-h-11 rounded-xl border border-saffron/40 bg-white px-3.5 py-2 text-sm font-bold text-saffronDeep hover:bg-[#FFF9F1]"
-            >
-              Manage stock →
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* 3 Calm Passbook Tabs */}
-      <nav
-        role="tablist"
-        aria-label="Filter entries"
-        className="mt-5 grid grid-cols-1 gap-2 rounded-2xl border border-line bg-surface p-2 sm:grid-cols-3"
-      >
-        <button
-          type="button"
-          ref={(element) => { counterTabRefs.current.all = element; }}
-          id="counter-tab-all"
-          data-counter-tab="all"
-          role="tab"
-          aria-controls="counter-tabpanel"
-          aria-selected={filter === "all"}
-          tabIndex={filter === "all" ? 0 : -1}
-          onKeyDown={(event) => handleCounterTabKeyDown(event, "all")}
-          onClick={() => setFilter("all")}
-          className={[
-            "min-h-14 rounded-xl px-3 py-3 text-center text-base font-bold transition-all",
-            filter === "all"
-              ? "bg-card text-ink shadow-sm"
-              : "text-inkSoft hover:text-ink",
-          ].join(" ")}
-        >
-          Aaj ka Hisaab{hydrated && entries.length > 0 ? ` (${entries.length})` : ""}
-        </button>
-        <button
-          type="button"
-          ref={(element) => { counterTabRefs.current.khata = element; }}
-          id="counter-tab-khata"
-          data-counter-tab="khata"
-          role="tab"
-          aria-controls="counter-tabpanel"
-          aria-selected={filter === "khata"}
-          tabIndex={filter === "khata" ? 0 : -1}
-          onKeyDown={(event) => handleCounterTabKeyDown(event, "khata")}
-          onClick={() => setFilter("khata")}
-          className={[
-            "min-h-14 rounded-xl px-3 py-3 text-center text-base font-bold transition-all",
-            filter === "khata"
-              ? "bg-card text-ink shadow-sm"
-              : "text-inkSoft hover:text-ink",
-          ].join(" ")}
-        >
-          Customers (Khata)
-        </button>
-        <button
-          type="button"
-          ref={(element) => { counterTabRefs.current.stock = element; }}
-          id="counter-tab-stock"
-          data-counter-tab="stock"
-          role="tab"
-          aria-controls="counter-tabpanel"
-          aria-selected={filter === "stock"}
-          tabIndex={filter === "stock" ? 0 : -1}
-          onKeyDown={(event) => handleCounterTabKeyDown(event, "stock")}
-          onClick={() => setFilter("stock")}
-          className={[
-            "min-h-14 rounded-xl px-3 py-3 text-center text-base font-bold transition-all",
-            filter === "stock"
-              ? "bg-card text-ink shadow-sm"
-              : "text-inkSoft hover:text-ink",
-          ].join(" ")}
-        >
-          Stock &amp; Galla
-        </button>
-      </nav>
-
-      {/* Active Tab Content */}
-      <section
-        id="counter-tabpanel"
-        role="tabpanel"
-        tabIndex={0}
-        aria-labelledby={`counter-tab-${filter}`}
-        aria-label="Counter tab content"
-        className="mt-4"
-      >
-        {filter === "all" && (entries.length > 0 || selectedPartyKey) && (
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <h2 className="sr-only">Entries</h2>
-            <div className="flex flex-wrap items-center gap-2">
-              {(["all", "order", "ledger"] as const).map((sf) => (
-                <button
-                  key={sf}
-                  type="button"
-                  onClick={() => setSubFilter(sf)}
-                  className={[
-                    "min-h-11 rounded-full border px-4 py-2 text-sm font-bold transition-colors",
-                    subFilter === sf
-                      ? "border-ink bg-ink text-white"
-                      : "border-line bg-card text-inkSoft hover:text-ink",
-                  ].join(" ")}
-                >
-                  {sf === "all" ? "Sab" : sf === "order" ? "Orders" : "Udhaar / Wasooli"}
-                </button>
-              ))}
-            </div>
-            {selectedPartyKey && (
-              <span className="inline-flex items-center gap-1 rounded-full border border-saffron bg-[#FBF1E3] pl-3.5 pr-1 py-0.5 text-sm font-semibold text-saffronDeep">
-                <span>
-                  Party: {partyBalances.find((p) => p.partyKey === selectedPartyKey)?.party ?? selectedPartyKey}
-                </span>
-                <button
-                  type="button"
-                  aria-label="Clear party filter"
-                  onClick={() => setSelectedPartyKey(null)}
-                  className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-full text-base font-bold hover:opacity-75"
-                >
-                  ×
-                </button>
-              </span>
-            )}
-          </div>
         )}
-
-        {status === "parsing" && (
-          <div
-            role="status"
-            aria-label="Parsing draft"
-            className="mb-4 animate-pulse space-y-2 rounded-2xl border border-line bg-card p-4"
-          >
-            <div className="flex items-center justify-between">
-              <div className="h-4 w-28 rounded bg-[#EAE3D4]" />
-              <span className="text-xs font-medium text-inkSoft">Aapki baat samajh raha hoon…</span>
-            </div>
-            <div className="h-5 w-3/4 rounded bg-[#EFEAE0]" />
-            <div className="h-4 w-1/2 rounded bg-[#F3EDE0]" />
-          </div>
-        )}
-
-        {!hydrated ? null : filter === "stock" ? (
-          <div className="space-y-5">
-            {/* Stock Pulse + Rate Card inside Stock & Galla tab */}
-            {stockHydrated && (
-              <section
-                aria-label="Stock pulse"
-                className="rounded-2xl border border-line bg-card p-4 shadow-sm sm:p-5"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h2 className="text-base font-extrabold text-ink">Stock &amp; Rate Card</h2>
-                    <span className="rounded-full bg-surface px-2.5 py-0.5 text-xs font-semibold text-inkSoft">
-                      {stock.length} SKUs tracked
-                    </span>
-                    {lowStockItems.map((item) => (
-                      <span
-                        key={item.sku}
-                        className="rounded-full border border-saffron bg-[#FBF1E3] px-2.5 py-0.5 text-xs font-semibold text-saffronDeep"
-                      >
-                        Low stock: {item.sku} ({item.quantity} {item.unit} bacha)
-                      </span>
-                    ))}
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    {lowStockItems.length > 0 && (
-                      <a
-                        href={buildReorderWhatsAppUrl(lowStockItems)}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex min-h-11 items-center rounded-xl border border-[#2E6B2E]/30 bg-[#E5F0E4] px-3.5 py-2 text-sm font-bold text-[#2E6B2E] hover:opacity-90"
-                      >
-                        Reorder on WhatsApp
-                      </a>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setNewSkuName("");
-                        setNewSkuQty("");
-                        setNewSkuPrice("");
-                        setNewSkuUnit("kg");
-                        setNewSkuError("");
-                        setShowAddSku((v) => !v);
-                      }}
-                      className="min-h-11 rounded-xl border border-saffron/40 bg-[#FBF1E3] px-3.5 py-2 text-sm font-bold text-saffronDeep hover:bg-[#F5E1C7]"
-                    >
-                      {showAddSku ? "Close Add SKU" : "+ Add SKU"}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setStock(DEFAULT_STOCK.map((s) => ({ ...s })));
-                        setToast("Default kirana stock & rates reset ho gaye.");
-                      }}
-                      className="min-h-11 rounded-xl border border-line bg-surface px-3.5 py-2 text-sm font-bold text-ink hover:bg-[#F3EDE0]"
-                    >
-                      Reset stock
-                    </button>
-                  </div>
-                </div>
-
-                <p className="mt-2 text-sm text-inkSoft">
-                  Order confirm karne par stock automatically kam hota hai; rates edit karein ya
-                  boliye: “10 kg chawal stock mein add karo” ya “chawal ka stock 200 kg kar do”.
-                </p>
-
-                {showAddSku && (
-                  <form
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      const trimmedName = newSkuName.trim();
-                      const parsedQty = Number(newSkuQty);
-                      const parsedPrice = Number(newSkuPrice);
-                      if (
-                        !trimmedName ||
-                        newSkuQty.trim() === "" ||
-                        !Number.isFinite(parsedQty) ||
-                        parsedQty < 0 ||
-                        newSkuPrice.trim() === "" ||
-                        !Number.isFinite(parsedPrice) ||
-                        parsedPrice < 0
-                      ) {
-                        setNewSkuError("Item name, Qty aur Rate teeno bhariye.");
-                        return;
-                      }
-                      setStock((prev) =>
-                        addCustomSku(prev, {
-                          label: trimmedName,
-                          quantity: parsedQty,
-                          unit: newSkuUnit,
-                          unitPrice: parsedPrice,
-                        }),
-                      );
-                      setToast(`${trimmedName} SKU rate card mein add ho gaya.`);
-                      setNewSkuName("");
-                      setNewSkuQty("");
-                      setNewSkuPrice("");
-                      setNewSkuUnit("kg");
-                      setNewSkuError("");
-                      setShowAddSku(false);
-                    }}
-                    className="mt-3 grid grid-cols-1 gap-3 rounded-xl border border-line bg-surface p-3.5 text-sm sm:grid-cols-5"
-                  >
-                    <div className="sm:col-span-2">
-                      <label htmlFor="new-sku-name" className="block text-sm font-bold text-inkSoft">
-                        Item name
-                      </label>
-                      <input
-                        id="new-sku-name"
-                        type="text"
-                        aria-label="New SKU name"
-                        value={newSkuName}
-                        onChange={(e) => {
-                          setNewSkuName(e.target.value);
-                          setNewSkuError("");
-                        }}
-                        className="mt-1 min-h-11 w-full rounded-xl border border-line bg-white px-3 py-2 text-base text-ink"
-                      />
-                    </div>
-                    <div>
-                      <label htmlFor="new-sku-qty" className="block text-sm font-bold text-inkSoft">
-                        Qty
-                      </label>
-                      <input
-                        id="new-sku-qty"
-                        type="number"
-                        min="0"
-                        step="0.5"
-                        aria-label="New SKU quantity"
-                        value={newSkuQty}
-                        onChange={(e) => {
-                          setNewSkuQty(e.target.value);
-                          setNewSkuError("");
-                        }}
-                        className="mt-1 min-h-11 w-full rounded-xl border border-line bg-white px-3 py-2 text-base text-ink"
-                      />
-                    </div>
-                    <div>
-                      <label htmlFor="new-sku-rate" className="block text-sm font-bold text-inkSoft">
-                        Rate (₹)
-                      </label>
-                      <input
-                        id="new-sku-rate"
-                        type="number"
-                        min="0"
-                        aria-label="New SKU rate"
-                        value={newSkuPrice}
-                        onChange={(e) => {
-                          setNewSkuPrice(e.target.value);
-                          setNewSkuError("");
-                        }}
-                        className="mt-1 min-h-11 w-full rounded-xl border border-line bg-white px-3 py-2 text-base text-ink"
-                      />
-                    </div>
-                    <div className="flex items-end gap-2">
-                      <div className="w-20">
-                        <label htmlFor="new-sku-unit" className="block text-sm font-bold text-inkSoft">
-                          Unit
-                        </label>
-                        <input
-                          id="new-sku-unit"
-                          type="text"
-                          aria-label="New SKU unit"
-                          value={newSkuUnit}
-                          onChange={(e) => setNewSkuUnit(e.target.value)}
-                          className="mt-1 min-h-11 w-full rounded-xl border border-line bg-white px-3 py-2 text-base text-ink"
-                        />
-                      </div>
-                      <button
-                        type="submit"
-                        className="min-h-11 flex-1 rounded-xl bg-ink px-3 py-2 text-sm font-bold text-white"
-                      >
-                        Save
-                      </button>
-                    </div>
-                    {newSkuError && (
-                      <p role="alert" className="text-sm font-semibold text-[#A03325] sm:col-span-5">
-                        {newSkuError}
-                      </p>
-                    )}
-                  </form>
-                )}
-
-                <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-4">
-                  {stock.map((item) => {
-                    const isLow = item.quantity <= item.lowThreshold;
-                    return (
-                      <div
-                        key={item.sku}
-                        className={[
-                          "rounded-card border p-3.5 text-sm",
-                          isLow ? "border-saffron bg-[#FBF1E3]" : "border-line bg-surface",
-                        ].join(" ")}
-                      >
-                        <div className="flex items-center justify-between gap-1">
-                          <span className="font-bold text-ink">{item.sku}</span>
-                          {isLow && (
-                            <span className="rounded bg-saffron px-2 py-0.5 text-xs font-bold text-white">
-                              Low
-                            </span>
-                          )}
-                        </div>
-                        <p className="mt-1 text-base font-extrabold text-ink">
-                          {item.quantity} {item.unit}
-                        </p>
-                        <label className="mt-2 flex items-center gap-1.5 text-sm text-inkSoft">
-                          <span>₹</span>
-                          <input
-                            type="number"
-                            min="0"
-                            aria-label={`Rate ${item.sku}`}
-                            value={item.unitPrice}
-                            onChange={(e) => {
-                              const val = Number(e.target.value);
-                              setStock((prev) =>
-                                updateSkuPrice(prev, item.sku, Number.isFinite(val) ? val : 0),
-                              );
-                            }}
-                            className="min-h-11 w-20 rounded-xl border border-line bg-white px-2.5 py-2 font-mono text-base text-ink"
-                          />
-                          <span>/{item.unit}</span>
-                        </label>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setStock((prev) =>
-                              prev.map((s) =>
-                                s.sku === item.sku
-                                  ? { ...s, quantity: Number((s.quantity + 5).toFixed(3)) }
-                                  : s,
-                              ),
-                            );
-                            setToast(`${item.sku} mein +5 ${item.unit} add hua.`);
-                          }}
-                          className="mt-2.5 min-h-11 w-full rounded-xl border border-line bg-white px-3 py-2 text-sm font-bold text-ink hover:bg-[#F3EDE0]"
-                        >
-                          +5 {item.unit}
-                        </button>
-                      </div>
-                    );
-                  })}
-                </div>
-              </section>
-            )}
-
-            {/* Day Close & Distributor Exports */}
-            <div className="space-y-4 rounded-2xl border border-line bg-card p-5 shadow-sm">
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
-                <div>
-                  <h2 className="text-base font-extrabold uppercase tracking-wider text-ink">
-                    Aaj ka Galla Close ({dailySummary.todayIso})
-                  </h2>
-                  <p className="mt-1 text-sm text-inkSoft">
-                    {dailySummary.confirmedCount} confirmed entries ({dailySummary.ordersCount} orders) •{" "}
-                    Low stock alerts: {dailySummary.lowStockCount}
-                  </p>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    onClick={downloadDayCloseCsv}
-                    className="min-h-11 rounded-xl bg-ink px-4 py-2.5 text-sm font-bold text-white hover:opacity-90"
-                  >
-                    Download Day Close CSV
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => window.print()}
-                    className="min-h-11 rounded-xl border border-line bg-surface px-4 py-2.5 text-sm font-bold text-ink hover:bg-[#F3EDE0]"
-                  >
-                    Print Day Register
-                  </button>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-4">
-                <div className="rounded-xl border border-line bg-surface p-3.5">
-                  <p className="text-sm text-inkSoft">Total Sales Billed</p>
-                  <p className="mt-1 font-mono text-xl font-extrabold text-ink">
-                    ₹{dailySummary.salesBilledToday}
-                  </p>
-                </div>
-                <div className="rounded-xl border border-line bg-surface p-3.5">
-                  <p className="text-sm text-inkSoft">Total Udhaar Given</p>
-                  <p className="mt-1 font-mono text-xl font-extrabold text-saffronDeep">
-                    ₹{dailySummary.creditToday}
-                  </p>
-                </div>
-                <div className="rounded-xl border border-line bg-surface p-3.5">
-                  <p className="text-sm text-inkSoft">Total Wasooli</p>
-                  <p className="mt-1 font-mono text-xl font-extrabold text-[#2E6B2E]">
-                    ₹{dailySummary.wasooliToday}
-                  </p>
-                </div>
-                <div className="rounded-xl border border-line bg-surface p-3.5">
-                  <p className="text-sm text-inkSoft">Net Udhaar Pending</p>
-                  <p className="mt-1 font-mono text-xl font-extrabold text-ink">
-                    ₹{dailySummary.totalOutstanding}
-                  </p>
-                </div>
-              </div>
-
-              {confirmedOrderItemsCount > 0 && (
-                <div className="flex flex-wrap items-center gap-2 border-t border-line pt-3">
-                  <button
-                    type="button"
-                    onClick={downloadDistributorCsv}
-                    className="min-h-11 rounded-xl border border-line bg-surface px-4 py-2.5 text-sm font-bold text-ink hover:bg-[#F3EDE0]"
-                  >
-                    Distributor Order Sheet (CSV)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={copyDistributorCsv}
-                    className="min-h-11 rounded-xl border border-line bg-white px-4 py-2.5 text-sm font-bold text-inkSoft hover:bg-[#F3EDE0]"
-                  >
-                    Copy CSV
-                  </button>
-                </div>
-              )}
-
-              {dailySummary.todayConfirmed.length > 0 ? (
-                <div className="space-y-2 pt-1">
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-inkSoft">
-                    Confirmed Entries Today
-                  </h3>
-                  <ul className="divide-y divide-line rounded-xl border border-line bg-surface text-xs">
-                    {dailySummary.todayConfirmed.map((e) => {
-                      const billTotal =
-                        e.type === "order" ? (dailySummary.billTotalsById[e.id] ?? 0) : 0;
-                      return (
-                        <li
-                          key={e.id}
-                          className="flex flex-wrap items-center justify-between gap-2 px-3 py-2"
-                        >
-                          <span className="font-semibold text-ink">{e.party || "Cash Customer"}</span>
-                          <span className="text-inkSoft">
-                            {e.items.length > 0
-                              ? e.items.map((it) => `${it.quantity} ${it.unit} ${it.product}`).join(", ")
-                              : e.ledgerAction === "payment_received"
-                                ? "Wasooli"
-                                : "Udhaar"}
-                          </span>
-                          <span className="font-mono font-bold text-ink">
-                            {e.amount !== null
-                              ? `₹${e.amount}`
-                              : billTotal > 0
-                                ? `₹${billTotal} (Bill)`
-                                : "—"}
-                          </span>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </div>
-              ) : (
-                <p className="text-sm text-inkSoft">Aaj abhi koi confirmed entry record nahi hui hai.</p>
-              )}
-            </div>
-          </div>
-        ) : filter === "khata" ? (
-          <div>
-            <h2 className="mb-3 text-lg font-extrabold text-ink">Khata (Parties)</h2>
-            {partyBalances.length === 0 ? (
-              <div className="rounded-2xl border border-dashed border-line bg-card p-8 text-center">
-                <p className="text-base font-bold text-ink">
-                  Abhi kisi party ka confirmed khata nahi hai.
-                </p>
-                <p className="mt-1 text-sm text-inkSoft">
-                  Udhaar ya wasooli entry confirm karne par party-wise net balance yahan dikhega.
-                </p>
-              </div>
-            ) : (
-              <div className="space-y-3">
-                {partyBalances.map((summary) => (
-                  <article
-                    key={summary.partyKey}
-                    aria-label={`Khata summary for ${summary.party}`}
-                    className="rounded-2xl border border-line bg-card p-4 shadow-sm"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <h3 className="text-base font-extrabold text-ink">{summary.party}</h3>
-                        <p className="mt-0.5 text-sm text-inkSoft">
-                          Udhaar diya: ₹{summary.creditTotal} • Wasooli: ₹{summary.paidTotal} •{" "}
-                          {summary.entryCount} confirmed
-                        </p>
-                      </div>
-                      <span
-                        className={[
-                          "rounded-full px-3 py-1 text-sm font-bold",
-                          summary.netBalance > 0
-                            ? "bg-[#FBF1E3] text-saffronDeep"
-                            : summary.netBalance === 0
-                              ? "bg-[#E5F0E4] text-[#2E6B2E]"
-                              : "bg-[#EEF3EC] text-ink",
-                        ].join(" ")}
-                      >
-                        {summary.netBalance > 0
-                          ? `₹${summary.netBalance} baki`
-                          : summary.netBalance === 0
-                            ? "Settled"
-                            : `₹${Math.abs(summary.netBalance)} advance`}
-                      </span>
-                    </div>
-                    <div className="mt-3 flex flex-wrap gap-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSelectedPartyKey(summary.partyKey);
-                          setSubFilter("all");
-                          setFilter("all");
-                        }}
-                        className="min-h-11 rounded-xl border border-line bg-surface px-4 py-2 text-sm font-bold text-ink hover:bg-[#F3EDE0]"
-                      >
-                        Entries dekhein
-                      </button>
-                      {summary.netBalance > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEntries((prev) => {
-                              const current = computePartyBalances(prev).find(
-                                (p) => p.partyKey === summary.partyKey,
-                              );
-                              if (!current || current.netBalance <= 0) {
-                                return prev;
-                              }
-                              const wasooli = buildWasooliEntry(
-                                current.party || summary.party,
-                                current.netBalance,
-                              );
-                              return [wasooli, ...prev];
-                            });
-                            setToast(`${summary.party} ka ₹${summary.netBalance} wasooli record ho gaya.`);
-                          }}
-                          className="min-h-11 rounded-xl bg-ink px-4 py-2 text-sm font-bold text-white hover:opacity-90"
-                        >
-                          Wasooli record karo
-                        </button>
-                      )}
-                      <a
-                        href={buildKhataWhatsAppUrl(summary)}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex min-h-11 items-center rounded-xl border border-[#B4DABF] bg-[#E5F3E8] px-4 py-2 text-sm font-bold text-[#1E6B38] hover:opacity-90"
-                      >
-                        WhatsApp pe bhejein
-                      </a>
-                    </div>
-                  </article>
-                ))}
-              </div>
-            )}
-          </div>
-        ) : filtered.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-line bg-card p-8 text-center">
-            <p className="text-base font-bold text-ink">Abhi koi entry nahi hai.</p>
-            <p className="mt-1 text-sm text-inkSoft">
-              Mic dabaake boliye — ‘3 packet surf Gupta store ko bhej do’ — entry yahan dikhegi.
-            </p>
-          </div>
-        ) : (
-          <div className="space-y-6">
-            {todayEntries.length > 0 && (
-              <section aria-label="Aaj ki entries" className="space-y-3">
-                <div className="flex items-center justify-between border-b border-line pb-1.5">
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-inkSoft">Aaj</h3>
-                  <span className="text-xs font-semibold text-inkSoft">{todayEntries.length}</span>
-                </div>
-                <div className="space-y-3.5">
-                  {todayEntries.map((entry) => (
-                    <EntryCard
-                      key={entry.id}
-                      entry={entry}
-                      stock={stock}
-                      isClarifying={entry.id === clarifyingEntryId}
-                      isHighlighted={entry.id === highlightedEntryId}
-                      onUpdate={updateEntry}
-                      onDelete={deleteEntry}
-                      onConfirm={handleConfirmEntry}
-                      onClarify={handleClarifyEntry}
-                      onOpenBill={handleOpenBill}
-                      onAddBillToKhata={addBillToKhata}
-                      onSpeak={handleSpeakEntry}
-                      onQuickClarify={handleQuickClarify}
-                    />
-                  ))}
-                </div>
-              </section>
-            )}
-            {earlierEntries.length > 0 && (
-              <section aria-label="Pichhle din ki entries" className="space-y-3">
-                <div className="flex items-center justify-between border-b border-line pb-1.5">
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-inkSoft">
-                    Pichhle din
-                  </h3>
-                  <span className="text-xs font-semibold text-inkSoft">{earlierEntries.length}</span>
-                </div>
-                <div className="space-y-3.5">
-                  {earlierEntries.map((entry) => (
-                    <EntryCard
-                      key={entry.id}
-                      entry={entry}
-                      stock={stock}
-                      isClarifying={entry.id === clarifyingEntryId}
-                      isHighlighted={entry.id === highlightedEntryId}
-                      onUpdate={updateEntry}
-                      onDelete={deleteEntry}
-                      onConfirm={handleConfirmEntry}
-                      onClarify={handleClarifyEntry}
-                      onOpenBill={handleOpenBill}
-                      onAddBillToKhata={addBillToKhata}
-                      onSpeak={handleSpeakEntry}
-                      onQuickClarify={handleQuickClarify}
-                    />
-                  ))}
-                </div>
-              </section>
-            )}
-          </div>
-        )}
-      </section>
-
-      {toast && (
-        <div
-          role="status"
-          aria-live="polite"
-          aria-atomic="true"
-          className="fixed bottom-4 left-1/2 z-50 flex w-[calc(100%-2rem)] max-w-md -translate-x-1/2 items-center justify-between gap-2 rounded-card bg-ink px-4 py-3 text-sm font-semibold text-white shadow-lg print:hidden"
-        >
-          <span className="flex-1 text-center">{toast}</span>
-          {stockUndo &&
-            (toast.startsWith("Stock updated:") ||
-              toast.startsWith("Rate updated:") ||
-              toast.startsWith("SKU ")) && (
-            <button
-              type="button"
-              aria-label="Undo stock change"
-              onClick={() => {
-                setStock(stockUndo.prevStock);
-                setStockUndo(null);
-                setToast("Stock change wapas ho gaya.");
-              }}
-              className="min-h-11 shrink-0 rounded-xl bg-saffron px-3 py-1.5 text-sm font-bold text-white hover:bg-saffronDeep"
-            >
-              Undo
-            </button>
-          )}
-          <button
-            type="button"
-            aria-label="Dismiss notification"
-            onClick={() => {
-              setStockUndo(null);
-              setToast("");
-            }}
-            className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-xl px-2.5 py-1.5 text-base font-bold text-white/80 hover:bg-white/10 hover:text-white"
-          >
-            ×
-          </button>
-        </div>
-      )}
       </div>
 
       {billEntry && (
@@ -3193,6 +3789,12 @@ export default function Home() {
           entry={billEntry}
           bill={computeOrderBill(billEntry.items, stock)}
           shopName={shopName}
+          shopLogo={shopLogo}
+          shopPhone={shopPhone}
+          shopAddress={shopAddress}
+          upiId={upiId}
+          partyPhone={partyPhones[(billEntry.party || "").trim().toLowerCase()] ?? ""}
+          previousBalance={billPreviousBalance}
           onClose={() => setBillEntryId(null)}
         />
       )}

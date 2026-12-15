@@ -247,8 +247,8 @@ async function runVoiceKiranaWorkflowChecks() {
     await answerRegion.getByRole("button", { name: /\+ Add .*poha.*SKU/i }).waitFor({ timeout: 5000 });
     await input.fill("10 kg rate 45");
     await submitBtn.click();
-    await page.getByRole("tab", { name: /Stock & Galla/i }).click();
-    await page.getByRole("tabpanel", { name: /Stock & Galla/i }).getByText("poha", { exact: true }).waitFor({ timeout: 5000 });
+    await page.getByRole("tab", { name: /^Stock$/i }).click();
+    await page.getByRole("tabpanel", { name: /^Stock$/i }).getByText("poha", { exact: true }).waitFor({ timeout: 5000 });
     console.log("PASS  UI Unlisted SKU check offers & saves voice SKU qty + rate");
 
     // 4. Voice rate change + voice SKU delete + Undo
@@ -262,11 +262,11 @@ async function runVoiceKiranaWorkflowChecks() {
       return panel && !Array.from(panel.querySelectorAll("span")).some((s) => s.textContent?.trim() === "poha");
     });
     await page.getByRole("button", { name: "Undo stock change" }).click();
-    await page.getByRole("tabpanel", { name: /Stock & Galla/i }).getByText("poha", { exact: true }).waitFor({ timeout: 5000 });
+    await page.getByRole("tabpanel", { name: /^Stock$/i }).getByText("poha", { exact: true }).waitFor({ timeout: 5000 });
     console.log("PASS  UI Voice price update, SKU deletion, and Undo work");
 
     // 5. Oral clarify prompt speaks without handsFree + voice "confirm" confirms draft
-    await page.getByRole("tab", { name: /Aaj ka Hisaab/i }).click();
+    await page.getByRole("tab", { name: /^Hisaab$/i }).click();
     await page.evaluate(() => {
       window.__spokenM6 = [];
     });

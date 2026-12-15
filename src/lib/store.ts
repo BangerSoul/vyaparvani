@@ -1,5 +1,8 @@
 import type { ParsedEntry, EntryItem, LedgerAction } from "./schema";
 import type { StockDeduction, StockItem } from "./inventory";
+import { IDB_STORES, idbReplaceAll } from "./local-db";
+
+export type EntryMode = "local" | "model";
 
 export type Entry = {
   id: string;
@@ -17,7 +20,8 @@ export type Entry = {
   missing: string[];
   clarification: string;
   source: string; // original utterance
-  mode: "demo" | "model";
+  /** Runtime always normalizes legacy "demo" to "local"; "demo" remains in the union only until Slices C/D update callers. */
+  mode: "local" | "model" | "demo";
   stockDeducted?: boolean;
   stockDeductions?: StockDeduction[];
   edited?: boolean;
@@ -148,7 +152,12 @@ export function findCanonicalPartyName(
   return trimmed;
 }
 
-export function toDraft(parsed: ParsedEntry, source: string, mode: "demo" | "model"): Entry {
+export function toDraft(
+  parsed: ParsedEntry,
+  source: string,
+  mode: "local" | "model" | "demo",
+): Entry {
+  const normalizedMode: EntryMode = mode === "model" ? "model" : "local";
   return {
     id: newId(),
     createdAt: new Date().toISOString(),
@@ -166,7 +175,7 @@ export function toDraft(parsed: ParsedEntry, source: string, mode: "demo" | "mod
     missing: Array.isArray(parsed.missing) ? parsed.missing : [],
     clarification: parsed.clarification,
     source,
-    mode,
+    mode: normalizedMode,
     ...(parsed.billToKhata ? { billToKhata: true } : {}),
     ...(parsed.balanceFrom !== undefined ? { balanceFrom: parsed.balanceFrom } : {}),
     ...(parsed.balanceTarget !== undefined ? { balanceTarget: parsed.balanceTarget } : {}),
@@ -189,7 +198,7 @@ export function buildWasooliEntry(party: string, amount: number): Entry {
     missing: [],
     clarification: "",
     source: `${party.trim()} se ₹${amount} wasooli record`,
-    mode: "demo",
+    mode: "local",
   };
 }
 
@@ -327,7 +336,7 @@ function normalizeEntry(raw: unknown): Entry | null {
       : [],
     clarification: typeof e.clarification === "string" ? e.clarification : "",
     source: typeof e.source === "string" ? e.source : "",
-    mode: e.mode === "model" ? "model" : "demo",
+    mode: e.mode === "model" ? "model" : "local",
     ...(typeof e.stockDeducted === "boolean" ? { stockDeducted: e.stockDeducted } : {}),
     ...(stockDeductions && stockDeductions.length > 0 ? { stockDeductions } : {}),
     ...(typeof e.edited === "boolean" ? { edited: e.edited } : {}),
@@ -404,6 +413,7 @@ export class LocalStorageAdapter implements StorageAdapter {
     if (typeof window === "undefined") return false;
     try {
       localStorage.setItem(this.storageKey, JSON.stringify(entries));
+      void idbReplaceAll(IDB_STORES.entries, entries);
       return true;
     } catch (err: unknown) {
       console.warn("Failed to save entries to localStorage:", err);

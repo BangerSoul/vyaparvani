@@ -195,6 +195,8 @@ export const storedItemsSchema = z.preprocess(
   z.array(storedItemSchema),
 );
 
+export type EntryMode = "local" | "model";
+
 export const storedEntrySchema = z.object({
   id: nullableString("").transform((v) => v.trim().slice(0, 80)),
   createdAt: nullableString(""),
@@ -234,9 +236,10 @@ export const storedEntrySchema = z.object({
   ),
   clarification: nullableString("").transform((v) => v.slice(0, 240)),
   source: nullableString("").transform((v) => v.slice(0, 500)),
+  // Normalize any legacy "demo" string in incoming/stored records cleanly to "local".
   mode: z.preprocess(
-    (v) => (v === "model" || v === "demo" ? v : undefined),
-    z.enum(["demo", "model"]).default("demo"),
+    (v) => (v === "model" ? "model" : v === "local" || v === "demo" ? "local" : undefined),
+    z.enum(["local", "model"]).default("local"),
   ),
   stockDeducted: optionalBoolean(),
   stockDeductions: z.preprocess(
@@ -269,7 +272,7 @@ export const storedStockItemSchema = z.object({
   unitPrice: z.preprocess(nonNegativeOrZero, z.number().nonnegative().default(0)),
 });
 
-// Trade glossary used in the model prompt and mirrored by the demo parser.
+// Trade glossary used in the model prompt and mirrored by the local NLU engine.
 export const GLOSSARY = `
 Units and trade terms (Hinglish / Hindi / Indian regional):
 - kg, kgs, kilo = kilogram

@@ -26,17 +26,18 @@ await test("REC-13: html[lang='hi-Latn'], zero BYOK UI in Settings diagnostics, 
     const lang = await page.locator("html").getAttribute("lang");
     assert.equal(lang, "hi-Latn");
 
-    // 2. Settings holds Voice & counter diagnostics with fallback status and zero BYOK inputs
-    await page.getByRole("button", { name: "Settings" }).click();
+    // 2. Setup holds Voice & counter diagnostics with fallback status and zero BYOK inputs
+    await page.getByRole("tab", { name: /^Setup$/i }).click();
     await page.getByText("Voice & counter diagnostics").click();
     await page.getByText("Whisper fallback status").waitFor({ timeout: 10000 });
     await page.getByText("Offline fallback status").waitFor({ timeout: 10000 });
     assert.equal(await page.locator("#api-key").count(), 0);
     assert.equal(await page.evaluate(() => sessionStorage.getItem("vyaparvani.key")), null);
+    await page.getByRole("tab", { name: /^Hisaab$/i }).click();
 
     // 3. Voice controls (auto-dictation active without gate) + compact box OK button + clarify/cancel + mixed entry
     await page.getByRole("button", { name: "More voice options" }).click();
-    await page.getByText("Voice & Wispr dictation: Auto-active").waitFor({ timeout: 5000 });
+    await page.getByText("Voice & keyboard dictation: Auto-active").waitFor({ timeout: 5000 });
 
     const input = page.locator("#typed");
     const submitBtn = page.getByRole("button", { name: "OK", exact: true });
@@ -93,7 +94,7 @@ await test("REC-13: html[lang='hi-Latn'], zero BYOK UI in Settings diagnostics, 
         missing: [],
         clarification: "",
         source: "10 kg atta Purana store ko bhej do",
-        mode: "demo",
+        mode: "local",
       });
       localStorage.setItem("vyaparvani.entries.v1", JSON.stringify(list));
     });
@@ -102,8 +103,8 @@ await test("REC-13: html[lang='hi-Latn'], zero BYOK UI in Settings diagnostics, 
     await page.locator("h3", { hasText: "Aaj" }).waitFor({ timeout: 5000 });
     await page.locator("h3", { hasText: "Pichhle din" }).waitFor({ timeout: 5000 });
 
-    // On Customers (Khata) tab, h2 updates to Khata (Parties) and Aaj/Pichhle din do not show
-    await page.getByRole("tab", { name: /Customers \(Khata\)/i }).click();
+    // On Khaata tab, h2 updates to Khata (Parties) & MTD and Aaj/Pichhle din do not show
+    await page.getByRole("tab", { name: /^Khaata$/i }).click();
     await page.locator("h2", { hasText: "Khata (Parties)" }).waitFor({ timeout: 5000 });
     assert.equal(await page.locator("h3", { hasText: "Pichhle din" }).count(), 0);
   } finally {
@@ -118,12 +119,13 @@ await test("REC-13: edited?: boolean & No-edit accuracy KPI pill (clarify stays 
     const page = await context.newPage();
     await page.goto(base, { waitUntil: "networkidle" });
 
-    await page.getByRole("button", { name: "Settings" }).click();
+    await page.getByRole("tab", { name: /^Setup$/i }).click();
     await page.getByText("Voice & counter diagnostics").click();
     const kpi = page.getByLabel("No-edit accuracy");
     await kpi.waitFor({ timeout: 10000 });
     assert.equal((await kpi.innerText()).trim(), "No-edit accuracy: —");
 
+    await page.getByRole("tab", { name: /^Hisaab$/i }).click();
     const input = page.locator("#typed");
     const submitBtn = page.getByRole("button", { name: "OK", exact: true });
 
@@ -134,9 +136,12 @@ await test("REC-13: edited?: boolean & No-edit accuracy KPI pill (clarify stays 
     await guptaCard.waitFor({ timeout: 10000 });
     await guptaCard.getByRole("button", { name: "Confirm & save" }).click();
     await guptaCard.getByText("✓ Saved", { exact: false }).waitFor({ timeout: 5000 });
-    assert.equal((await kpi.innerText()).trim(), "No-edit accuracy: 100% (1/1)");
+    await page.getByRole("tab", { name: /^Setup$/i }).click();
+    await page.getByText("Voice & counter diagnostics").click();
+    assert.equal((await page.getByLabel("No-edit accuracy").innerText()).trim(), "No-edit accuracy: 100% (1/1)");
 
     // 2nd entry: guided inline clarification + confirm must NOT count as edited -> 100% (2/2)
+    await page.getByRole("tab", { name: /^Hisaab$/i }).click();
     await input.fill("chawal bhej do");
     await submitBtn.click();
     const clarifyCard = page.locator("article", { hasText: "Ye entry pakki nahi hai" }).first();
@@ -148,9 +153,12 @@ await test("REC-13: edited?: boolean & No-edit accuracy KPI pill (clarify stays 
     await vermaCard.waitFor({ timeout: 10000 });
     await vermaCard.getByRole("button", { name: "Confirm & save" }).click();
     await vermaCard.getByText("✓ Saved", { exact: false }).waitFor({ timeout: 5000 });
-    assert.equal((await kpi.innerText()).trim(), "No-edit accuracy: 100% (2/2)");
+    await page.getByRole("tab", { name: /^Setup$/i }).click();
+    await page.getByText("Voice & counter diagnostics").click();
+    assert.equal((await page.getByLabel("No-edit accuracy").innerText()).trim(), "No-edit accuracy: 100% (2/2)");
 
     // 3rd entry: manual Edit -> Save edits -> Confirm -> edited: true -> 67% (2/3)
+    await page.getByRole("tab", { name: /^Hisaab$/i }).click();
     await input.fill("Sharma kirana se 300 wasooli");
     await submitBtn.click();
     const sharmaCard = page.locator("article", { hasText: "Sharma Kirana" }).first();
@@ -163,11 +171,13 @@ await test("REC-13: edited?: boolean & No-edit accuracy KPI pill (clarify stays 
     await editedCard.waitFor({ timeout: 5000 });
     await editedCard.getByRole("button", { name: "Confirm & save" }).click();
     await editedCard.getByText("✓ Saved", { exact: false }).waitFor({ timeout: 5000 });
-    assert.equal((await kpi.innerText()).trim(), "No-edit accuracy: 67% (2/3)");
+    await page.getByRole("tab", { name: /^Setup$/i }).click();
+    await page.getByText("Voice & counter diagnostics").click();
+    assert.equal((await page.getByLabel("No-edit accuracy").innerText()).trim(), "No-edit accuracy: 67% (2/3)");
 
     // Reload and verify edited?: boolean & KPI persist via normalizeEntry()
     await page.reload({ waitUntil: "networkidle" });
-    await page.getByRole("button", { name: "Settings" }).click();
+    await page.getByRole("tab", { name: /^Setup$/i }).click();
     await page.getByText("Voice & counter diagnostics").click();
     await page.getByLabel("No-edit accuracy").waitFor({ timeout: 10000 });
     assert.equal((await page.getByLabel("No-edit accuracy").innerText()).trim(), "No-edit accuracy: 67% (2/3)");
@@ -390,11 +400,12 @@ await test("P0-3: Mute toggle persists vv.muted, confirm speaks summary once, Su
     });
 
     await page.goto(base, { waitUntil: "networkidle" });
-    await page.getByRole("button", { name: "Settings" }).click();
+    await page.getByRole("tab", { name: /^Setup$/i }).click();
     const muteBtn = page.getByRole("button", { name: "Mute sound" });
     await muteBtn.waitFor({ timeout: 5000 });
     assert.equal(await muteBtn.getAttribute("aria-pressed"), "false");
 
+    await page.getByRole("tab", { name: /^Hisaab$/i }).click();
     await page.locator("#typed").fill("5 kg chawal Gupta store ko bhej do");
     await page.getByRole("button", { name: "OK", exact: true }).click();
     const card = page.locator("article", { hasText: "Gupta Store" }).first();
@@ -410,18 +421,20 @@ await test("P0-3: Mute toggle persists vv.muted, confirm speaks summary once, Su
     assert.equal(await page.evaluate(() => window.__spoken.length), 2);
 
     // Mute toggle persists across reload and silences confirms
-    await muteBtn.click();
+    await page.getByRole("tab", { name: /^Setup$/i }).click();
+    await page.getByRole("button", { name: "Mute sound" }).click();
     const unmuteBtn = page.getByRole("button", { name: "Unmute sound" });
     await unmuteBtn.waitFor({ timeout: 5000 });
     assert.equal(await page.evaluate(() => localStorage.getItem("vv.muted")), "true");
 
     await page.reload({ waitUntil: "networkidle" });
-    await page.getByRole("button", { name: "Settings" }).click();
+    await page.getByRole("tab", { name: /^Setup$/i }).click();
     await page.getByRole("button", { name: "Unmute sound" }).waitFor({ timeout: 5000 });
     await page.evaluate(() => {
       window.__spoken = [];
     });
 
+    await page.getByRole("tab", { name: /^Hisaab$/i }).click();
     await page.locator("#typed").fill("Sharma kirana se 300 wasooli");
     await page.getByRole("button", { name: "OK", exact: true }).click();
     const card2 = page.locator("article", { hasText: "Sharma Kirana" }).first();
@@ -432,14 +445,14 @@ await test("P0-3: Mute toggle persists vv.muted, confirm speaks summary once, Su
   }
 });
 
-await test("Dictation auto-processes without ticking Wispr checkbox, while slow manual typing waits for OK", async () => {
+await test("Dictation auto-processes cleanly, while slow manual typing waits for OK", async () => {
   const browser = await launchBrowser();
   try {
     const context = await browser.newContext({ viewport: { width: 1024, height: 900 } });
     const page = await context.newPage();
     await page.goto(base, { waitUntil: "networkidle" });
 
-    // 1. Dictation/Wispr burst into #typed without touching More voice options or clicking OK
+    // 1. Dictation burst into #typed without touching More voice options or clicking OK
     const input = page.locator("#typed");
     await input.fill("2 kg dal Patel mart ko bhej do");
     await page.locator("article", { hasText: "Patel Mart" }).first().waitFor({ timeout: 5000 });

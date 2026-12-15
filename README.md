@@ -1,239 +1,161 @@
-<div align="center">
-
 # VyaparVani
 
-### **Bolo, samajh gaya, likh diya.**
+**Voice-first 7-language counter ledger, billing, stock, and Khata assistant for India's neighbourhood stores — engineered with a real local fallback stack (NLU + ASR queue + SQLite/IndexedDB + Ask AI), Stitch Warm Ledger UI (Light & Dark Mode), Held Parallel Bills, ISO 18004 UPI QR Billing, and an Atlassian Forge + Rovo Desk.**
 
-*A voice-first kirana counter OS for India — speak naturally in Hinglish, Hindi, Kannada, Tamil, Telugu, Marathi, or English to capture billed orders, Khata balances, stock, and branded Kaccha Bills with minimal typing.*
-
-[![CI](https://github.com/BangerSoul/vyaparvani/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/BangerSoul/vyaparvani/actions/workflows/ci.yml)
-![Next.js 15](https://img.shields.io/badge/Next.js-15-1F2A24?style=flat-square&logo=nextdotjs&logoColor=white)
-![TypeScript](https://img.shields.io/badge/TypeScript-5.8-2F6F5E?style=flat-square&logo=typescript&logoColor=white)
-![Golden Eval](https://img.shields.io/badge/Parser_Eval-96%2F96_Exact--Match-C7660A?style=flat-square)
-![Docker](https://img.shields.io/badge/Docker-Standalone_%7C_Offline_Ready-2F6F5E?style=flat-square&logo=docker&logoColor=white)
-
-[**Live App**](https://vyaparvani-iota.vercel.app) · [**Quick Start**](#quick-start) · [**Verification & CI**](#golden-eval--ci-verification) · [**Eval & Latency**](#audio-eval-evalaudio) · [**Known Limitations**](#known-limitations)
-
-<br />
-
-![VyaparVani Counter Walkthrough](docs/hero.gif)
-
-</div>
+![VyaparVani Golden Eval](https://img.shields.io/badge/Local%20NLU%20Eval-96%2F96%20Exact-14532D)
+![Audio Eval](https://img.shields.io/badge/Audio%20Pipeline-6%2F6%20Scripts%20%28Synthetic%29-14532D)
+![Languages](https://img.shields.io/badge/Languages-7%20Indian%20Scripts-9A3412)
+![Browser E2E](https://img.shields.io/badge/Playwright%20Suites-12%2F12%20Green-14532D)
+![Zero Key Boot](https://img.shields.io/badge/Zero--Key%20Local%20Mode-Docker%20Ready-1C1917)
 
 ---
 
-## Why VyaparVani
+## Judges — Start Here
 
-India's 13 million neighborhood kirana stores still hold ~88% of grocery retail, yet run on paper notebooks and memory because form-heavy POS apps interrupt customers waiting at the counter.
+- **What it is:** VyaparVani lets a kirana merchant speak naturally in Hinglish, Hindi, Kannada, Tamil, Telugu, Marathi, or Indian English (`"5 kg chawal Gupta store ko bhej do"`, `"Aur 2 kilo chini add kar do"`, `"Sameer bhai ka udhaar 49000 se 20000 kar do"`) and converts speech into **review-first draft cards**, **party-level Khata balances**, **stock deductions with 1-tap Undo**, **Ask AI inventory/ledger answers**, and **UPI QR + 58mm/80mm thermal / 1520px PNG Kaccha Bills** — with **zero mandatory cloud API keys**.
+- **One command to run locally (Zero API keys needed):**
+  ```bash
+  docker compose up --build
+  # Or run directly with Node 22+:
+  npm ci && npm run build && npm run start
+  ```
+- **Measured verification numbers:**
+  1. **96/96 exact-match** on `eval/golden.json` across 7 languages in zero-key `Local` mode (`src/lib/local-nlu.ts`).
+  2. **1 ms p50 / 1 ms p95 server parse latency** (`3 ms p50` client RTT across `N=30` utterances via `scripts/bench-latency.mjs`).
+  3. **12/12 Playwright browser suites + 5/5 Forge tests + 6/6 audio pipeline clips** (`eval/audio/manifest.json`) passing cleanly on clean zero-key boots.
 
-**VyaparVani** turns natural shopkeeper speech — *"3 packet surf Gupta store ko bhej do aur unka 200 udhaar tha"* or *"ಗುಪ್ತಾ ಸ್ಟೋರ್ ಗೆ 3 ಕಿಲೋ ಸಕ್ಕರೆ ಕೊಡಿ"* — into reviewable itemized drafts, **Khata** balances, local inventory updates, and printable, downloadable, or WhatsApp **Kaccha Bills**.
-
-| Counter Problem | VyaparVani Workflow |
-|---|---|
-| Regional & mixed Hinglish speech | Parses **Hinglish, Devanagari, Kannada, Tamil, Telugu & Marathi** (`"ondu kg akki"`, `"udhaar pe"`, `"500/- wasooli"`) |
-| Paper bill & udhaar calculation | Editable **SKU Rate Card** computes itemized bills & supports **1-tap Bill-to-Khata** or spoken `"udhaar pe bhej do"` |
-| "How much does Gupta Store owe?" | **Voice Q&A** answers balance, stock level & daily sale summaries on screen and aloud (localized browser TTS) without making a draft |
-| Hands-free order capture | One-tap built-in microphone (adaptive VAD + pause auto-stop) **and** auto-detected Wispr Flow / device dictation both auto-process spoken utterances without checkboxes; compact **`OK`** box serves as fallback for manual typing |
-| Private shop records | Shop-owner writes are authenticated; public QR sharing and all Live View reads are disabled |
-| Zero API key / poor shop Wi-Fi | Starts cleanly with the **Offline Local Parser**, optional external dictation, and **PWA offline cache** |
-
----
-
-## Core Capabilities
-
-- **Target Beachhead & Expansion:** Focused on **single-counter neighborhood kirana & provision stores** handling high-frequency repeat credit (*Khata*), loose weights, and phone/WhatsApp rush orders — with the same counter flow fitting paan shops, stationery counters, and small FMCG micro-distributors.
-- **Server AI + Offline Local Backup:** Uses **Groq** (`GROQ_API_KEY` → `openai/gpt-oss-20b` with `qwen/qwen3.8-27b` fallback + `whisper-large-v3-turbo`) as the default server-managed cloud provider (with optional Gemini or OpenAI server fallback), requiring zero user API keys in the browser. Races a `2400ms` voice budget with `404`/`408` transient retry, `429` exponential backoff, and automatic degradation to the deterministic pan-India rule parser (`96/96` exact match) offline or on slow responses.
-- **Pan-India Languages, Voice Q&A & Regional Accuracy:** Supports Hinglish, Hindi Devanagari, Kannada (`ಅಕ್ಕಿ`/`akki`), Tamil (`அரிசி`/`arisi`), Telugu (`బియ్యం`/`biyyam`), Marathi (`साखर`/`sakhar`), and English — backed by Brahmic script transliteration, per-language Whisper vocabulary prompts, and localized speech readback. Asking *"Gupta store ka kitna baki hai?"*, *"Chawal kitna bacha hai?"*, or *"Aaj ki total sale aur hisaab batao"* renders an instant answer card + spoken reply.
-- **Smart Khata Reconciliation & Stock `Set` + Undo:** Parses `<from> se <to> kar do` net adjustments (*"Samir Bhai ka udhaar 49,000 se 20,000 kar do"* → `Wasooli ₹29,000`), regional additions/subtractions (*"Ashok k account me se 7000 minus kardo"*, Telugu *"Khizar anna khata lo 10000 plus cheyi"*), phonetic canonical party matching (`findCanonicalPartyName` + `reconcileEntries`), and stock `set` vs `add` (*"chawal ka stock 200 kg kar do"*, including `"Store k"` ASR repair) with an inline **1-tap `Undo`** toast.
-- **SKU Rate Card, Empty Add SKU & Printable Kaccha Bill:** Default prices per SKU with inline live rate editing (`₹/unit`), clean **`+ Add SKU`** (empty Item name, Qty & Rate boxes with clear external labels), auto-computed order bills, **`Add ₹... to Khata`**, and **`Bill / Print`** opening a print-isolated professional **Kaccha Bill** sheet (Business Name letterhead, `# | Item | Qty | Rate | Amount` table, signatory footer, **`Print Bill`**, **`Download PNG`**, and secondary **`WhatsApp`**). The bill distinguishes estimates from entered amounts and states it is not a tax invoice.
-- **Khata Safety, Stock Pulse & Private Sync:** Review-first draft cards (never mutates ledgers silently), signed party ledger (`Credit` vs `Wasooli`), 1-tap settlement, real-time stock deductions with confirmed-order delete rollback, low-stock pills + WhatsApp distributor reorder, `No-edit accuracy` KPI tracking, authenticated owner `PUT /api/store` (`local-json`, Upstash Redis, or Turso), and PWA offline cache (`public/sw.js`). Public reads, `/live` views, and share links remain disabled (`410`).
-
-### Measured Unit Economics (CPS — Cost Per Store / Month)
-
-Measured from live Groq `openai/gpt-oss-20b` token telemetry (`~2,250` input / `~140` output tokens per parse at `$0.17/1M` input, `$0.36/1M` output), Groq `whisper-large-v3-turbo` (`$0.04/hr`), and Upstash Pay-As-You-Go (`$0.20/100k` commands):
-
-- **Per Cloud Utterance:** `~$0.00043` (`~₹0.037`) NL parse + `~$0.000044` (`~₹0.004` per 4s Whisper clip). Browser Web Speech & the `96/96` local parser cost `₹0`.
-- **Variable CPS:** **`~₹123/store/mo`** (`~$1.45/mo`) at heavy `100` full-cloud entries/day (`3,000/mo`, plus ~`9,000` Upstash cmds ≈ `₹1.5/mo`); **`~₹45–₹60/store/mo`** in realistic Web Speech + local hybrid usage (`~60` entries/day).
-- **Pricing Model:** **₹0** Offline / Browser-Speech Starter · **₹99–₹149/mo** Cloud AI Pro · **₹499–₹999/mo** FMCG Distributor channel tier (sponsoring linked retail counters).
+![VyaparVani Stitch Warm Ledger live walkthrough](docs/hero.gif)
 
 ---
 
-## Quick Start
+## Why This Matters: Project Story & Problem Solved
 
-### 1. Docker Compose (Recommended — Zero Secret Keys Needed)
+Walk into any small kirana store, stationery shop, pan kiosk, or regional FMCG distributor at 7 PM peak hour:
+- One customer wants 3 kg rice + 1 L oil while another asks `"bhai mera pichle hafte ka udhaar kitna hua?"` and a regular asks to put a pack on hold while picking up milk.
+- Paper bahi-khata is fast while writing, but totals drift, loose slips go missing, stock is never reconciled, and credit reconciliation (`"₹49,000 se ₹20,000 kar do"`) requires mental math mid-rush.
+- Traditional POS/ERP apps require slow form navigation, SKU barcodes, English literacy, and mandatory subscriptions before a shopkeeper sees value.
 
+**How VyaparVani solves this:**
+1. **Box Mic + Auto-Dictation (`Auto-Voice Ready`):** Tap once and speak — shared-stream RMS Voice Activity Detection (`MicControl.tsx`) stops automatically on silence (`1200ms`), cancels overlapping TTS readback (`barge-in`), and auto-parses speech from Web Speech, MediaRecorder + IndexedDB `voiceQueue` (`local-asr.ts`), or OS dictation — with a compact box `OK` button for typed fallback.
+2. **No Black-Box Silent Edits (Review-First Safety Guardrails):** Every spoken command lands as an editable draft card (`EntryCard.tsx`). Incomplete speech triggers oral + visual clarification (`Clarify kijiye`) with **Confirm & Save disabled**; rate-less SKUs surface inline `Rate daalein`; `udhaar` threshold warnings flag high credit (`> ₹5,000`); and accidental stock changes have **1-tap Undo**.
+3. **Held Parallel Bills (`0/5` tabs):** Park up to 5 active customer counters (`HeldBillsBar.tsx`, `HeldBillsDock.tsx`) when a customer steps aside, switch tabs in one tap, and resume without losing line items or Khata state.
+4. **Local-First Reliability Without Paywalls or Key Barriers:** When no cloud key is present (`GROQ_API_KEY`, `GEMINI_API_KEY`, `OPENAI_API_KEY`) and no local Ollama/Whisper daemon (`OLLAMA_BASE_URL`, `LOCAL_WHISPER_URL`) is attached, VyaparVani runs end-to-end on its built-in **4-layer Local Engine**:
+   - **Local NLU (`src/lib/local-nlu.ts`):** Pan-India deterministic grammar + Brahmic script transliteration + char-trigram/phonetic fuzzy SKU & party matcher (`96/96` golden eval).
+   - **Local ASR Queue (`src/lib/local-asr.ts`):** Browser Web Speech + IndexedDB `voiceQueue` buffering offline audio blobs (up to 25 clips) + diagnostic readiness matrix, plus optional local Whisper HTTP endpoint (`LOCAL_WHISPER_URL`).
+   - **Local DB (`src/lib/local-db.ts` & `src/lib/server-store.ts`):** Browser IndexedDB `vyaparvani-db` (6 stores) backed on the server by `node:sqlite` (`local-sqlite`) or JSON (`local-json`), with seamless opt-in sync to Upstash Redis (`UPSTASH_REDIS_REST_URL`) or Turso (`TURSO_DATABASE_URL`).
+   - **Local Ask AI (`src/lib/local-ask-ai.ts`):** Zero-key RAG & counter command dispatcher (`"Chawal kitna baki hai?"`, `"Gupta Store ka balance?"`, `"Stock par jao"`, `"Dark mode on"`, `"Last entry undo"`).
+5. **Print-Isolated Thermal & UPI QR Bills (`BillModal.tsx` & `qr-matrix.ts`):** Pure TypeScript ISO/IEC 18004 Byte-mode ECC-L QR generator creates scannable `upi://pay` QRs offline (zero external QR APIs or CSP breaks), paired with `58mm` / `80mm` thermal print layouts (`@media print` isolated) and `1520 px` crisp PNG bill downloads with Business Name, optional uploaded logo, and honest `"Estimate / Kachcha Bill — Not a GST Tax Invoice"` disclosure.
+6. **Atlassian Forge + Rovo Desk (`forge-app/`):** Full Jira (`jira:globalPage`, `jira:projectPage`, `jira:issuePanel`) + Rovo Agent + 5 Rovo MCP tools bringing the same 7-language Stitch Warm Ledger UI and ADF work-item ledger sync inside Jira workspaces for distributor ops teams.
+
+---
+
+## Tech Stack & Architecture
+
+| Layer | Built With | Purpose |
+|---|---|---|
+| **Frontend UI** | Next.js 15 App Router, React 19, TypeScript, Tailwind CSS | Stitch Warm Ledger (`#FFFDF7` light / `#111412` dark via `vv.theme`), desktop `w-72` sidebar, mobile 2-row dock, `>= 44px` touch targets |
+| **Parsing & Validation** | Zod v4 (`src/lib/schema.ts`), `local-nlu.ts`, `ai-provider.ts`, `route.ts` | 2400 ms `VOICE_BUDGET_MS` model race against `local-nlu` fallback; supports Groq (`openai/gpt-oss-20b` + `whisper-large-v3-turbo`), Gemini (`gemini-2.5-flash`), OpenAI (`gpt-4o-mini` + `whisper-1`), or local Ollama (`qwen2.5:3b`) |
+| **Audio & Voice** | `MicControl.tsx`, `speech-adapter.ts`, `local-asr.ts`, `sound-chimes.ts`, `languages.ts` | 7 languages (`hi-IN`, Devanagari `hi-IN`, `kn-IN`, `ta-IN`, `te-IN`, `mr-IN`, `en-IN`), shared-stream RMS VAD (`1200ms`), WAV start/stop/error chimes, TTS barge-in & `Suniye` replay |
+| **Persistence** | IndexedDB (`vyaparvani-db`), `node:sqlite`, Upstash Redis, Turso LibSQL | Zero-config `local-sqlite` / IndexedDB offline-first store with revision conflict checks (`StaleSnapshotWriteError`) & per-shop HMAC write tokens (`shop-identity.ts`) |
+| **Billing & Sharing** | `qr-matrix.ts`, `BillModal.tsx`, `share.ts`, `mtd.ts` | Pure-TS ISO 18004 `upi://pay` QR, `58mm`/`80mm` thermal & A4 print CSS, `1520 px` PNG bill card, prefilled WhatsApp Parchi link, CSV export |
+| **Enterprise / Distributor** | `forge-app/` (TypeScript, React + Vite Custom UI, Forge KVS, Rovo Agent & MCP) | Jira Global/Project/Issue panel counter + automated Jira issue ledger logging |
+
+### Endpoints
+
+- `GET /api/health` — Returns `{ ok, status: "healthy", mode: "local" | "model", provider, localLlmEnabled, whisperFallbackEnabled, storeBackend }`.
+- `POST /api/parse` — Races optional server LLM (`VOICE_BUDGET_MS = 2400` default) against `local-nlu`; returns structured entry/query JSON plus `X-Parse-Ms` and `X-Parse-Provider` headers.
+- `POST /api/transcribe` — Transcribes `<= 10 MB` audio via Groq/OpenAI Whisper or `LOCAL_WHISPER_URL` with 7-language domain prompts (`X-Transcribe-Ms`).
+- `POST /api/ask` — Instant deterministic UI commands + shop-grounded RAG Q&A via `local-ask-ai.ts` (optionally enriched by configured LLM within `2400 ms`).
+- `PUT /api/store` — Optimistically locked shop snapshot persistence using signed shop write tokens (`GET /api/store` and `POST /api/store/share` return `410` — public `/live` exposure is disabled for shop privacy).
+
+---
+
+## Targeted Clients
+
+1. **Kirana & General Provision Stores (~12M+ outlets across India):** Counter owners juggling bags of rice/sugar, verbal credit tabs, and impatient queues who need hands-free bilingual billing and Khata tracking without hiring a computer operator.
+2. **Pan, Tea & Street Micro-Vendors:** Zero-capex mobile/browser users on ₹6k–₹8k Android devices needing fast voice cash tallying, UPI QR display right on the counter screen, and offline IndexedDB reliability.
+3. **Small-Scale FMCG Distributors & Wholesalers:** Route salesmen and warehouse counters managing bulk party credit (`₹20k–₹50k` accounts), WhatsApp dispatches, held multi-party orders, and optional Jira/Rovo issue tracking (`forge-app/`).
+4. **Stationery, Hardware & Neighborhood Medical Counters:** High-SKU mixed Hindi/English/regional-script item catalogs benefiting from phonetic fuzzy SKU matching and 1-tap rate-card updates.
+
+---
+
+## Go-To-Market (GTM) Strategy
+
+1. **Distributor-Led Wedge (Bottom-Up B2B2C):** Partner with regional FMCG sub-distributors and kirana wholesaler associations who already reconcile daily `udhaar` and credit bills with 50–300 retailers per cluster. One distributor onboarding replaces fragmented WhatsApp voice notes with structured Khata + Parchi links.
+2. **Zero-Friction Counter Trial:** No login wall, no forced OTP, no mandatory GST registration, and no AI key setup (`/?demo=1` or immediate `Apni Dukaan` boot). Shopkeepers save their first printed/UPI bill within 30 seconds.
+3. **Trust Through Customer-Facing Receipts:** Every shared WhatsApp slip and PNG `Kaccha Bill` displays `"Estimate / Kachcha Bill — Not a GST Tax Invoice"` cleanly with scannable shop UPI QR — driving organic pull as neighboring retailers ask how the bill was generated by voice.
+4. **6–12 Month Realistic Adoption Path:**
+   - **Months 1–3 (Local Pilots):** 50–100 neighborhood kirana & stationery counters across 2 markets via direct merchant onboarding + field WER calibration.
+   - **Months 4–6 (Cluster Effect):** 500–1,500 active shops via 5–10 FMCG distributor partners using consolidated Khata + Jira/Rovo order desks.
+   - **Months 7–12 (Regional Scale):** 5,000+ weekly active counters once Kannada, Tamil, Telugu, and Marathi real-world noise profiles reach >95% noisy-counter task completion.
+
+---
+
+## Pricing & Unit Economics (CPS)
+
+| Tier | Price | What's Included | Estimated Infra Cost / Shop / Month |
+|---|---|---|---|
+| **Local Forever** | **₹0 / forever** | Full offline IndexedDB + `node:sqlite`, 7-language Local NLU (`96/96`), browser Web Speech + `local-asr` queue, Held Bills (`5`), ISO 18004 UPI QR, 58/80mm thermal print & PNG export | **₹0** (zero cloud tokens; runs 100% on merchant device or free self-hosted Docker) |
+| **VyaparVani Cloud Sync** | **₹99 / month** | Everything in Local + cloud Upstash/Turso backup across devices, server Groq `openai/gpt-oss-20b` NLU + `whisper-large-v3-turbo` noisy-counter ASR, cloud Ask AI insights | **~₹45 – ₹123 / mo** at ~40–100 voice utterances/day using Groq free/standard token & Whisper audio pricing + free-tier Upstash/Turso |
+| **Distributor & Jira Desk** | **₹299 / month** | Everything in Cloud + Atlassian Jira (`globalPage` / `projectPage` / `issuePanel`), Rovo Agent + MCP multi-agent order workflows, bulk party Khata controls | Low incremental Jira Forge KVS + shared API budget |
+| **Wholesaler Multi-Counter** | **₹499+ / month** | Dedicated multi-counter rate cards, custom brand logo receipts, priority regional dialect packs, dedicated Redis/SQLite tenant isolation | Custom margin > 65% |
+
+*Unit-cost discipline:* Deterministic `local-nlu.ts` handles structured bills and local `answerLocalAskAi` handles instant UI actions in `~1 ms` without consuming cloud tokens; optional cloud inference only runs when natural unstructured phrasing needs LLM disambiguation within the `2400 ms` budget.
+
+---
+
+## Local Setup & Verification Guide
+
+### 1. Docker (Fastest, Zero Env Vars)
 ```bash
 docker compose up --build
-# App ready at http://localhost:3000 (Offline local parser + local-json shop sync active with zero env vars)
+# Open http://localhost:3000
 ```
 
-Optional `.env` for server-managed cloud AI (Groq default), Whisper voice backup, and multi-device sync:
-```bash
-# Default server cloud provider (never exposed to the browser):
-GROQ_API_KEY=gsk_...
-# Optional server-side alternatives:
-# GEMINI_API_KEY=AIza...
-# OPENAI_API_KEY=sk-...
-
-# Optional cloud store for authenticated owner sync across serverless instances:
-# UPSTASH_REDIS_REST_URL=...
-# UPSTASH_REDIS_REST_TOKEN=...
-# (or TURSO_DATABASE_URL=... + TURSO_AUTH_TOKEN=...)
-```
-
-### 2. Local Development (Node.js 22+)
-
+### 2. Local Node 22+
 ```bash
 npm ci
-npm run dev
+cp .env.example .env.local   # Optional: leave all vars commented for Local Mode
+npm run typecheck
+npm run build
+cp -r .next/static .next/standalone/.next/static
+cp -r public .next/standalone/public
+node .next/standalone/server.js
 ```
 
-### API Endpoints & Environment Variables
-
-| Item | Details |
-|---|---|
-| `GET /api/health` | Healthcheck returning `ok`, `mode` (`demo` local fallback / `model`), `provider`, and `storeBackend` |
-| `POST /api/parse` | Parses `utterance` (+ optional `existingEntry`) server-side via Groq (priority default), Gemini/OpenAI, or Offline local fallback |
-| `POST /api/transcribe` | Server voice fallback supporting Groq Whisper (`whisper-large-v3-turbo`), Gemini Audio, and OpenAI Whisper |
-| `PUT /api/store` | Authenticated shop-owner counter state persistence (`local-json`, `upstash`, or `turso`); public reads are disabled |
-| `GET /api/store` | Returns `410 Gone` with `no-store`; no shop snapshot is returned |
-| `POST /api/store/share` and `/live` | Public sharing and viewing are disabled; previously issued links no longer expose data |
-| `GROQ_API_KEY` / `GEMINI_API_KEY` / `OPENAI_API_KEY` | Optional server-side AI keys (`GROQ_API_KEY` prioritized first; never exposed to browser UI) |
-
----
-
-## Architecture & Resilience
-
-```
-Built-in Mic (Adaptive VAD + Pause Auto-Stop) / Auto-Active Wispr & OS Dictation / Manual "OK" Fallback
-   │
-   ├─► Web Speech API ──► blocked/stalled/Safari/Firefox ──► Shared-Stream Groq Whisper / Gemini Audio / OpenAI Whisper ASR
-   │
-   ▼
-POST /api/parse (Zod contract + pan-India trade glossary + IST dates + Voice Q&A intent)
-   ├── No key ──────────► Deterministic pan-India local parser (96/96, ₹0, ~1ms server)
-   ├── Key present ─────► Groq / Gemini / OpenAI (15s AbortController + 2x 429 exponential backoff)
-   └── Ambiguous draft ─► Inline "Clarify kijiye" patches the same draft in place
-   │
-   ▼
-Counter Workspace + Auto-Sync
-   ├── Auto-Billing & Printable Bill (SKU rate card, Bill-to-Khata, Print Bill, 1520px PNG, Secondary WhatsApp)
-   ├── Signed Khata + Stock Pulse + Day Close CSV + Distributor CSV
-   └── Debounced authenticated PUT /api/store (owner persistence; no public read path)
-```
-
----
-
-## Golden Eval & CI Verification
-
-Every push triggers [`.github/workflows/ci.yml`](.github/workflows/ci.yml), building both the Next.js standalone runtime and Docker image and executing automated test suites plus PDF deck validation:
-
+### 3. Run the Complete Verification Suite
+Against a running zero-key standalone server (`http://127.0.0.1:3000`):
 ```bash
-# First check to verify a running server (health, parse, Kannada, Q&A, owner persistence, disabled Live View & PWA):
-node scripts/preflight.mjs http://127.0.0.1:3000
-
-# 96-case Golden Parser Eval (Hinglish, Hindi, Kannada, Tamil, Telugu, Marathi, English, Q&A & Continuations)
-npm run eval -- http://127.0.0.1:3000
-
-# All 11 Playwright Browser E2E Suites
-npm run test:browser -- http://127.0.0.1:3000
-
-# Individual Suites & Latency Benchmark
-node scripts/test-p0.mjs http://127.0.0.1:3000          # Parser edge/clarify API checks
-node scripts/test-m3.mjs http://127.0.0.1:3000          # ASR, Khata, Stock & WhatsApp UI flows
-node scripts/test-p3.mjs http://127.0.0.1:3000          # Auto-dictation, mic fallback, mute, OK fallback & KPI checks
-node scripts/test-finale-e2e.mjs http://127.0.0.1:3000  # 4-beat end-to-end counter loop
-node scripts/test-providers.mjs http://127.0.0.1:3000   # Multi-provider & budget fallback checks
-node scripts/test-m6.mjs http://127.0.0.1:3000          # Pan-India, lang switcher & Voice Q&A UI checks
-node scripts/test-m7.mjs http://127.0.0.1:3000          # Rate card, empty Add SKU, isolated print Bill & Day Close
-node scripts/test-m8.mjs http://127.0.0.1:3000          # Owner sync, public-view denial, Business Name & PWA checks
-node scripts/bench-latency.mjs http://127.0.0.1:3000    # N=30 parse latency benchmark
+npm run eval -- http://127.0.0.1:3000                  # 96/96 exact-match Local NLU
+node scripts/preflight.mjs http://127.0.0.1:3000       # 7/7 smoke checks
+node scripts/test-p0.mjs http://127.0.0.1:3000         # 19/19 P0 checks
+node scripts/test-providers.mjs http://127.0.0.1:3000  # 6/6 provider matrix checks
+npm run test:browser -- http://127.0.0.1:3000          # 12/12 Playwright E2E suites
+node scripts/bench-latency.mjs http://127.0.0.1:3000   # Latency p50/p95/p99
+node scripts/eval-audio.mjs --transcripts http://127.0.0.1:3000  # 6/6 audio manifest eval
 ```
 
-**Measured Latency (`node scripts/bench-latency.mjs`, N=30 varied utterances):**
-- **Offline Local Mode (`₹0` rule parser):** Server `X-Parse-Ms` `p50=1ms`, `p95=1ms`, `p99=1ms` (Client RTT `p50=3ms`, `p95=5ms`, `p99=60ms`).
-- **Voice Budget Guard:** Model calls race a `2400ms` (`VOICE_BUDGET_MS`, tuned for Vercel → Groq `gpt-oss-20b` `reasoning_effort: "low"` timings) budget timer and cleanly degrade to Offline local fallback (`degraded: true`) instead of blocking the counter.
-
-### Audio Eval (`eval/audio`)
-
-End-to-end ASR + Parse accuracy & Word Error Rate (WER) across Hinglish, Hindi, Kannada, Tamil, Telugu, and Marathi clips:
-
-```bash
-# Offline manifest & parse verification (CI-verified on 6 synthetic WAV placeholders)
-node scripts/eval-audio.mjs --transcripts http://127.0.0.1:3000
-
-# Live Whisper/Gemini ASR + Parse + WER (drop real clips into eval/audio/clips/)
-GROQ_API_KEY=gsk_... node scripts/eval-audio.mjs http://127.0.0.1:3000
+### 4. Latency & Audio Eval Snapshot (Measured Locally)
+```text
+Server X-Parse (N=30, Local Mode): min 1ms | p50 1ms | p95 1ms | p99 1ms | max 1ms
+Client RTT     (N=30, Local Mode): min 2ms | p50 3ms | p95 5ms | max 60ms
+Audio Eval     (--transcripts, 6 synthetic clips): 6/6 parse accuracy (100%), p50 4ms, p95 59ms
 ```
+> Real bazaar phone-recording ASR WER (`GROQ_API_KEY=... node scripts/eval-audio.mjs http://127.0.0.1:3000`) awaits live crowd/counter clip collection — see [`eval/audio/README.md`](eval/audio/README.md) and slide deck [`decks/vyaparvani-idea.deck.json`](decks/vyaparvani-idea.deck.json).
 
-- **Synthetic CI baseline (`--transcripts`):** `6/6 (100%)` manifest parse accuracy (`eval/audio/last-run.json`).
-- **Real phone recordings (20 clips):** _Pending live field recording run (WER: __% | End-to-End Parse Accuracy: __/20 | Latency p50/p95: __ms / __ms)._
+### 5. Atlassian Forge (`forge-app/`)
+See [`forge-app/README.md`](forge-app/README.md) for running `npm --prefix forge-app test` (`5/5`), Vite Custom UI build, `test-forge-ui.mjs`, and `forge deploy`.
 
 ---
 
-## Counter Workflow
+## Known Limitations & Honest Operational Notes
 
-1. **Multi-Language & Auto-Credit Order:** Speak *"Gupta store ko 5 kg chawal udhaar pe bhej do"* or *"ಗುಪ್ತಾ ಸ್ಟೋರ್ ಗೆ 3 ಕಿಲೋ ಸಕ್ಕರೆ ಕೊಡಿ"* → billed automatically from the SKU Rate Card (`₹58/kg = ₹290`), stock deducted, Khata credited on Confirm.
-2. **Voice Q&A:** Ask *"Gupta store ka kitna baki hai?"* or *"Chawal kitna bacha hai?"* → instant on-screen answer card + localized spoken response without creating a draft.
-3. **Printable Bill & Clarify:** Tap **Bill / Print** on a confirmed entry to open the print-isolated **Kaccha Bill** invoice sheet (**Print Bill**, **Download PNG**, secondary **WhatsApp**); or trigger **Clarify kijiye** on `"chawal bhej do"` to patch an incomplete draft in place.
-4. **Day Close & Private Records:** Download the **Day Close CSV**. Counter data remains in the shop owner's authenticated workspace; there is no public QR or Live View sharing.
-
----
-
-## Operator Production Checklist
-
-Before live audience demos on Vercel, an authorized maintainer should verify:
-
-1. **Shop-owner persistence:** Configure Upstash (`UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`) or Turso (`TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN`) if durable serverless persistence is required. Public reads and Live View sharing are disabled.
-2. **Server-Side Groq AI (`GROQ_API_KEY`):** Configure `GROQ_API_KEY` in Vercel (`production` & `preview`) so `openai/gpt-oss-20b` + `whisper-large-v3-turbo` run server-side with zero BYOK UI and `96/96` deterministic offline backup.
-3. **Verify Health & Credential Hygiene:** Confirm `GET https://<your-deploy>/api/health` reports `"mode":"model","provider":"groq","storeBackend":"upstash"`. Rotate any credential pasted into screenshots/logs after stage evaluation.
+- **Browser Web Speech availability:** Desktop Chrome/Edge and Android Chrome support Web Speech best; some Linux/Brave/Firefox configurations disable Chromium speech services. VyaparVani automatically falls back to MediaRecorder + IndexedDB `voiceQueue` (`local-asr.ts`), `LOCAL_WHISPER_URL` / server Whisper when configured, and seamless `#typed` / OS dictation + box `OK` submission.
+- **Public `/live` routes disabled (`410`):** `GET /api/store` and `POST /api/store/share` intentionally return HTTP `410` to protect counter snapshots from unauthenticated public enumeration; store writes via `PUT /api/store` require per-shop signed write tokens (`shop-identity.ts`).
+- **Regional dialect acoustic data:** Synthetic clips verify the 6-language pipeline end-to-end (`6/6`), but noisy rush-hour bazaar acoustic WER across regional accents requires ongoing field clip collection.
 
 ---
 
-## Project Structure
+## License
 
-```
-vyaparvani/
-├── .github/workflows/ci.yml        # Full CI: typecheck, 96-case eval, E2E suites, audio eval, PDF & Docker
-├── eval/golden.json                # 96 golden pan-India + English + Q&A + continuation utterances
-├── public/                         # PWA manifest, SVG icon, and offline service worker (sw.js)
-├── scripts/
-│   ├── build-deck.py               # Native-text ReportLab PDF deck builder
-│   ├── capture-ui.mjs              # Playwright counter screenshot capture
-│   ├── eval-parser.mjs             # Demo & multi-provider --llm golden eval runner
-│   └── test-*.mjs                  # P0, M3, P3, Finale, Providers, M6, M7, M8 E2E verification suites
-├── src/
-│   ├── app/
-│   │   ├── api/health/route.ts     # Health, active AI provider, and store backend status
-│   │   ├── api/parse/route.ts      # Multi-provider NL parser, Q&A intent & Demo fallback
-│   │   ├── api/store/route.ts      # Authenticated writes; public reads return unavailable
-│   │   ├── api/transcribe/route.ts # Groq Whisper, Gemini Audio, and OpenAI Whisper ASR
-│   │   ├── live/page.tsx           # Non-sensitive unavailable page for old Live View URLs
-│   │   └── page.tsx                # Two-column product counter shell, Q&A, Rate Card & Day Close
-│   ├── components/
-│   │   ├── BillModal.tsx           # Print-isolated professional invoice sheet, 1520px PNG, WhatsApp
-│   │   ├── EntryCard.tsx           # Structured card with itemized bill, Bill / Print & clarify
-│   │   ├── MicControl.tsx          # Adaptive VAD + pause auto-stop mic & Whisper stream controller
-│   │   └── TranscriptDisplay.tsx   # Live transcript bubble with idle OK fallback
-│   └── lib/
-│       ├── ai-provider.ts          # Groq / Gemini / OpenAI key detection & REST runners
-│       ├── demo-parser.ts          # Zero-key pan-India parser, Q&A intent & clarify merge
-│       ├── inventory.ts            # SKU Stock Pulse, editable unit rates & auto-billing
-│       ├── schema.ts               # Zod contracts, glossary & IST SYSTEM_PROMPT builder
-│       ├── server-store.ts         # Local JSON / Upstash Redis / Turso REST persistence
-│       ├── share.ts                # Kaccha Bill WhatsApp, Khata WhatsApp & Day Close CSV
-│       ├── speech-adapter.ts       # WebSpeech & Whisper/Gemini server ASR adapters
-│       └── store.ts                # Party Khata net balances, drafts & localStorage backup
-├── Dockerfile                      # Multi-stage node:22-alpine standalone image
-└── docker-compose.yml              # Zero-key single-command startup
-```
-
----
-
-## Known Limitations
-
-- **Field Validation & Noisy-Device Acoustics Pending:** `eval/audio/` ships 6 synthetic WAV placeholders (`--transcripts` passes `6/6` in CI); Day-30 counter retention, noisy rush-hour bazaar WER on budget ₹6k–₹8k phones, and distributor co-pay willingness remain open field experiments.
-- **Public Live View and QR sharing:** disabled. Legacy shop-only links, previously signed links, and new share requests do not return shop data.
-- **Serverless persistence without Redis/Turso:** On Vercel without `UPSTASH_REDIS_REST_*` or `TURSO_*` env vars, `/api/store` stores snapshots in ephemeral container `/tmp` (`local-json`); local `docker compose up` persists in the container filesystem.
-- **Browser speech support and permissions:** Speech recognition and microphone access vary by browser, language, HTTPS, and permission settings. When browser speech is unavailable or stalls, the app automatically falls over to configured server-side Whisper; if microphone permission is denied, allow it in browser site settings or type in the counter box. External dictation apps (such as Wispr Flow or OS voice typing) focused into the counter box auto-process on utterance bursts/pauses without needing a toggle checkbox, while slow manual typing uses **`OK`** / `Enter`. Hands-free readback is opt-in.
-
+MIT © [BangerSoul](LICENSE)
