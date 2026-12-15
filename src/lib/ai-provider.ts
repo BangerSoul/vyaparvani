@@ -6,7 +6,8 @@ import {
   type ParsedEntry,
 } from "@/lib/schema";
 
-export type AiProvider = "groq" | "gemini" | "openai";
+export type CloudAiProvider = "groq" | "gemini" | "openai";
+export type AiProvider = CloudAiProvider | "ollama";
 
 export type ResolvedProvider = {
   provider: AiProvider;
@@ -14,6 +15,13 @@ export type ResolvedProvider = {
   source: "env" | "session";
   model: string;
   transcribeModel: string;
+  baseUrl?: string;
+};
+
+export type LocalWhisperConfig = {
+  baseUrl: string;
+  model: string;
+  apiKey?: string;
 };
 
 /** Redacts API keys or bearer tokens from upstream error text before logging or returning. */
@@ -60,7 +68,9 @@ export function isValidApiKeyFormat(rawKey: string): boolean {
   return detectProviderFromKey(rawKey) !== null;
 }
 
-export function providerDisplayName(provider: AiProvider | "demo"): string {
+export function providerDisplayName(
+  provider: AiProvider | "local-nlu" | "local-whisper" | "local-ask-ai" | "local" | "demo",
+): string {
   switch (provider) {
     case "groq":
       return "Groq";
@@ -68,6 +78,14 @@ export function providerDisplayName(provider: AiProvider | "demo"): string {
       return "Gemini";
     case "openai":
       return "OpenAI";
+    case "ollama":
+      return "Ollama (Local)";
+    case "local-whisper":
+      return "Local Whisper";
+    case "local-nlu":
+    case "local-ask-ai":
+    case "local":
+    case "demo":
     default:
       return "Local Mode";
   }
@@ -99,12 +117,43 @@ function defaultsFor(provider: AiProvider): { model: string; transcribeModel: st
   };
 }
 
+export function resolveLocalLlmProvider(): ResolvedProvider | null {
+  const rawUrl = (process.env.LOCAL_LLM_URL || process.env.OLLAMA_BASE_URL || "").trim();
+  if (!rawUrl) return null;
+  const baseUrl = rawUrl.replace(/\/+$/, "");
+  const model = (
+    process.env.LOCAL_LLM_MODEL ||
+    process.env.OLLAMA_MODEL ||
+    "qwen2.5:3b"
+  ).trim();
+  return {
+    provider: "ollama",
+    apiKey: process.env.LOCAL_LLM_API_KEY?.trim() || "ollama",
+    source: "env",
+    model,
+    transcribeModel: "",
+    baseUrl,
+  };
+}
+
+export function resolveLocalWhisperConfig(): LocalWhisperConfig | null {
+  const rawUrl = (process.env.LOCAL_WHISPER_URL || "").trim();
+  if (!rawUrl) return null;
+  return {
+    baseUrl: rawUrl.replace(/\/+$/, ""),
+    model: (process.env.LOCAL_WHISPER_MODEL || "whisper-1").trim(),
+    ...(process.env.LOCAL_WHISPER_API_KEY?.trim()
+      ? { apiKey: process.env.LOCAL_WHISPER_API_KEY.trim() }
+      : {}),
+  };
+}
+
 export function resolveEnvProvider(preferred?: string | null): ResolvedProvider | null {
   const groqKey = process.env.GROQ_API_KEY?.trim() || "";
   const geminiKey = process.env.GEMINI_API_KEY?.trim() || "";
   const openaiKey = process.env.OPENAI_API_KEY?.trim() || "";
 
-  const candidates: Array<{ provider: AiProvider; apiKey: string }> = [];
+  const candidates: Array<{ provider: CloudAiProvider; apiKey: string }> = [];
   if (groqKey) candidates.push({ provider: "groq", apiKey: groqKey });
   if (geminiKey) candidates.push({ provider: "gemini", apiKey: geminiKey });
   if (openaiKey) candidates.push({ provider: "openai", apiKey: openaiKey });
@@ -130,11 +179,12 @@ export function resolveServerProvider(
   const key = (headerKey || "").trim();
   if (!key) return null;
   const detected = detectProviderFromKey(key);
-  const provider: AiProvider =
-    detected ??
-    (preferred === "groq" || preferred === "gemini" || preferred === "openai"
-      ? preferred
-      : "openai");
+  const provider: CloudAiProvider =
+    detected && detected !== "ollama"
+      ? detected
+      : preferred === "groq" || preferred === "gemini" || preferred === "openai"
+        ? preferred
+        : "openai";
 
   return {
     provider,
@@ -184,6 +234,20 @@ export type ParseModelResult = {
   };
 };
 
+function buildOpenAiChatCompletionsUrl(baseUrl: string): string {
+  const clean = baseUrl.replace(/\/+$/, "");
+  if (clean.endsWith("/chat/completions")) return clean;
+  if (clean.endsWith("/v1")) return `${clean}/chat/completions`;
+  return `${clean}/v1/chat/completions`;
+}
+
+function buildLocalWhisperUrl(baseUrl: string): string {
+  const clean = baseUrl.replace(/\/+$/, "");
+  if (clean.endsWith("/audio/transcriptions")) return clean;
+  if (clean.endsWith("/v1")) return `${clean}/audio/transcriptions`;
+  return `${clean}/v1/audio/transcriptions`;
+}
+
 export async function parseWithProvider(opts: {
   resolved: ResolvedProvider;
   system: string;
@@ -191,6 +255,52 @@ export async function parseWithProvider(opts: {
   abortSignal: AbortSignal;
 }): Promise<ParseModelResult> {
   const { resolved, system, prompt, abortSignal } = opts;
+
+  if (resolved.provider === "ollama") {
+    const endpoint = buildOpenAiChatCompletionsUrl(
+      resolved.baseUrl || "http://127.0.0.1:11434",
+    );
+    const upstream = await fetch(endpoint, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...(resolved.apiKey && resolved.apiKey !== "ollama"
+          ? { Authorization: `Bearer ${resolved.apiKey}` }
+          : {}),
+      },
+      body: JSON.stringify({
+        model: resolved.model,
+        temperature: 0.1,
+        response_format: { type: "json_object" },
+        messages: [
+          { role: "system", content: `${system}\n\n${JSON_RESPONSE_CONTRACT}` },
+          { role: "user", content: prompt },
+        ],
+      }),
+      signal: abortSignal,
+    });
+    const rawText = await upstream.text();
+    if (!upstream.ok) {
+      throw new ProviderHttpError(
+        upstream.status,
+        `Local LLM error (${upstream.status})`,
+        rawText,
+      );
+    }
+    const body = JSON.parse(rawText) as {
+      choices?: Array<{ message?: { content?: string } }>;
+      usage?: { prompt_tokens?: number; completion_tokens?: number };
+    };
+    const content = body?.choices?.[0]?.message?.content ?? "";
+    const parsed = coerceParsedResponse(extractJsonObject(content));
+    return {
+      entries: parsed.entries,
+      usage: {
+        promptTokens: body.usage?.prompt_tokens,
+        completionTokens: body.usage?.completion_tokens,
+      },
+    };
+  }
 
   if (resolved.provider === "openai") {
     const openai = createOpenAI({ apiKey: resolved.apiKey });
@@ -430,4 +540,147 @@ export async function transcribeWithProvider(opts: {
   const data = (await upstream.json()) as { text?: unknown };
   const text = typeof data?.text === "string" ? data.text.trim() : "";
   return { text };
+}
+
+export async function transcribeWithLocalWhisper(opts: {
+  config: LocalWhisperConfig;
+  audio: Blob;
+  filename: string;
+  prompt: string;
+  language?: string;
+  abortSignal: AbortSignal;
+}): Promise<{ text: string }> {
+  const { config, audio, filename, prompt, language, abortSignal } = opts;
+  const endpoint = buildLocalWhisperUrl(config.baseUrl);
+  const outbound = new FormData();
+  outbound.append("file", audio, filename);
+  outbound.append("model", config.model);
+  outbound.append("prompt", prompt);
+  if (language) {
+    outbound.append("language", language);
+  }
+
+  const upstream = await fetch(endpoint, {
+    method: "POST",
+    headers: config.apiKey ? { Authorization: `Bearer ${config.apiKey}` } : undefined,
+    body: outbound,
+    signal: abortSignal,
+  });
+
+  if (!upstream.ok) {
+    const detail = sanitizeSecretText(await upstream.text().catch(() => ""));
+    throw new ProviderHttpError(
+      upstream.status,
+      `Local Whisper transcription failed (${upstream.status})`,
+      detail,
+    );
+  }
+
+  const data = (await upstream.json()) as { text?: unknown };
+  const text = typeof data?.text === "string" ? data.text.trim() : "";
+  return { text };
+}
+
+export async function synthesizeAskWithProvider(opts: {
+  resolved: ResolvedProvider;
+  question: string;
+  groundingJson: string;
+  languageHint?: string;
+  abortSignal: AbortSignal;
+}): Promise<{ answer: string }> {
+  const { resolved, question, groundingJson, languageHint, abortSignal } = opts;
+  const systemPrompt = `You are VyaparVani's Kirana Counter Assistant. Answer the shopkeeper's question crisply (1-3 short sentences, natural Hinglish or ${languageHint || "hinglish"}) using ONLY the verified numbers, customer balances, and SKU stock facts provided in GroundedContext JSON. Never invent numbers, SKUs, or balances. If GroundedContext already has an exact answer in deterministicBaseline, keep all numbers 100% consistent.`;
+  const userPrompt = `GroundedContext:\n${groundingJson}\n\nShopkeeper question: ${question}`;
+
+  if (resolved.provider === "ollama" || resolved.provider === "groq") {
+    const endpoint =
+      resolved.provider === "ollama"
+        ? buildOpenAiChatCompletionsUrl(resolved.baseUrl || "http://127.0.0.1:11434")
+        : "https://api.groq.com/openai/v1/chat/completions";
+    const upstream = await fetch(endpoint, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...(resolved.apiKey && resolved.apiKey !== "ollama"
+          ? { Authorization: `Bearer ${resolved.apiKey}` }
+          : {}),
+      },
+      body: JSON.stringify({
+        model: resolved.model,
+        temperature: 0.1,
+        max_tokens: 220,
+        messages: [
+          { role: "system", content: systemPrompt },
+          { role: "user", content: userPrompt },
+        ],
+      }),
+      signal: abortSignal,
+    });
+    const rawText = await upstream.text();
+    if (!upstream.ok) {
+      throw new ProviderHttpError(upstream.status, `Ask AI upstream error (${upstream.status})`, rawText);
+    }
+    const body = JSON.parse(rawText) as {
+      choices?: Array<{ message?: { content?: string } }>;
+    };
+    const answer = (body?.choices?.[0]?.message?.content ?? "").trim();
+    if (!answer) throw new Error("Empty Ask AI answer");
+    return { answer };
+  }
+
+  if (resolved.provider === "gemini") {
+    const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(resolved.model)}:generateContent`;
+    const upstream = await fetch(geminiUrl, {
+      method: "POST",
+      headers: {
+        "x-goog-api-key": resolved.apiKey,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: systemPrompt }] },
+        contents: [{ role: "user", parts: [{ text: userPrompt }] }],
+        generationConfig: { temperature: 0.1, maxOutputTokens: 220 },
+      }),
+      signal: abortSignal,
+    });
+    const rawText = await upstream.text();
+    if (!upstream.ok) {
+      throw new ProviderHttpError(upstream.status, `Gemini Ask AI error (${upstream.status})`, rawText);
+    }
+    const body = JSON.parse(rawText) as {
+      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+    };
+    const answer = (
+      body?.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("") ?? ""
+    ).trim();
+    if (!answer) throw new Error("Empty Gemini Ask AI answer");
+    return { answer };
+  }
+
+  const openai = createOpenAI({ apiKey: resolved.apiKey });
+  const res = await fetch("https://api.openai.com/v1/chat/completions", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${resolved.apiKey}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      model: resolved.model || openai.name,
+      temperature: 0.1,
+      max_tokens: 220,
+      messages: [
+        { role: "system", content: systemPrompt },
+        { role: "user", content: userPrompt },
+      ],
+    }),
+    signal: abortSignal,
+  });
+  const rawText = await res.text();
+  if (!res.ok) {
+    throw new ProviderHttpError(res.status, `OpenAI Ask AI error (${res.status})`, rawText);
+  }
+  const body = JSON.parse(rawText) as { choices?: Array<{ message?: { content?: string } }> };
+  const answer = (body?.choices?.[0]?.message?.content ?? "").trim();
+  if (!answer) throw new Error("Empty OpenAI Ask AI answer");
+  return { answer };
 }

@@ -1,9 +1,43 @@
 import type { Entry, PartyKhataSummary } from "./store";
 import type { OrderBill } from "./inventory";
 
+export function normalizeUpiId(upiId?: string | null): string {
+  const clean = String(upiId ?? "").trim();
+  if (!clean) return "";
+  return /^[a-zA-Z0-9._-]{2,}@[a-zA-Z0-9.-]{2,}$/.test(clean) ? clean : "";
+}
+
+export function buildUpiPaymentUri(params: {
+  upiId?: string | null;
+  payeeName?: string;
+  amount?: number | null;
+  note?: string;
+  tr?: string;
+}): string {
+  const pa = normalizeUpiId(params.upiId);
+  if (!pa) return "";
+  const pn = (params.payeeName || "Apni Dukaan").trim().slice(0, 60);
+  const search = new URLSearchParams({
+    pa,
+    pn,
+    cu: "INR",
+  });
+  if (typeof params.amount === "number" && Number.isFinite(params.amount) && params.amount > 0) {
+    search.set("am", Number(params.amount.toFixed(2)).toString());
+  }
+  if (params.note && params.note.trim()) {
+    search.set("tn", params.note.trim().slice(0, 60));
+  }
+  if (params.tr && params.tr.trim()) {
+    search.set("tr", params.tr.trim().slice(0, 35));
+  }
+  return `upi://pay?${search.toString()}`;
+}
+
 export function buildEntryWhatsAppMessage(
   entry: Entry,
   billTotal?: number | null,
+  upiId?: string | null,
 ): string {
   const party = entry.party.trim() || "ji";
   const parts: string[] = [`Namaste ${party},`];
@@ -43,6 +77,21 @@ export function buildEntryWhatsAppMessage(
     parts.push("Kaccha Bill estimate; this is not a tax invoice.");
   }
 
+  const payAmount =
+    entry.amount !== null && entry.amount > 0
+      ? entry.amount
+      : typeof billTotal === "number" && billTotal > 0
+        ? billTotal
+        : null;
+  const upiUri = buildUpiPaymentUri({
+    upiId,
+    amount: payAmount,
+    note: `Bill ${entry.id.slice(0, 6).toUpperCase()}`,
+  });
+  if (upiUri) {
+    parts.push(`UPI (${normalizeUpiId(upiId)}): ${upiUri}`);
+  }
+
   parts.push("— VyaparVani");
   return parts.join(" ");
 }
@@ -58,14 +107,23 @@ export function buildEntryWhatsAppUrl(
   entry: Entry,
   billTotal?: number | null,
   phone?: string | null,
+  upiId?: string | null,
 ): string {
   const targetDigits = normalizeWhatsAppPhone(phone);
-  return `https://wa.me/${targetDigits}?text=${encodeURIComponent(buildEntryWhatsAppMessage(entry, billTotal))}`;
+  return `https://wa.me/${targetDigits}?text=${encodeURIComponent(buildEntryWhatsAppMessage(entry, billTotal, upiId))}`;
 }
 
-export function buildKhataWhatsAppMessage(summary: PartyKhataSummary): string {
+export function buildKhataWhatsAppMessage(
+  summary: PartyKhataSummary,
+  upiId?: string | null,
+): string {
+  const cleanUpi = normalizeUpiId(upiId);
+  const upiSuffix =
+    summary.netBalance > 0 && cleanUpi
+      ? ` UPI (${cleanUpi}): ${buildUpiPaymentUri({ upiId: cleanUpi, amount: summary.netBalance, note: "Khata payment" })}`
+      : "";
   if (summary.netBalance > 0) {
-    return `Namaste ${summary.party} ji, aapke khate mein kul ₹${summary.netBalance} baki hain (Udhaar: ₹${summary.creditTotal}, Jama: ₹${summary.paidTotal}). Kripya bhugtan ki jaankari dein. — VyaparVani`;
+    return `Namaste ${summary.party} ji, aapke khate mein kul ₹${summary.netBalance} baki hain (Udhaar: ₹${summary.creditTotal}, Jama: ₹${summary.paidTotal}). Kripya bhugtan ki jaankari dein.${upiSuffix} — VyaparVani`;
   }
   if (summary.netBalance === 0) {
     return `Namaste ${summary.party} ji, aapka khata bilkul clear (Settled) hai. Dhanyavaad! — VyaparVani`;
@@ -73,9 +131,13 @@ export function buildKhataWhatsAppMessage(summary: PartyKhataSummary): string {
   return `Namaste ${summary.party} ji, aapke khate mein ₹${Math.abs(summary.netBalance)} advance jama hai. Dhanyavaad! — VyaparVani`;
 }
 
-export function buildKhataWhatsAppUrl(summary: PartyKhataSummary, phone?: string | null): string {
+export function buildKhataWhatsAppUrl(
+  summary: PartyKhataSummary,
+  phone?: string | null,
+  upiId?: string | null,
+): string {
   const targetDigits = normalizeWhatsAppPhone(phone);
-  return `https://wa.me/${targetDigits}?text=${encodeURIComponent(buildKhataWhatsAppMessage(summary))}`;
+  return `https://wa.me/${targetDigits}?text=${encodeURIComponent(buildKhataWhatsAppMessage(summary, upiId))}`;
 }
 
 export function escapeCsvCell(value: string): string {
@@ -141,11 +203,18 @@ export function buildDistributorCsv(entries: Entry[]): string {
   return [header, ...rows].join("\r\n");
 }
 
+export type KacchaBillShareOptions = {
+  upiId?: string | null;
+  phone?: string | null;
+};
+
 export function buildKacchaBillMessage(
   entry: Entry,
   bill: OrderBill,
   shopName = "Apni Dukaan",
+  options?: string | KacchaBillShareOptions | null,
 ): string {
+  const upiId = typeof options === "string" ? options : options?.upiId;
   const party = entry.party.trim() || "Customer";
   const lineSummary = bill.lines
     .map((l) => {
@@ -163,6 +232,9 @@ export function buildKacchaBillMessage(
   ];
   if (bill.total > 0) {
     lines.push(`*SKU rate-card estimate: ₹${bill.total}*`);
+    if (entry.amount === null && entry.ledgerAction === null) {
+      lines.push(`Cash / Counter Bill Total: ₹${bill.total}`);
+    }
   }
   if (entry.amount !== null && entry.amount > 0) {
     const label = entry.ledgerAction === "payment_received"
@@ -177,6 +249,22 @@ export function buildKacchaBillMessage(
   if (entry.dueDate) {
     lines.push(`Delivery: ${entry.dueDate}`);
   }
+  const cleanUpi = normalizeUpiId(upiId);
+  const payableAmount =
+    bill.total > 0
+      ? bill.total
+      : entry.amount !== null && entry.amount > 0
+        ? entry.amount
+        : null;
+  if (cleanUpi) {
+    const upiUri = buildUpiPaymentUri({
+      upiId: cleanUpi,
+      payeeName: shopName,
+      amount: payableAmount,
+      note: `Bill ${entry.id.slice(0, 6).toUpperCase()}`,
+    });
+    lines.push(`UPI: ${cleanUpi}${upiUri ? ` · ${upiUri}` : ""}`);
+  }
   lines.push("— VyaparVani");
   return lines.join("\n");
 }
@@ -185,8 +273,11 @@ export function buildKacchaBillWhatsAppUrl(
   entry: Entry,
   bill: OrderBill,
   shopName = "Apni Dukaan",
+  options?: string | KacchaBillShareOptions | null,
 ): string {
-  return `https://wa.me/?text=${encodeURIComponent(buildKacchaBillMessage(entry, bill, shopName))}`;
+  const phone = typeof options === "object" && options !== null ? options.phone : undefined;
+  const targetDigits = normalizeWhatsAppPhone(phone);
+  return `https://wa.me/${targetDigits}?text=${encodeURIComponent(buildKacchaBillMessage(entry, bill, shopName, options))}`;
 }
 
 export function buildDayCloseCsv(

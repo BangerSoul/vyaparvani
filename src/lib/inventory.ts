@@ -1,4 +1,5 @@
 import type { EntryItem } from "./schema";
+import { IDB_STORES, idbReplaceAll } from "./local-db";
 
 export type StockItem = {
   sku: string;
@@ -88,15 +89,58 @@ const SKU_ALIASES: Record<string, string> = {
   biscuits: "biscuit",
 };
 
-export function normalizeSkuKey(product: string): string {
-  const cleaned = product
+function cleanSkuWords(raw: string): string[] {
+  return raw
     .toLowerCase()
     .replace(/\([^)]*\)/g, " ")
     .replace(/[^a-z0-9\s]/g, " ")
     .trim()
     .split(/\s+/)
     .filter(Boolean);
+}
+
+export function isDefaultStockSku(sku: string): boolean {
+  return KNOWN_DEFAULT_SKUS.has(sku.trim().toLowerCase());
+}
+
+export function normalizeSkuKey(product: string, stock?: readonly StockItem[]): string {
+  const cleaned = cleanSkuWords(product);
   if (cleaned.length === 0) return "";
+  const cleanedJoined = cleaned.join(" ");
+
+  // 1. Match catalog SKU or label first so multi-word custom SKUs (e.g. "Tata Salt") never
+  // collide on cleaned[0] or single-word default aliases ("salt" -> "namak").
+  if (stock && stock.length > 0) {
+    const rawLower = product.trim().toLowerCase();
+    for (const s of stock) {
+      const skuLower = s.sku.trim().toLowerCase();
+      const labelLower = s.label.trim().toLowerCase();
+      const labelCleaned = cleanSkuWords(s.label).join(" ");
+      if (
+        skuLower === rawLower ||
+        skuLower === cleanedJoined ||
+        labelLower === rawLower ||
+        (labelCleaned && labelCleaned === cleanedJoined)
+      ) {
+        return s.sku;
+      }
+    }
+    // Check contiguous multi-word spans (longest first) against catalog SKUs/labels
+    for (let len = Math.min(4, cleaned.length); len >= 2; len--) {
+      for (let start = 0; start <= cleaned.length - len; start++) {
+        const phrase = cleaned.slice(start, start + len).join(" ");
+        for (const s of stock) {
+          const skuLower = s.sku.trim().toLowerCase();
+          const labelCleaned = cleanSkuWords(s.label).join(" ");
+          if (skuLower === phrase || (labelCleaned && labelCleaned === phrase)) {
+            return s.sku;
+          }
+        }
+      }
+    }
+  }
+
+  // 2. Match known default SKUs & pan-India regional aliases
   for (let i = 0; i < cleaned.length - 1; i++) {
     const pair = `${cleaned[i]} ${cleaned[i + 1]}`;
     if (KNOWN_DEFAULT_SKUS.has(pair)) return pair;
@@ -106,7 +150,29 @@ export function normalizeSkuKey(product: string): string {
     if (KNOWN_DEFAULT_SKUS.has(tok)) return tok;
     if (SKU_ALIASES[tok]) return SKU_ALIASES[tok];
   }
-  return cleaned[0];
+
+  // 3. Preserve multi-word custom SKU identity instead of collapsing to cleaned[0]
+  return cleanedJoined;
+}
+
+export function findCatalogStockItem(query: string, stock: readonly StockItem[]): StockItem | undefined {
+  const rawTrim = query.trim();
+  if (!rawTrim) return undefined;
+  const skuKey = normalizeSkuKey(rawTrim, stock);
+  const lower = rawTrim.toLowerCase();
+  return (
+    stock.find(
+      (s) =>
+        s.sku === skuKey ||
+        s.sku.toLowerCase() === lower ||
+        s.label.toLowerCase() === lower,
+    ) ??
+    stock.find(
+      (s) =>
+        s.label.toLowerCase().includes(lower) ||
+        s.sku.toLowerCase().includes(lower),
+    )
+  );
 }
 
 export function loadStock(): StockItem[] {
@@ -145,6 +211,7 @@ export function saveStock(items: StockItem[]): void {
   if (typeof window === "undefined") return;
   try {
     localStorage.setItem(STOCK_KEY, JSON.stringify(items));
+    void idbReplaceAll(IDB_STORES.inventory, items);
   } catch {
     // best-effort local persistence
   }
@@ -180,7 +247,7 @@ export function applyOrderStockDeduction(
 
   for (const it of items) {
     if (!Number.isFinite(it.quantity) || it.quantity <= 0) continue;
-    const skuKey = normalizeSkuKey(it.product);
+    const skuKey = normalizeSkuKey(it.product, nextStock);
     if (!skuKey) continue;
     const match = nextStock.find((s) => s.sku === skuKey);
     if (!match) continue;
@@ -235,7 +302,7 @@ export function applyOrderStockRollback(
   } else {
     for (const it of items) {
       if (!Number.isFinite(it.quantity) || it.quantity <= 0) continue;
-      const skuKey = normalizeSkuKey(it.product);
+      const skuKey = normalizeSkuKey(it.product, nextStock);
       if (!skuKey) continue;
       const match = nextStock.find((s) => s.sku === skuKey);
       if (!match) continue;
@@ -430,7 +497,7 @@ export function applyRestock(
     if (!Number.isFinite(it.quantity) || (mode === "add" ? it.quantity <= 0 : it.quantity < 0)) {
       continue;
     }
-    const skuKey = normalizeSkuKey(it.product);
+    const skuKey = normalizeSkuKey(it.product, nextStock);
     if (!skuKey) continue;
     const existing = nextStock.find((s) => s.sku === skuKey);
     if (existing) {
@@ -517,7 +584,7 @@ export function resolveUnitPrice(product: string, stock: StockItem[]): number {
   const directCleaned = lookup.bySkuLower.get(cleaned);
   if (directCleaned !== undefined) return directCleaned;
 
-  const skuKey = normalizeSkuKey(product);
+  const skuKey = normalizeSkuKey(product, stock);
   const bySkuKey = lookup.byNormalizedKey.get(skuKey);
   if (bySkuKey !== undefined) return bySkuKey;
 
@@ -558,12 +625,57 @@ export function updateSkuPrice(stock: StockItem[], sku: string, unitPrice: numbe
   return stock.map((s) => (s.sku === sku ? { ...s, unitPrice: cleanPrice } : s));
 }
 
+export function adjustSkuQuantity(stock: StockItem[], sku: string, delta: number): StockItem[] {
+  if (!Number.isFinite(delta) || delta === 0) return stock;
+  const targetKey = normalizeSkuKey(sku, stock);
+  return stock.map((s) =>
+    s.sku === sku || s.sku === targetKey
+      ? { ...s, quantity: Math.max(0, Number((s.quantity + delta).toFixed(3))) }
+      : s,
+  );
+}
+
+export function decrementSkuQuantity(stock: StockItem[], sku: string, amount = 1): StockItem[] {
+  const step = Number.isFinite(amount) && amount > 0 ? amount : 1;
+  return adjustSkuQuantity(stock, sku, -step);
+}
+
+export function updateSkuLowThreshold(
+  stock: StockItem[],
+  sku: string,
+  lowThreshold: number,
+): StockItem[] {
+  const cleanThreshold =
+    Number.isFinite(lowThreshold) && lowThreshold >= 0 ? Math.round(lowThreshold) : 0;
+  const targetKey = normalizeSkuKey(sku, stock);
+  return stock.map((s) =>
+    s.sku === sku || s.sku === targetKey ? { ...s, lowThreshold: cleanThreshold } : s,
+  );
+}
+
 export function removeSkuItem(stock: StockItem[], sku: string): { nextStock: StockItem[]; removed: StockItem | null } {
-  const targetKey = normalizeSkuKey(sku);
+  const targetKey = normalizeSkuKey(sku, stock);
   const idx = stock.findIndex(
     (s) => s.sku.toLowerCase() === sku.trim().toLowerCase() || s.sku === targetKey,
   );
   if (idx < 0) return { nextStock: stock, removed: null };
+  return {
+    nextStock: [...stock.slice(0, idx), ...stock.slice(idx + 1)],
+    removed: stock[idx],
+  };
+}
+
+export function removeCustomSku(
+  stock: StockItem[],
+  sku: string,
+): { nextStock: StockItem[]; removed: StockItem | null } {
+  const targetKey = normalizeSkuKey(sku, stock);
+  const idx = stock.findIndex(
+    (s) => s.sku.toLowerCase() === sku.trim().toLowerCase() || s.sku === targetKey,
+  );
+  if (idx < 0 || isDefaultStockSku(stock[idx].sku)) {
+    return { nextStock: stock, removed: null };
+  }
   return {
     nextStock: [...stock.slice(0, idx), ...stock.slice(idx + 1)],
     removed: stock[idx],

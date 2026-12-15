@@ -5,6 +5,8 @@ import {
   ProviderHttpError,
   parseWithProvider,
   resolveEnvProvider,
+  resolveLocalLlmProvider,
+  resolveLocalWhisperConfig,
   resolveServerProvider,
   sanitizeSecretText,
   type ResolvedProvider,
@@ -17,10 +19,10 @@ import {
 } from "@/lib/schema";
 import { findCanonicalPartyName } from "@/lib/store";
 import {
-  mergeDemoClarification,
-  parseDemoUtterance,
+  mergeLocalClarification,
+  parseLocalUtterance,
   type ExistingDraftInput,
-} from "@/lib/demo-parser";
+} from "@/lib/local-nlu";
 
 export const runtime = "nodejs";
 
@@ -52,12 +54,17 @@ const knownPartySchema = z.object({
 // Never returns any secret key or exposes upstream provider names in UI status payloads.
 export async function GET() {
   const envResolved = resolveEnvProvider();
-  const enabled = Boolean(envResolved);
+  const localLlm = resolveLocalLlmProvider();
+  const localWhisper = resolveLocalWhisperConfig();
+  const cloudAiEnabled = Boolean(envResolved);
+  const whisperFallbackEnabled = Boolean(envResolved || localWhisper);
   return NextResponse.json(
     {
-      cloudAiEnabled: enabled,
-      whisperFallbackEnabled: enabled,
-      hasServerKey: enabled,
+      cloudAiEnabled,
+      whisperFallbackEnabled,
+      hasServerKey: cloudAiEnabled,
+      localLlmEnabled: Boolean(localLlm),
+      localWhisperEnabled: Boolean(localWhisper),
     },
     {
       headers: {
@@ -128,33 +135,45 @@ export async function POST(req: NextRequest) {
     ""
   ).trim();
   const preferredProvider = req.headers.get(PROVIDER_HEADER);
-  const resolved = resolveServerProvider(headerKey, preferredProvider);
+  const cloudOrHeader = resolveServerProvider(headerKey, preferredProvider);
+  const localLlm = resolveLocalLlmProvider();
+  const resolved =
+    preferredProvider?.trim().toLowerCase() === "ollama" && localLlm
+      ? localLlm
+      : cloudOrHeader ?? localLlm;
   const started = Date.now();
   const perfStart = performance.now();
 
   const knownPartyNames = knownParties.map((p) => p.party);
+  const localNluContext = {
+    knownParties: knownPartyNames,
+    knownSkus,
+    languageHint,
+  };
   const reconcileEntries = (list: ParsedEntry[]): ParsedEntry[] => {
-    const demoFallback = !existingEntry ? parseDemoUtterance(utterance)[0] : null;
+    const localFallback = !existingEntry
+      ? parseLocalUtterance(utterance, localNluContext)[0]
+      : null;
     return list.map((entry, idx) => {
       let next = entry;
       // Backfill party deterministically if the cloud model omitted a clear single-entry customer name.
       if (
         list.length === 1 &&
         idx === 0 &&
-        demoFallback &&
+        localFallback &&
         !next.party.trim() &&
-        demoFallback.party.trim() &&
-        next.type === demoFallback.type &&
-        demoFallback.confidence >= 0.7
+        localFallback.party.trim() &&
+        next.type === localFallback.type &&
+        localFallback.confidence >= 0.7
       ) {
         const remainingMissing = next.missing.filter((m) => m !== "party");
         next = {
           ...next,
-          party: demoFallback.party,
+          party: localFallback.party,
           missing: remainingMissing,
           confidence:
             remainingMissing.length === 0
-              ? Math.max(next.confidence, demoFallback.confidence)
+              ? Math.max(next.confidence, localFallback.confidence)
               : next.confidence,
           clarification: remainingMissing.length === 0 ? "" : next.clarification,
         };
@@ -168,28 +187,28 @@ export async function POST(req: NextRequest) {
       // Enforce deterministic "from A se B kar do" adjustment math if the phrase explicitly gave a range.
       if (
         idx === 0 &&
-        demoFallback &&
-        demoFallback.balanceFrom !== undefined &&
-        demoFallback.balanceFrom !== null &&
-        demoFallback.balanceTarget !== undefined &&
-        demoFallback.balanceTarget !== null &&
+        localFallback &&
+        localFallback.balanceFrom !== undefined &&
+        localFallback.balanceFrom !== null &&
+        localFallback.balanceTarget !== undefined &&
+        localFallback.balanceTarget !== null &&
         next.type === "ledger"
       ) {
         next = {
           ...next,
-          ledgerAction: demoFallback.ledgerAction,
-          amount: demoFallback.amount,
-          balanceFrom: demoFallback.balanceFrom,
-          balanceTarget: demoFallback.balanceTarget,
+          ledgerAction: localFallback.ledgerAction,
+          amount: localFallback.amount,
+          balanceFrom: localFallback.balanceFrom,
+          balanceTarget: localFallback.balanceTarget,
         };
       }
       // Keep stock-level queries deterministic when a product/stock phrase like "Chawal Kithna Baki he ?" or
       // "total Stocks Kithne he ?" was phrased with "baki" or "kitne" and misclassified as party_balance.
       if (
         idx === 0 &&
-        demoFallback &&
-        demoFallback.intent === "query" &&
-        demoFallback.queryKind === "stock_level" &&
+        localFallback &&
+        localFallback.intent === "query" &&
+        localFallback.queryKind === "stock_level" &&
         next.intent === "query" &&
         next.queryKind !== "stock_level" &&
         knownPartyNames.every((kp) => kp.toLowerCase() !== next.party.trim().toLowerCase())
@@ -199,40 +218,40 @@ export async function POST(req: NextRequest) {
           queryKind: "stock_level",
           type: "order",
           party: "",
-          items: next.items.length > 0 ? next.items : demoFallback.items,
+          items: next.items.length > 0 ? next.items : localFallback.items,
         };
       }
       return next;
     });
   };
 
-  const runDemoEntries = () =>
+  const runLocalEntries = () =>
     reconcileEntries(
       existingEntry
-        ? [mergeDemoClarification(utterance, existingEntry)]
-        : parseDemoUtterance(utterance),
+        ? [mergeLocalClarification(utterance, existingEntry, localNluContext)]
+        : parseLocalUtterance(utterance, localNluContext),
     );
 
   if (!resolved) {
-    // Demo mode: local rule-based parser, clearly not the real model.
+    // Local mode: zero-key 2-stage local NLU parser.
     try {
-      const entries = runDemoEntries();
+      const entries = runLocalEntries();
       const durationMs = Math.max(1, Math.round(performance.now() - perfStart));
       console.log(JSON.stringify({
-        mode: "demo",
-        provider: "demo",
-        model: "rule-based",
+        mode: "local",
+        provider: "local-nlu",
+        model: "local-nlu-2stage",
         clarify: Boolean(existingEntry),
         latencyMs: durationMs,
         utteranceLength: utterance.length,
         entries: entries.length,
       }));
       return NextResponse.json(
-        { entries, mode: "demo", provider: "demo", durationMs },
+        { entries, mode: "local", provider: "local-nlu", durationMs },
         {
           headers: {
             "X-Parse-Ms": String(durationMs),
-            "X-Parse-Provider": "demo",
+            "X-Parse-Provider": "local-nlu",
           },
         },
       );
@@ -263,13 +282,13 @@ export async function POST(req: NextRequest) {
 
   const buildDegradedResponse = () => {
     try {
-      const entries = runDemoEntries();
+      const entries = runLocalEntries();
       const durationMs = Math.max(1, Math.round(performance.now() - perfStart));
       return NextResponse.json(
         {
           entries,
-          mode: "demo",
-          provider: "demo",
+          mode: "local",
+          provider: "local-nlu",
           degraded: true,
           degradedFrom: resolved.provider,
           durationMs,
@@ -277,7 +296,7 @@ export async function POST(req: NextRequest) {
         {
           headers: {
             "X-Parse-Ms": String(durationMs),
-            "X-Parse-Provider": "demo-fallback",
+            "X-Parse-Provider": "local-nlu-fallback",
           },
         },
       );
@@ -319,8 +338,9 @@ export async function POST(req: NextRequest) {
         });
         const entries = reconcileEntries(rawEntries);
         const durationMs = Math.max(1, Math.round(performance.now() - perfStart));
+        const responseMode = resolved.provider === "ollama" ? "local" : "model";
         console.log(JSON.stringify({
-          mode: "model",
+          mode: responseMode,
           provider: resolved.provider,
           model: attempt > 0 ? `${resolved.model} (retry ${attempt})` : resolved.model,
           clarify: Boolean(existingEntry),
@@ -332,7 +352,7 @@ export async function POST(req: NextRequest) {
         return NextResponse.json(
           {
             entries,
-            mode: "model",
+            mode: responseMode,
             provider: resolved.provider,
             durationMs,
             ...(usage ? { usage } : {}),
@@ -348,7 +368,7 @@ export async function POST(req: NextRequest) {
         if (budgetController.signal.aborted && !req.signal.aborted) {
           return buildDegradedResponse();
         }
-        if (isAbortError(err)) {
+        if (isAbortError(err) || resolved.provider === "ollama") {
           return buildDegradedResponse();
         }
 

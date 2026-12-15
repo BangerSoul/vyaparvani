@@ -1,5 +1,13 @@
-const CACHE_NAME = "vyaparvani-shell-v1";
-const STATIC_ASSETS = ["/", "/manifest.webmanifest", "/icon.svg"];
+const CACHE_NAME = "vyaparvani-shell-v2";
+const STATIC_ASSETS = [
+  "/",
+  "/manifest.webmanifest",
+  "/icon.svg",
+  "/vyaparvani-logo.png",
+  "/audio/start.wav",
+  "/audio/stop.wav",
+  "/audio/error.wav",
+];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -28,7 +36,13 @@ self.addEventListener("fetch", (event) => {
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith("/api/")) return;
 
-  if (url.pathname.startsWith("/_next/static/") || url.pathname === "/icon.svg") {
+  if (
+    url.pathname.startsWith("/_next/static/") ||
+    url.pathname.startsWith("/audio/") ||
+    url.pathname === "/icon.svg" ||
+    url.pathname === "/vyaparvani-logo.png" ||
+    url.pathname === "/manifest.webmanifest"
+  ) {
     event.respondWith(
       caches.match(req).then((hit) => {
         if (hit) return hit;

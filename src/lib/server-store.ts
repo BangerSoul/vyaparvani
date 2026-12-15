@@ -1,3 +1,4 @@
+import fsSync from "node:fs";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -6,7 +7,10 @@ import { getRedis } from "./redis";
 import { storedEntrySchema, storedStockItemSchema } from "./schema";
 import type { Entry } from "./store";
 
-export type StoreBackend = "upstash" | "turso" | "local-json";
+export type StoreBackend = "upstash" | "turso" | "local-sqlite" | "local-json";
+
+type SqliteModule = typeof import("node:sqlite");
+type SqliteDatabaseSync = InstanceType<SqliteModule["DatabaseSync"]>;
 
 export class StoreBackendWriteError extends Error {
   constructor(
@@ -28,7 +32,7 @@ export class StaleSnapshotWriteError extends Error {
 
 export type LocalBackupResult = {
   stored: boolean;
-  mode: "file" | "memory" | "unavailable";
+  mode: "sqlite" | "file" | "memory" | "unavailable";
 };
 
 export type ShopSnapshot = {
@@ -54,7 +58,7 @@ const MAX_READ_CACHE_ENTRIES = 256;
 export type LoadedSnapshotResult = {
   backend: StoreBackend;
   snapshot: ShopSnapshot;
-  source: "upstash" | "turso" | "local-json" | "local-fallback" | "default";
+  source: "upstash" | "turso" | "local-sqlite" | "local-json" | "local-fallback" | "default";
   cloudReadFailed: boolean;
 };
 
@@ -67,6 +71,8 @@ const g = globalThis as typeof globalThis & {
   __vyaparvaniMemStore?: Map<string, ShopSnapshot>;
   __vyaparvaniReadCache?: Map<string, CachedSnapshotEntry>;
   __vyaparvaniInFlightReads?: Map<string, Promise<LoadedSnapshotResult>>;
+  __vyaparvaniSqliteDb?: { dir: string; db: SqliteDatabaseSync };
+  __vyaparvaniSqliteFailed?: boolean;
 };
 function getMemStore(): Map<string, ShopSnapshot> {
   if (!g.__vyaparvaniMemStore) {
@@ -105,12 +111,63 @@ export function sanitizeShopId(raw: string | null | undefined): string {
   return cleaned || "DEMO";
 }
 
+export function getSqliteDb(): SqliteDatabaseSync | null {
+  if (g.__vyaparvaniSqliteFailed) return null;
+  if (g.__vyaparvaniSqliteDb && g.__vyaparvaniSqliteDb.dir === STORE_DIR) {
+    return g.__vyaparvaniSqliteDb.db;
+  }
+  try {
+    const sqlite = process.getBuiltinModule?.("node:sqlite") as SqliteModule | undefined;
+    if (!sqlite?.DatabaseSync) {
+      g.__vyaparvaniSqliteFailed = true;
+      return null;
+    }
+    fsSync.mkdirSync(STORE_DIR, { recursive: true });
+    const dbPath = path.join(STORE_DIR, "vyaparvani.sqlite");
+    const db = new sqlite.DatabaseSync(dbPath);
+    db.exec(`
+      PRAGMA journal_mode = WAL;
+      PRAGMA synchronous = NORMAL;
+      PRAGMA busy_timeout = 3000;
+      CREATE TABLE IF NOT EXISTS shop_snapshots (
+        shop_id TEXT PRIMARY KEY,
+        shop_name TEXT NOT NULL,
+        language TEXT NOT NULL,
+        revision INTEGER NOT NULL DEFAULT 0,
+        updated_at TEXT NOT NULL,
+        write_token TEXT,
+        entries_json TEXT NOT NULL,
+        stock_json TEXT NOT NULL,
+        payload TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS audit_events (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        shop_id TEXT NOT NULL,
+        event_type TEXT NOT NULL,
+        revision INTEGER NOT NULL,
+        entry_count INTEGER NOT NULL,
+        stock_count INTEGER NOT NULL,
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_audit_events_shop_id ON audit_events(shop_id, id DESC);
+    `);
+    g.__vyaparvaniSqliteDb = { dir: STORE_DIR, db };
+    return db;
+  } catch {
+    g.__vyaparvaniSqliteFailed = true;
+    return null;
+  }
+}
+
 export function getStoreBackendName(): StoreBackend {
   if (process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN) {
     return "upstash";
   }
   if (process.env.TURSO_DATABASE_URL && process.env.TURSO_AUTH_TOKEN) {
     return "turso";
+  }
+  if (getSqliteDb()) {
+    return "local-sqlite";
   }
   return "local-json";
 }
@@ -357,6 +414,110 @@ async function writeTurso(snapshot: ShopSnapshot): Promise<void> {
   }
 }
 
+function readLocalSqlite(shopId: string): ShopSnapshot | null {
+  const db = getSqliteDb();
+  if (!db) return null;
+  try {
+    const row = db
+      .prepare("SELECT payload FROM shop_snapshots WHERE shop_id = ?")
+      .get(shopId) as { payload?: unknown } | undefined;
+    if (!row || typeof row.payload !== "string") return null;
+    const snap = normalizeSnapshot(JSON.parse(row.payload), shopId);
+    const memorySnapshot = getMemStore().get(shopId) ?? null;
+    const freshest =
+      memorySnapshot && memorySnapshot.revision > snap.revision ? memorySnapshot : snap;
+    getMemStore().set(shopId, freshest);
+    return freshest;
+  } catch {
+    return null;
+  }
+}
+
+function writeLocalSqlite(
+  snapshot: ShopSnapshot,
+  opts: { throwOnStale?: boolean } = {},
+): LocalBackupResult | null {
+  const db = getSqliteDb();
+  if (!db) return null;
+  const throwOnStale = opts.throwOnStale ?? false;
+
+  try {
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      const existing = db
+        .prepare("SELECT revision FROM shop_snapshots WHERE shop_id = ?")
+        .get(snapshot.shopId) as { revision?: unknown } | undefined;
+      const currentRevision =
+        existing && typeof existing.revision === "number" ? existing.revision : 0;
+
+      if (existing && snapshot.revision <= currentRevision) {
+        db.exec("ROLLBACK");
+        if (throwOnStale) {
+          throw new StaleSnapshotWriteError(currentRevision);
+        }
+        return { stored: true, mode: "sqlite" };
+      }
+
+      const payloadJson = JSON.stringify(snapshot);
+      const entriesJson = JSON.stringify(snapshot.entries);
+      const stockJson = JSON.stringify(snapshot.stock);
+
+      db.prepare(
+        `INSERT INTO shop_snapshots (
+          shop_id, shop_name, language, revision, updated_at, write_token, entries_json, stock_json, payload
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(shop_id) DO UPDATE SET
+          shop_name = excluded.shop_name,
+          language = excluded.language,
+          revision = excluded.revision,
+          updated_at = excluded.updated_at,
+          write_token = excluded.write_token,
+          entries_json = excluded.entries_json,
+          stock_json = excluded.stock_json,
+          payload = excluded.payload`,
+      ).run(
+        snapshot.shopId,
+        snapshot.shopName,
+        snapshot.language ?? "hinglish",
+        snapshot.revision,
+        snapshot.updatedAt,
+        snapshot.writeToken ?? null,
+        entriesJson,
+        stockJson,
+        payloadJson,
+      );
+
+      db.prepare(
+        `INSERT INTO audit_events (
+          shop_id, event_type, revision, entry_count, stock_count, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?)`,
+      ).run(
+        snapshot.shopId,
+        existing ? "snapshot_update" : "snapshot_create",
+        snapshot.revision,
+        snapshot.entries.length,
+        snapshot.stock.length,
+        snapshot.updatedAt,
+      );
+
+      db.exec("COMMIT");
+      getMemStore().set(snapshot.shopId, snapshot);
+      return { stored: true, mode: "sqlite" };
+    } catch (err) {
+      try {
+        db.exec("ROLLBACK");
+      } catch {
+        // ignore rollback cleanup failure
+      }
+      if (err instanceof StaleSnapshotWriteError) throw err;
+      return null;
+    }
+  } catch (err) {
+    if (err instanceof StaleSnapshotWriteError) throw err;
+    return null;
+  }
+}
+
 async function readLocalJson(shopId: string): Promise<ShopSnapshot | null> {
   const filePath = path.join(STORE_DIR, `${shopId}.json`);
   const memorySnapshot = getMemStore().get(shopId) ?? null;
@@ -402,6 +563,15 @@ async function writeLocalJson(snapshot: ShopSnapshot): Promise<LocalBackupResult
   }
 }
 
+async function writeLocalPersistence(
+  snapshot: ShopSnapshot,
+  opts: { throwOnStale?: boolean } = {},
+): Promise<LocalBackupResult> {
+  const sqliteResult = writeLocalSqlite(snapshot, opts);
+  if (sqliteResult) return sqliteResult;
+  return writeLocalJson(snapshot);
+}
+
 async function fetchFreshShopSnapshot(shopId: string): Promise<LoadedSnapshotResult> {
   const backend = getStoreBackendName();
   let cloudReadFailed = false;
@@ -415,7 +585,17 @@ async function fetchFreshShopSnapshot(shopId: string): Promise<LoadedSnapshotRes
       if (snap) return { backend, snapshot: snap, source: "turso", cloudReadFailed: false };
     }
   } catch {
-    cloudReadFailed = backend !== "local-json";
+    cloudReadFailed = backend !== "local-json" && backend !== "local-sqlite";
+  }
+
+  const sqliteSnap = readLocalSqlite(shopId);
+  if (sqliteSnap) {
+    return {
+      backend,
+      snapshot: sqliteSnap,
+      source: cloudReadFailed ? "local-fallback" : "local-sqlite",
+      cloudReadFailed,
+    };
   }
 
   const local = await readLocalJson(shopId);
@@ -501,6 +681,7 @@ export async function saveShopSnapshot(input: {
     );
   }
   const backend = getStoreBackendName();
+  const isCloud = backend === "upstash" || backend === "turso";
 
   getReadCache().delete(snapshot.shopId);
   getInFlightReads().delete(snapshot.shopId);
@@ -514,17 +695,17 @@ export async function saveShopSnapshot(input: {
   } catch (error) {
     if (error instanceof StaleSnapshotWriteError) throw error;
     // Keep a local backup, but never report a failed cloud write as a success.
-    localBackup = await writeLocalJson(snapshot);
+    localBackup = await writeLocalPersistence(snapshot, { throwOnStale: false });
     getReadCache().delete(snapshot.shopId);
     throw new StoreBackendWriteError(backend, localBackup, { cause: error });
   }
-  localBackup = await writeLocalJson(snapshot);
+  localBackup = await writeLocalPersistence(snapshot, { throwOnStale: !isCloud });
   const stored: LoadedSnapshotResult = {
     backend,
     snapshot,
-    source: backend === "local-json" ? "local-json" : backend,
+    source: backend,
     cloudReadFailed: false,
   };
   cacheLoadedSnapshot(snapshot.shopId, stored);
-  return { backend, snapshot, durableSync: backend !== "local-json", localBackup };
+  return { backend, snapshot, durableSync: isCloud, localBackup };
 }

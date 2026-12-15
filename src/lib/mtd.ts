@@ -38,13 +38,34 @@ function formatMonthLabel(monthKey: string): string {
   return MONTH_NAMES[m - 1];
 }
 
-function computeConfirmedOrderValue(entry: Entry, stock: StockItem[]): number {
+export function formatMtdMonthLabel(date: Date = new Date()): string {
+  const monthKey = getIstDate(0, date).slice(0, 7);
+  return formatMonthLabel(monthKey);
+}
+
+export function computeConfirmedOrderValue(entry: Entry, stock: StockItem[]): number {
   if (entry.type !== "order") return 0;
+  // Price-denominated cash orders (e.g. "50 rupaye ka tel") enter amount directly with quantity=1 and empty unit.
+  const isEnteredPriceOrder =
+    entry.amount !== null &&
+    entry.amount > 0 &&
+    entry.ledgerAction === null &&
+    entry.amountOrigin !== "catalog" &&
+    entry.items.length === 1 &&
+    entry.items[0].quantity === 1 &&
+    !entry.items[0].unit.trim();
+  if (isEnteredPriceOrder) {
+    return entry.amount!;
+  }
   if (entry.items.length > 0) {
     const computed = computeOrderBill(entry.items, stock).total;
     if (computed > 0) return computed;
   }
-  return entry.amount !== null && entry.amount > 0 ? entry.amount : 0;
+  // Never fall back to udhaar/wasooli amount on orders with unpriced items if amount was a ledger balance.
+  if (entry.ledgerAction === null && entry.amount !== null && entry.amount > 0) {
+    return entry.amount;
+  }
+  return entry.amountOrigin === "catalog" && entry.amount !== null && entry.amount > 0 ? entry.amount : 0;
 }
 
 export function computeMtdAndTillDate(

@@ -2,6 +2,11 @@ import { normalizeStockPhrase, normalizeSkuKey } from "./inventory";
 
 export type VoiceActionCommand =
   | { kind: "confirm_latest" }
+  | { kind: "undo_last" }
+  | { kind: "cancel_draft" }
+  | { kind: "navigate_tab"; tab: "all" | "khata" | "stock" | "setup" }
+  | { kind: "hold_bill" }
+  | { kind: "set_theme"; theme: "light" | "dark" }
   | { kind: "update_price"; product: string; price: number }
   | {
       kind: "add_sku";
@@ -13,22 +18,30 @@ export type VoiceActionCommand =
   | { kind: "delete_sku"; product: string }
   | { kind: "whatsapp_bill"; party: string; phone: string };
 
-const DEVANAGARI_TO_ROMAN: Array<[RegExp, string]> = [
-  [/कन्फर्म|कंफर्म|पक्का|सेव/g, " confirm "],
-  [/रेट|कीमत|दाम|भाव|प्राइस/g, " rate "],
+const INDIC_COMMAND_TO_ROMAN: Array<[RegExp, string]> = [
+  // Hindi / Marathi Devanagari
+  [/कन्फर्म|कंफर्म|पक्का|सेव|जतन/g, " confirm "],
+  [/रेट|कीमत|दाम|भाव|प्राइस|दर|किंमत/g, " rate "],
   [/रुपये|रुपए|रुपया|रु/g, " rupaye "],
-  [/व्हाट्सएप|व्हाट्सऐप|वाट्सएप/g, " whatsapp "],
-  [/बिल|पर्ची/g, " bill "],
-  [/नया|नयी|नई/g, " naya "],
+  [/व्हाट्सएप|व्हाट्सऐप|वाट्सएप|व्हाट्सअॅप/g, " whatsapp "],
+  [/बिल|पर्ची|पावती/g, " bill "],
+  [/नया|नयी|नई|नवीन/g, " naya "],
   [/आइटम|एसकेयू/g, " sku "],
-  [/हटाओ|हटा\s*दो|डिलीट|निकालो/g, " delete "],
+  [/हटाओ|हटा\s*दो|हटवा|काढा|डिलीट|निकालो/g, " delete "],
   [/बदलो|चेंज/g, " change "],
-  [/भेजो|भेज\s*दो/g, " bhejo "],
-  [/जोड़ो|ऐड/g, " add "],
-  [/चावल/g, " chawal "],
+  [/भेजो|भेज\s*दो|पाठवा/g, " bhejo "],
+  [/जोड़ो|जोडा|ऐड/g, " add "],
+  [/उघडा|खोलो|दाखवा/g, " open "],
+  [/रद्द\s*करा|मागे\s*घ्या/g, " undo "],
+  [/खाते|खाता/g, " khata "],
+  [/स्टॉक/g, " stock "],
+  [/ऑर्डर्स|ऑर्डर|हिसाब/g, " orders "],
+  [/सेटिंग्ज|सेटिंग|सेटअप/g, " setup "],
+  [/होल्ड/g, " hold "],
+  [/चावल|तांदूळ|तांदुळ/g, " chawal "],
   [/आटा/g, " atta "],
-  [/चीनी|शक्कर/g, " chini "],
-  [/दाल/g, " dal "],
+  [/चीनी|शक्कर|साखर/g, " chini "],
+  [/दाल|डाळ/g, " dal "],
   [/तेल/g, " tel "],
   [/नमक/g, " namak "],
   [/चाय/g, " chai "],
@@ -39,6 +52,64 @@ const DEVANAGARI_TO_ROMAN: Array<[RegExp, string]> = [
   [/पोहा/g, " poha "],
   [/मैगी/g, " maggi "],
   [/बिस्कुट|बिस्किट/g, " biscuit "],
+  // Kannada (kn)
+  [/ಖಚಿತಪಡಿಸಿ|ದೃಢೀಕರಿಸಿ|ಒಪ್ಪಿಗೆ|ಸೇವ್|ಪಕ್ಕಾ/g, " confirm "],
+  [/ಹಿಂದಿನದು|ಅನ್ಡೂ|ವಾಪಸ್/g, " undo "],
+  [/ರದ್ದು/g, " cancel "],
+  [/ತೆರೆಯಿರಿ|ತೋರಿಸಿ|ಓಪನ್/g, " open "],
+  [/ಖಾತೆ/g, " khata "],
+  [/ಆರ್ಡರ್ಗಳು|ಆರ್ಡರ್/g, " orders "],
+  [/ಸೆಟ್ಟಿಂಗ್ಸ್|ಸೆಟಪ್/g, " setup "],
+  [/ಹೋಲ್ಡ್/g, " hold "],
+  [/ಡಾರ್ಕ್/g, " dark "],
+  [/ಲೈಟ್/g, " light "],
+  [/ಮೋಡ್/g, " mode "],
+  [/ಬೆಲೆ|ದರ|ರೇಟ್/g, " rate "],
+  [/ವಾಟ್ಸಾಪ್|ವಾಟ್ಸ್ಯಾಪ್/g, " whatsapp "],
+  [/ಬಿಲ್/g, " bill "],
+  [/ತೆಗೆದುಹಾಕಿ|ಡಿಲೀಟ್/g, " delete "],
+  [/ಹೊಸ/g, " naya "],
+  [/ರೂಪಾಯಿ|ರೂ/g, " rupaye "],
+  // Tamil (ta)
+  [/உறுதி\s*செய்|உறுதி|சேமி/g, " confirm "],
+  [/திரும்ப|அன்டூ/g, " undo "],
+  [/ரத்து\s*செய்|ரத்து/g, " cancel "],
+  [/திற|காட்டு|ஓபன்/g, " open "],
+  [/கணக்கு/g, " khata "],
+  [/ஸ்டாக்/g, " stock "],
+  [/ஆர்டர்/g, " orders "],
+  [/அமைப்புகள்|செட்டப்/g, " setup "],
+  [/ஹோல்ட்/g, " hold "],
+  [/டார்க்/g, " dark "],
+  [/லைட்/g, " light "],
+  [/மோட்/g, " mode "],
+  [/விலை|ரேட்/g, " rate "],
+  [/வாட்ஸ்அப்/g, " whatsapp "],
+  [/பில்/g, " bill "],
+  [/நீக்கு|அகற்று|டெலீட்/g, " delete "],
+  [/சேர்/g, " add "],
+  [/புதிய/g, " naya "],
+  [/ரூபாய்/g, " rupaye "],
+  // Telugu (te)
+  [/నిర్ధారించండి|నిర్ధారించు|సేవ్|పక్కా/g, " confirm "],
+  [/వెనక్కి|అన్డూ/g, " undo "],
+  [/రద్దు\s*చేయి|రద్దు/g, " cancel "],
+  [/తెరువు|చూపించు|ఓపెన్/g, " open "],
+  [/ఖాతా/g, " khata "],
+  [/స్టాక్/g, " stock "],
+  [/ఆర్డర్స్|ఆర్డర్/g, " orders "],
+  [/సెట్టింగ్స్|సెటప్/g, " setup "],
+  [/హోల్డ్/g, " hold "],
+  [/డార్క్/g, " dark "],
+  [/లైட்/g, " light "],
+  [/మోడ్/g, " mode "],
+  [/ధర|రేటు/g, " rate "],
+  [/వాట్సాప్/g, " whatsapp "],
+  [/బిల్లు|బిల్/g, " bill "],
+  [/తొలగించు|డిలీట్/g, " delete "],
+  [/జోడించు/g, " add "],
+  [/కొత్త/g, " naya "],
+  [/రూపాయలు|రూపాయి/g, " rupaye "],
 ];
 
 const PRODUCT_ALIAS_LIST = [
@@ -57,14 +128,14 @@ const PRODUCT_ALIAS_LIST = [
 
 function normalizeVoiceText(raw: string): string {
   let s = normalizeStockPhrase(raw);
-  for (const [re, rep] of DEVANAGARI_TO_ROMAN) {
+  for (const [re, rep] of INDIC_COMMAND_TO_ROMAN) {
     s = s.replace(re, rep);
   }
   s = s
     .replace(/₹\s*/g, " ")
     .replace(/\/-/g, " ")
     .replace(/\b(whats\s*app|watsapp|wa)\b/gi, " whatsapp ")
-    .replace(/\bconfirm\s*(?:kar\s*do|kardo|karo|karein)?\b/gi, " confirm ")
+    .replace(/\bconfirm\s*(?:kar\s*do|kardo|karo|karein|cheyi|madi|kara)?\b/gi, " confirm ")
     .replace(/[?!।]+/g, " ")
     .replace(/\s+/g, " ")
     .trim();
@@ -104,6 +175,13 @@ export function normalizeWhatsAppDigits(rawPhone: string): string {
   return digits.length >= 10 ? digits : "";
 }
 
+function resolveTargetSku(raw: string, knownSkus: readonly string[]): string {
+  const clean = raw.trim().toLowerCase();
+  const exactKnown = knownSkus.find((k) => k.trim().toLowerCase() === clean);
+  if (exactKnown) return exactKnown.trim().toLowerCase();
+  return normalizeSkuKey(clean);
+}
+
 export function parseVoiceCommand(
   utterance: string,
   opts?: { knownSkus?: readonly string[] },
@@ -113,9 +191,70 @@ export function parseVoiceCommand(
   const lower = s.toLowerCase();
   const knownSkus = opts?.knownSkus ?? [];
 
+  // 0a. Undo last action
+  if (
+    /^(?:please\s+)?(?:undo(?:\s+(?:last|karo|kar\s*do|kardo|cheyi|madi))?|wapas\s+karo|pichhla\s+(?:undo|hatao))$/i.test(
+      lower,
+    )
+  ) {
+    return { kind: "undo_last" };
+  }
+
+  // 0b. Cancel active draft
+  if (
+    /^(?:please\s+)?(?:cancel\s+(?:draft|entry)|(?:draft|entry)\s+(?:cancel|hatao|clear)(?:\s+karo|\s+kar\s*do)?|clear\s+draft)$/i.test(
+      lower,
+    )
+  ) {
+    return { kind: "cancel_draft" };
+  }
+
+  // 0c. Hold current bill
+  if (
+    /^(?:please\s+)?(?:hold\s+(?:this\s+)?bill|bill\s+hold(?:\s+karo|\s+kar\s*do|\s+kardo)?|park\s+bill|bill\s+side\s+rakho)$/i.test(
+      lower,
+    )
+  ) {
+    return { kind: "hold_bill" };
+  }
+
+  // 0d. Theme toggle ("dark mode" / "light mode")
+  if (/^(?:switch\s+to\s+|enable\s+|turn\s+on\s+|open\s+)?dark\s*(?:mode|theme)(?:\s+on|\s+karo|\s+kar\s*do)?$/i.test(lower)) {
+    return { kind: "set_theme", theme: "dark" };
+  }
+  if (/^(?:switch\s+to\s+|enable\s+|turn\s+on\s+|open\s+)?light\s*(?:mode|theme)(?:\s+on|\s+karo|\s+kar\s*do)?$/i.test(lower)) {
+    return { kind: "set_theme", theme: "light" };
+  }
+
+  // 0e. Tab navigation ("open khata", "open stock", "open setup", "open orders")
+  if (
+    /^(?:open|show|go\s+to|switch\s+to)?\s*(?:khata|khaata)(?:\s+(?:tab|kholo|dikhao|open))?$/i.test(lower) ||
+    /^(?:khata|khaata)\s+(?:open|kholo|dikhao)$/i.test(lower)
+  ) {
+    return { kind: "navigate_tab", tab: "khata" };
+  }
+  if (
+    /^(?:open|show|go\s+to|switch\s+to)?\s*(?:stock|inventory)(?:\s+(?:tab|kholo|dikhao|open))?$/i.test(lower) ||
+    /^(?:stock|inventory)\s+(?:open|kholo|dikhao)$/i.test(lower)
+  ) {
+    return { kind: "navigate_tab", tab: "stock" };
+  }
+  if (
+    /^(?:open|show|go\s+to|switch\s+to)?\s*(?:setup|settings)(?:\s+(?:tab|kholo|dikhao|open))?$/i.test(lower) ||
+    /^(?:setup|settings)\s+(?:open|kholo|dikhao)$/i.test(lower)
+  ) {
+    return { kind: "navigate_tab", tab: "setup" };
+  }
+  if (
+    /^(?:open|show|go\s+to|switch\s+to)\s+(?:orders|order|hisaab|hisab|home)(?:\s+tab)?$/i.test(lower) ||
+    /^(?:orders|order|hisaab|hisab)\s+(?:open|kholo|dikhao)$/i.test(lower)
+  ) {
+    return { kind: "navigate_tab", tab: "all" };
+  }
+
   // 1. Voice confirm ("confirm", "confirm kar do", "haan confirm", "pakka kar do", "save kar do")
   if (
-    /^(?:haan|han|ok|okay|yes|ji)?\s*(?:isko|isey|entry|order|bill|khata)?\s*(?:confirm|pakka|save)(?:\s+(?:kar\s*do|kardo|karo|karein|kijiye))?$/i.test(
+    /^(?:haan|han|ok|okay|yes|ji)?\s*(?:isko|isey|entry|order|bill|khata)?\s*(?:confirm|pakka|save)(?:\s+(?:kar\s*do|kardo|karo|karein|kijiye|cheyi|madi))?$/i.test(
       lower,
     )
   ) {
@@ -159,7 +298,7 @@ export function parseVoiceCommand(
   ) {
     const mentioned = findMentionedProduct(lower, knownSkus);
     if (mentioned) {
-      return { kind: "delete_sku", product: normalizeSkuKey(mentioned) };
+      return { kind: "delete_sku", product: resolveTargetSku(mentioned, knownSkus) };
     }
     const stripped = lower
       .replace(
@@ -169,7 +308,7 @@ export function parseVoiceCommand(
       .replace(/\s+/g, " ")
       .trim();
     if (stripped) {
-      return { kind: "delete_sku", product: normalizeSkuKey(stripped) };
+      return { kind: "delete_sku", product: resolveTargetSku(stripped, knownSkus) };
     }
   }
 
@@ -246,7 +385,7 @@ export function parseVoiceCommand(
     if (mentioned && newPrice !== null && Number.isFinite(newPrice) && newPrice >= 0) {
       return {
         kind: "update_price",
-        product: normalizeSkuKey(mentioned),
+        product: resolveTargetSku(mentioned, knownSkus),
         price: newPrice,
       };
     }
