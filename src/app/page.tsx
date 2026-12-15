@@ -82,12 +82,23 @@ import {
 } from "@/lib/held-bills";
 import {
   hydrateAllFromLocalDb,
+  syncLearningMemoryToLocalDb,
   syncPartyPhonesToLocalDb,
   syncWorkspaceSettingsToLocalDb,
 } from "@/lib/local-db";
+import {
+  createEmptyLearningMemory,
+  learnAskAiResolution,
+  learnFromConfirmedEntry,
+  learnFromCustomSku,
+  learnFromEntryCorrection,
+  loadLearningMemory,
+  selectPromptLearningHints,
+  type LearningMemorySnapshot,
+} from "@/lib/learning-memory";
 import { getQueuedVoiceNoteCount, retryQueuedVoiceNotes, type QueuedVoiceNote } from "@/lib/local-asr";
 import { mergeLocalClarification, parseLocalUtterance } from "@/lib/local-nlu";
-import type { AskAiAction } from "@/lib/local-ask-ai";
+import { answerLocalAskAi, type AskAiAction, type AskAiResult } from "@/lib/local-ask-ai";
 import { extractPhoneDigits, parseVoiceCommand } from "@/lib/voice-commands";
 import { getIstDate, type ParsedEntry } from "@/lib/schema";
 import {
@@ -185,9 +196,15 @@ export default function Home() {
   const [voiceAnswer, setVoiceAnswer] = useState<{
     question: string;
     answer: string;
-    kind: NonNullable<ParsedEntry["queryKind"]>;
+    kind: NonNullable<ParsedEntry["queryKind"]> | "action";
     missingSku?: string;
+    needsClarification?: boolean;
+    needsSkuPrompt?: boolean;
+    learnedMatch?: boolean;
   } | null>(null);
+  const [learningMemory, setLearningMemory] = useState<LearningMemorySnapshot>(() =>
+    createEmptyLearningMemory(),
+  );
   const [pendingMissingSku, setPendingMissingSku] = useState<{ sku: string; at: number } | null>(null);
   const [awaitingStockSkuQuery, setAwaitingStockSkuQuery] = useState<{ at: number } | null>(null);
   const [partyPhones, setPartyPhones] = useState<Record<string, string>>({});
@@ -247,8 +264,16 @@ export default function Home() {
   stockRef.current = stock;
   const heldBillsRef = useRef(heldBills);
   heldBillsRef.current = heldBills;
+  const learningMemoryRef = useRef(learningMemory);
+  learningMemoryRef.current = learningMemory;
+  const pendingUnclearAskRef = useRef<string | null>(null);
+  const askAiVoiceModeRef = useRef(false);
+  const lastInputOriginRef = useRef<"voice" | "text">("text");
   const parseAndAddRef = useRef<
-    (text: string, options?: { resetClarify?: boolean; targetClarifyEntry?: Entry }) => Promise<void>
+    (
+      text: string,
+      options?: { resetClarify?: boolean; targetClarifyEntry?: Entry; fromVoice?: boolean },
+    ) => Promise<void>
   >(async () => {});
   const updateEntryRef = useRef<(id: string, patch: Partial<Entry>) => void>(() => {});
   const deleteEntryRef = useRef<(id: string) => void>(() => {});
@@ -363,6 +388,7 @@ export default function Home() {
         setSelectedLangId(getLanguageSpec(savedLang).id);
       }
       setMuted(localStorage.getItem("vv.muted") === "true");
+      setLearningMemory(loadLearningMemory());
 
       const savedName =
         localStorage.getItem("vyaparvani.shopName.v1") || localStorage.getItem("vv.shopName.v1");
@@ -427,6 +453,19 @@ export default function Home() {
         if (!localStorage.getItem("vv.upiId.v1") && idbData.workspace.upiId) {
           setUpiId(idbData.workspace.upiId);
         }
+      }
+      if (
+        idbData.learningMemory &&
+        (idbData.learningMemory.totalLearningEvents > 0 ||
+          Object.keys(idbData.learningMemory.skuAliases).length > 0 ||
+          Object.keys(idbData.learningMemory.partyAliases).length > 0 ||
+          idbData.learningMemory.scenarios.length > 0)
+      ) {
+        setLearningMemory((cur) =>
+          cur.totalLearningEvents >= idbData.learningMemory.totalLearningEvents
+            ? cur
+            : idbData.learningMemory,
+        );
       }
       setQueuedVoiceCount(idbData.voiceQueueCount);
     });
@@ -695,6 +734,12 @@ export default function Home() {
   useEffect(() => {
     if (hydrated) saveHeldBills(heldBills);
   }, [heldBills, hydrated]);
+
+  useEffect(() => {
+    if (hydrated && mounted) {
+      void syncLearningMemoryToLocalDb(learningMemory, shopId || "default");
+    }
+  }, [learningMemory, hydrated, mounted, shopId]);
 
   useEffect(() => {
     if (!toast) return;
@@ -1248,12 +1293,16 @@ export default function Home() {
 
   async function parseAndAdd(
     text: string,
-    options?: { resetClarify?: boolean; targetClarifyEntry?: Entry },
+    options?: { resetClarify?: boolean; targetClarifyEntry?: Entry; fromVoice?: boolean },
   ) {
     clearDictationTimer();
     dictationTrackerRef.current = { prevLen: 0, lastAt: 0, fastStreak: 0, burst: false };
     const utterance = text.trim();
     if (!utterance || parsingLockRef.current) return;
+    const isVoiceTurn = Boolean(options?.fromVoice);
+    lastInputOriginRef.current = isVoiceTurn ? "voice" : "text";
+    const isAskVoiceTurn = askAiVoiceModeRef.current && isVoiceTurn;
+    askAiVoiceModeRef.current = false;
     parsingLockRef.current = true;
     setStatus("parsing");
     setErrorMsg("");
@@ -1325,6 +1374,7 @@ export default function Home() {
               unitPrice: followupAdd.price!,
             }),
           );
+          setLearningMemory((prev) => learnFromCustomSku(prev, skuName, skuName));
           setPendingMissingSku(null);
           setVoiceAnswer(null);
           clearInputAndReset();
@@ -1572,6 +1622,78 @@ export default function Home() {
       }
     }
 
+    const runAskAiTurn = async (questionText: string) => {
+      const ctxPayload = {
+        ...askAiContext,
+        learned: selectPromptLearningHints(learningMemoryRef.current, questionText),
+      };
+      let resQ: AskAiResult | null = null;
+      if (typeof navigator === "undefined" || navigator.onLine !== false) {
+        try {
+          const askRes = await fetch("/api/ask", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ question: questionText, context: ctxPayload }),
+          });
+          if (askRes.ok) {
+            const parsedAsk = (await askRes.json().catch(() => null)) as AskAiResult | null;
+            if (parsedAsk && typeof parsedAsk.answer === "string") {
+              resQ = parsedAsk;
+            }
+          }
+        } catch {
+          // fallback cleanly to Local Ask AI below
+        }
+      }
+      if (!resQ) {
+        resQ = answerLocalAskAi(questionText, ctxPayload);
+      }
+      if (resQ.needsClarification) {
+        pendingUnclearAskRef.current = questionText;
+      } else if (pendingUnclearAskRef.current) {
+        const unclearQ = pendingUnclearAskRef.current;
+        pendingUnclearAskRef.current = null;
+        setLearningMemory((prev) =>
+          learnAskAiResolution(prev, {
+            unclearQuestion: unclearQ,
+            resolvedQuestion: questionText,
+            kind: resQ!.kind,
+            targetParty: resQ!.referencedParties?.[0],
+            targetSku: resQ!.referencedSkus?.[0],
+          }).nextMemory,
+        );
+      }
+      if (resQ.action) {
+        handleAskAiAction(resQ.action);
+      }
+      if (resQ.missingSku) {
+        setPendingMissingSku({ sku: resQ.missingSku, at: Date.now() });
+      } else {
+        setPendingMissingSku(null);
+      }
+      if (resQ.needsSkuPrompt) {
+        setAwaitingStockSkuQuery({ at: Date.now() });
+      } else {
+        setAwaitingStockSkuQuery(null);
+      }
+      setVoiceAnswer({
+        question: questionText,
+        answer: resQ.answer,
+        kind: resQ.kind,
+        ...(resQ.missingSku ? { missingSku: resQ.missingSku } : {}),
+        ...(resQ.needsClarification ? { needsClarification: true } : {}),
+        ...(resQ.needsSkuPrompt ? { needsSkuPrompt: true } : {}),
+        ...(resQ.learnedMatch ? { learnedMatch: true } : {}),
+      });
+      clearInputAndReset();
+      speakHinglishSummary(resQ.answer, { rearmIfHandsFree: true });
+    };
+
+    if (isAskVoiceTurn && !activeClarify) {
+      await runAskAiTurn(utterance);
+      return;
+    }
+
     const stockOp = !activeClarify ? parseStockOperation(utterance) : null;
     const isRestock = stockOp !== null;
     const parseInput = stockOp ? stockOp.cleanUtterance || utterance : utterance;
@@ -1623,6 +1745,7 @@ export default function Home() {
       netBalance: partyBalances.find((p) => p.party.toLowerCase() === nm.toLowerCase())?.netBalance ?? 0,
     }));
     const knownSkusPayload = stock.map((s) => s.sku).slice(0, 30);
+    const learnedHints = selectPromptLearningHints(learningMemoryRef.current, parseInput);
 
     const runClientLocalParse = (existing: Entry | null) => {
       const t0 = performance.now();
@@ -1630,6 +1753,7 @@ export default function Home() {
         knownParties: knownPartyNames,
         knownSkus: knownSkusPayload,
         languageHint: selectedLangIdRef.current,
+        learned: learnedHints,
       };
       const entriesOut = existing
         ? [mergeLocalClarification(parseInput, buildExistingPayload(existing), ctx)]
@@ -1667,12 +1791,14 @@ export default function Home() {
                     languageHint: selectedLangIdRef.current,
                     knownParties: knownPartiesPayload,
                     knownSkus: knownSkusPayload,
+                    learned: learnedHints,
                   }
                 : {
                     utterance: parseInput,
                     languageHint: selectedLangIdRef.current,
                     knownParties: knownPartiesPayload,
                     knownSkus: knownSkusPayload,
+                    learned: learnedHints,
                   },
             ),
           });
@@ -1731,7 +1857,29 @@ export default function Home() {
 
       if (!activeClarify && !isRestock && parsed.entries[0]?.intent === "query") {
         const queryEntry = parsed.entries[0];
+        const useRichAskAi =
+          queryEntry.queryKind === "general" ||
+          /\b(?:rate|price|bhav|top\s*debtor|sabse\s*(?:zyada|kam)|low\s*stock|help|madad|kya\s+kar|kaun)\b/i.test(
+            utterance,
+          );
+        if (useRichAskAi) {
+          await runAskAiTurn(utterance);
+          return;
+        }
         const queryResult = buildVoiceQueryAnswer(queryEntry);
+        if (pendingUnclearAskRef.current) {
+          const unclearQ = pendingUnclearAskRef.current;
+          pendingUnclearAskRef.current = null;
+          setLearningMemory((prev) =>
+            learnAskAiResolution(prev, {
+              unclearQuestion: unclearQ,
+              resolvedQuestion: utterance,
+              kind: queryEntry.queryKind ?? "general",
+              targetParty: queryEntry.party || undefined,
+              targetSku: queryEntry.items[0]?.product || undefined,
+            }).nextMemory,
+          );
+        }
         if (queryResult.missingSku) {
           setPendingMissingSku({ sku: queryResult.missingSku, at: Date.now() });
         } else {
@@ -1747,6 +1895,7 @@ export default function Home() {
           answer: queryResult.answer,
           kind: queryEntry.queryKind ?? "general",
           ...(queryResult.missingSku ? { missingSku: queryResult.missingSku } : {}),
+          ...(queryResult.needsSkuPrompt ? { needsSkuPrompt: true } : {}),
         });
         transcriptBoxRef.current?.clear();
         if (textRef.current) {
@@ -1851,14 +2000,37 @@ export default function Home() {
         }
         setStatus("idle");
         const stillUnsure = patched.confidence < 0.6 || (patched.missing?.length ?? 0) > 0;
+        let learnedNote = "";
+        if (!stillUnsure && activeClarify) {
+          const learnedRes = learnFromEntryCorrection(learningMemoryRef.current, {
+            sourceUtterance: activeClarify.source,
+            originalParty: activeClarify.party,
+            originalItems: activeClarify.items,
+            correctedType: patched.type,
+            correctedLedgerAction:
+              patched.ledgerAction ??
+              (activeClarify.billToKhata || patched.billToKhata
+                ? "credit_given"
+                : patched.type === "ledger"
+                  ? "credit_given"
+                  : null),
+            correctedBillToKhata: activeClarify.billToKhata || patched.billToKhata,
+            correctedParty: patched.party,
+            correctedItems: patched.items,
+            correctedAmount: mergedBillAmount,
+            scenario: "clarify_merge",
+          });
+          setLearningMemory(learnedRes.nextMemory);
+          learnedNote = learnedRes.learnedSummary;
+        }
         setToast(
           isContinuation
             ? "Order update ho gaya — item add ho gaya."
             : stillUnsure
               ? "Entry update hui — ek aur sawaal baaki hai."
-              : "Entry clear ho gayi, confirm kijiye.",
+              : learnedNote || "Entry clear ho gayi, confirm kijiye.",
         );
-        if (stillUnsure || handsFreeRef.current) {
+        if (stillUnsure || handsFreeRef.current || isVoiceTurn) {
           speakHinglishSummary(summarizeEntryForSpeech(patched, { stockSnapshot: stock }), {
             rearmIfHandsFree: true,
           });
@@ -1931,14 +2103,16 @@ export default function Home() {
       setStatus("idle");
       const unsure = drafts.some((d) => d.confidence < 0.6 || d.missing.length > 0);
       setToast(unsure ? "Entry bani hai — ek sawaal poochhna hai." : "Entry ban gayi, confirm kijiye.");
-      if ((unsure || handsFreeRef.current) && parsed.entries.length > 0) {
+      if ((unsure || handsFreeRef.current || isVoiceTurn) && parsed.entries.length > 0) {
         speakHinglishSummary(summarizeEntryForSpeech(parsed.entries[0]), {
           rearmIfHandsFree: true,
         });
       }
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Kuch galat ho gaya");
+      const errTxt = err instanceof Error ? err.message : "Kuch galat ho gaya";
+      setErrorMsg(errTxt);
       setStatus("error");
+      speakHinglishSummary("Maaf kijiye, main abhi process nahi kar paaya — kripya phir se boliye.");
     } finally {
       parsingLockRef.current = false;
     }
@@ -2002,6 +2176,24 @@ export default function Home() {
     const nextEntries = entriesRef.current.map((e) => (e.id === id ? nextEntry : e));
     entriesRef.current = nextEntries;
     setEntries(nextEntries);
+    if (patch.edited) {
+      const learnedRes = learnFromEntryCorrection(learningMemoryRef.current, {
+        sourceUtterance: target.source,
+        originalParty: target.party,
+        originalItems: target.items,
+        correctedType: nextEntry.type,
+        correctedLedgerAction: nextEntry.ledgerAction,
+        correctedBillToKhata: nextEntry.billToKhata,
+        correctedParty: nextEntry.party,
+        correctedItems: nextEntry.items,
+        correctedAmount: nextEntry.amount,
+        scenario: "manual_edit",
+      });
+      setLearningMemory(learnedRes.nextMemory);
+      if (learnedRes.learnedSummary) {
+        setToast(learnedRes.learnedSummary);
+      }
+    }
   }
 
   const addBillToKhata = useCallback((id: string, billTotal: number) => {
@@ -2113,19 +2305,33 @@ export default function Home() {
     const entry = entriesRef.current.find((e) => e.id === id);
     if (!entry || entry.status === "confirmed") return;
     if (!entry.party.trim()) {
-      setToast("Party / dukaan ka naam zaroori hai — Edit ya Clarify kijiye.");
+      const msg = "Party / dukaan ka naam zaroori hai — Edit ya Clarify kijiye.";
+      setToast(msg);
+      speakHinglishSummary("Kis customer ya dukaan ke naam par likhna hai? Naam bataiye.", {
+        rearmIfHandsFree: true,
+      });
       return;
     }
     if (entry.items.some((it) => !Number.isFinite(it.quantity) || it.quantity <= 0)) {
-      setToast("Har item ki matra 0 se zyada honi chahiye — Edit karke sahi matra daaliye.");
+      const msg = "Har item ki matra 0 se zyada honi chahiye — Edit karke sahi matra daaliye.";
+      setToast(msg);
+      speakHinglishSummary("Kitni matra deni hai? Sahi matra bataiye.", {
+        rearmIfHandsFree: true,
+      });
       return;
     }
     if (entry.confidence < 0.6 || entry.missing.length > 0) {
       setToast("Entry adhuri hai — pehle Edit ya Clarify kijiye.");
+      speakHinglishSummary(entry.clarification || "Ye entry adhuri hai — kripya poori jaankari bataiye.", {
+        rearmIfHandsFree: true,
+      });
       return;
     }
     if (entry.items.length === 0 && (entry.amount === null || entry.amount <= 0)) {
       setToast("Koi item ya raqam daaliye pehle.");
+      speakHinglishSummary("Koi saaman ya raqam bataiye pehle.", {
+        rearmIfHandsFree: true,
+      });
       return;
     }
     const currentStock = stockRef.current;
@@ -2183,6 +2389,18 @@ export default function Home() {
     }
     if (clarifyingEntryId === id) setClarifyingEntryId(null);
     if (lastDraftMeta?.id === id) setLastDraftMeta(null);
+    setLearningMemory((prev) =>
+      learnFromConfirmedEntry(prev, {
+        source: entry.source,
+        type: entry.type,
+        ledgerAction: entry.ledgerAction,
+        billToKhata: entry.billToKhata,
+        party: entry.party,
+        items: frozenItems,
+        amount: entry.amount,
+        edited: entry.edited,
+      }),
+    );
     setToast(`Entry save ho gayi.${lowAlert}`);
     speakHinglishSummary(
       summarizeEntryForSpeech(
@@ -2205,7 +2423,7 @@ export default function Home() {
     }
     const promptMsg = entry.clarification || "Bataiye — kya aur kitna?";
     setToast(promptMsg);
-    speakHinglishSummary(promptMsg);
+    speakHinglishSummary(promptMsg, { rearmIfHandsFree: true });
   }
 
   function handleRecordWasooli(party: string, partyKey: string, amount: number) {
@@ -2462,8 +2680,9 @@ export default function Home() {
       heldBills,
       languageHint: selectedLangId,
       todayIst: dailySummary.todayIso,
+      learned: selectPromptLearningHints(learningMemory, ""),
     }),
-    [entries, stock, partyBalances, mtdSummary, dailySummary, heldBills, selectedLangId],
+    [entries, stock, partyBalances, mtdSummary, dailySummary, heldBills, selectedLangId, learningMemory],
   );
 
   return (
@@ -2815,9 +3034,14 @@ export default function Home() {
                     onStop={() => setStatus((s) => (s === "listening" ? "idle" : s))}
                     onResult={(final, interim) => transcriptBoxRef.current?.set((final + interim).trim())}
                     onSessionEnd={(finalText) => {
-                      if (finalText.trim()) void parseAndAdd(finalText);
+                      if (finalText.trim()) {
+                        void parseAndAdd(finalText, { fromVoice: true });
+                      } else {
+                        askAiVoiceModeRef.current = false;
+                      }
                     }}
                     onError={(m) => {
+                      askAiVoiceModeRef.current = false;
                       const browserMicUnavailable =
                         m === "network" ||
                         m === "service-not-allowed" ||
@@ -2846,7 +3070,20 @@ export default function Home() {
                                 : `Browser speech (${m}) uplabdh nahi hai — Whisper fallback offline hai, neeche type karke entry banayein`,
                           );
                           setStatus("error");
+                          if (m === "not-allowed") {
+                            speakHinglishSummary("Mic ki permission band hai — allow karein ya neeche type kijiye.");
+                          } else {
+                            speakHinglishSummary("Browser mic uplabdh nahi hai — neeche type karke ok dabayein.");
+                          }
                         }
+                        return;
+                      }
+                      if (m === "no-speech") {
+                        setErrorMsg("");
+                        setToast("Aawaz saaf sunai nahi di — phir se boliye.");
+                        speakHinglishSummary("Aawaz saaf sunai nahi di, kripya phir se boliye.", {
+                          rearmIfHandsFree: true,
+                        });
                         return;
                       }
                       setErrorMsg(
@@ -2854,7 +3091,8 @@ export default function Home() {
                           ? "Microphone permission was denied. Allow it in browser site settings, reload, or type below."
                           : `Voice input failed (${m}). Check your connection and microphone permission, then retry or type below.`,
                       );
-                      if (m !== "no-speech") setStatus("error");
+                      setStatus("error");
+                      speakHinglishSummary("Aawaz samajhne mein dikkat hui — phir se boliye ya type kijiye.");
                     }}
                   />
                 </div>
@@ -3185,7 +3423,10 @@ export default function Home() {
                         ? "Khata Balance"
                         : voiceAnswer.kind === "stock_level"
                           ? "Stock Check"
-                          : "Daily Hisaab"}
+                          : voiceAnswer.kind === "daily_summary"
+                            ? "Daily Hisaab"
+                            : "Voice Reply"}
+                      {voiceAnswer.learnedMatch ? " · Learned" : ""}
                     </p>
                     <p className="mt-1 text-xs font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">
                       &ldquo;{voiceAnswer.question}&rdquo;
@@ -3222,6 +3463,24 @@ export default function Home() {
                       <VolumeIcon size={15} />
                       <span>Speak</span>
                     </button>
+                    {(voiceAnswer.needsClarification ||
+                      voiceAnswer.needsSkuPrompt ||
+                      voiceAnswer.missingSku) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (voiceAnswer.needsClarification) {
+                            askAiVoiceModeRef.current = true;
+                            pendingUnclearAskRef.current = voiceAnswer.question;
+                          }
+                          setAutoStartMicKey((k) => k + 1);
+                        }}
+                        className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-light-primary dark:bg-dark-primary px-4 py-2 text-sm font-bold text-light-on-primary dark:text-dark-on-primary shadow-sm"
+                      >
+                        <MicIcon size={15} />
+                        <span>Bolke Jawaab</span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       aria-label="Dismiss voice answer"
@@ -3492,6 +3751,13 @@ export default function Home() {
                     storeBackend={storeBackend}
                     syncDetail={syncDetail}
                     queuedVoiceCount={queuedVoiceCount}
+                    learningMemory={learningMemory}
+                    onResetLearningMemory={() => {
+                      const empty = createEmptyLearningMemory();
+                      setLearningMemory(empty);
+                      void syncLearningMemoryToLocalDb(empty, shopId || "default");
+                      setToast("Learned patterns reset ho gaye.");
+                    }}
                     onRetryQueuedVoice={() => void runOfflineVoiceRetry()}
                     onSaveProfileToast={() => setToast("Store profile save ho gaya.")}
                     onCopySyncPin={() => {
@@ -3530,6 +3796,7 @@ export default function Home() {
                           unitPrice,
                         }),
                       );
+                      setLearningMemory((prev) => learnFromCustomSku(prev, label));
                       setToast(`${label} SKU rate card mein add ho gaya.`);
                     }}
                     onUpdatePrice={(sku, price) => {
@@ -3703,7 +3970,10 @@ export default function Home() {
           hideFloatingTrigger={true}
           onRunCommand={(cmd) => void parseAndAdd(cmd)}
           onAskAiAction={handleAskAiAction}
-          onStartVoice={() => setAutoStartMicKey((k) => k + 1)}
+          onStartVoice={() => {
+            askAiVoiceModeRef.current = true;
+            setAutoStartMicKey((k) => k + 1);
+          }}
           onNavigateTab={navigateTab}
           onOpenAddSku={(prefillName) => {
             navigateTab("stock");
@@ -3715,6 +3985,17 @@ export default function Home() {
             setNewSkuError("");
           }}
           onSpeakAnswer={speakHinglishSummary}
+          onLearnAskAiFollowUp={({ unclearQuestion, resolvedQuestion, result }) => {
+            setLearningMemory((prev) =>
+              learnAskAiResolution(prev, {
+                unclearQuestion,
+                resolvedQuestion,
+                kind: result.kind,
+                targetParty: result.referencedParties?.[0],
+                targetSku: result.referencedSkus?.[0],
+              }).nextMemory,
+            );
+          }}
         />
 
         {/* 6. Voice Cheat Sheet Modal */}

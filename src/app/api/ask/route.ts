@@ -11,6 +11,7 @@ import {
   buildAskAiGroundingContext,
   type AskAiContext,
 } from "@/lib/local-ask-ai";
+import { type CompactLearningHints } from "@/lib/learning-memory";
 import { sanitizeStoredEntries, sanitizeStoredStock } from "@/lib/server-store";
 
 export const runtime = "nodejs";
@@ -53,6 +54,10 @@ export async function POST(req: NextRequest) {
     typeof rawContext.todayIst === "string" && /^\d{4}-\d{2}-\d{2}$/.test(rawContext.todayIst)
       ? rawContext.todayIst
       : undefined;
+  const learned =
+    rawContext.learned && typeof rawContext.learned === "object" && !Array.isArray(rawContext.learned)
+      ? (rawContext.learned as CompactLearningHints)
+      : undefined;
 
   const askContext: AskAiContext = {
     entries,
@@ -60,6 +65,7 @@ export async function POST(req: NextRequest) {
     heldBills,
     languageHint,
     todayIst,
+    ...(learned ? { learned } : {}),
   };
 
   const perfStart = performance.now();

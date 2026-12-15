@@ -4,6 +4,10 @@ import { useEffect, useRef, useState } from "react";
 import { MoonIcon, ShieldIcon, SunIcon, UploadIcon, VolumeIcon } from "@/components/Icons";
 import { SUPPORTED_LANGUAGES, type LanguageId } from "@/lib/languages";
 import { getLocalDbDiagnostics, type IdbStoreName } from "@/lib/local-db";
+import {
+  getLearningSummaryStats,
+  type LearningMemorySnapshot,
+} from "@/lib/learning-memory";
 import { sanitizeShopCode } from "@/lib/shop-identity";
 
 export type SetupTabProps = {
@@ -40,6 +44,8 @@ export type SetupTabProps = {
   storeBackend: string;
   syncDetail: string;
   queuedVoiceCount: number;
+  learningMemory?: LearningMemorySnapshot;
+  onResetLearningMemory?: () => void;
   onRetryQueuedVoice: () => void;
   onSaveProfileToast: () => void;
   onCopySyncPin: () => void;
@@ -79,6 +85,8 @@ export default function SetupTab({
   storeBackend,
   syncDetail,
   queuedVoiceCount,
+  learningMemory,
+  onResetLearningMemory,
   onRetryQueuedVoice,
   onSaveProfileToast,
   onCopySyncPin,
@@ -484,6 +492,52 @@ export default function SetupTab({
                 </button>
               )}
             </div>
+
+            {learningMemory && (() => {
+              const learnStats = getLearningSummaryStats(learningMemory);
+              const recentAliases = [
+                ...Object.values(learningMemory.skuAliases),
+                ...Object.values(learningMemory.partyAliases),
+              ]
+                .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+                .slice(0, 4);
+              return (
+                <div className="space-y-2 rounded-xl border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container p-3 text-sm">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="font-bold text-light-on-surface dark:text-dark-on-surface">
+                        Self-Learning Model Memory ({learnStats.totalPatterns} learned)
+                      </p>
+                      <p className="text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                        {learnStats.skuAliasCount} SKU aliases · {learnStats.partyAliasCount} customer nicknames ·{" "}
+                        {learnStats.scenarioCount} scenarios · {learnStats.askAiCount} Ask AI shortcuts
+                      </p>
+                    </div>
+                    {learnStats.totalPatterns > 0 && onResetLearningMemory && (
+                      <button
+                        type="button"
+                        onClick={onResetLearningMemory}
+                        className="min-h-[44px] rounded-full border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-high px-3.5 py-2 text-xs font-bold text-light-on-surface dark:text-dark-on-surface hover:opacity-90"
+                      >
+                        Reset Learned
+                      </button>
+                    )}
+                  </div>
+                  {recentAliases.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {recentAliases.map((a) => (
+                        <span
+                          key={`${a.spokenKey}-${a.target}`}
+                          className="rounded-full border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-high px-2.5 py-1 text-xs font-semibold text-light-on-surface dark:text-dark-on-surface"
+                        >
+                          &ldquo;{a.spokenKey}&rdquo; → {a.target}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
           </article>
         </div>
       </div>

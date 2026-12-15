@@ -4,6 +4,13 @@ import path from "node:path";
 import test from "node:test";
 import { DEFAULT_STOCK } from "../../src/lib/inventory";
 import { computeConfirmedOrderValue } from "../../src/lib/mtd";
+import { answerLocalAskAi } from "../../src/lib/local-ask-ai";
+import {
+  createEmptyLearningMemory,
+  learnAskAiResolution,
+  learnFromEntryCorrection,
+  selectPromptLearningHints,
+} from "../../src/lib/learning-memory";
 import type { Entry } from "../../src/lib/store";
 import {
   buildCounterSystemPrompt,
@@ -436,4 +443,70 @@ test("computeConfirmedOrderValue excludes udhaar from billed sales and counts pr
     amountOrigin: "catalog",
   };
   assert.equal(computeConfirmedOrderValue(catalogOrder, DEFAULT_STOCK), 290);
+});
+
+test("self-learning memory adapts Local NLU, Groq prompts, and Ask AI clarity across scenarios", async () => {
+  // 1. Manual SKU alias learning + Cloud LLM prompt injection + Local NLU adaptation
+  let mem = createEmptyLearningMemory();
+  const corrected = learnFromEntryCorrection(mem, {
+    sourceUtterance: "2 kg shawal Gupta Store ko bhej do",
+    originalParty: "Gupta Store",
+    originalItems: [{ product: "shawal", quantity: 2, unit: "kg" }],
+    correctedType: "order",
+    correctedLedgerAction: null,
+    correctedParty: "Gupta Store",
+    correctedItems: [{ product: "chawal (rice)", quantity: 2, unit: "kg" }],
+    correctedAmount: null,
+    scenario: "manual_edit",
+  });
+  mem = corrected.nextMemory;
+  assert(corrected.learnedSummary.includes("shawal"), "Must return human-readable learning note");
+
+  const hints = selectPromptLearningHints(mem, "3 kg shawal Verma Store ko");
+  const localAdapted = await parseUtteranceWithBudget({
+    utterance: "3 kg shawal Verma Store ko bhej do",
+    learned: hints,
+  });
+  assert.equal(localAdapted.parsed.items[0]?.product, "chawal (rice)");
+  assert.equal(localAdapted.parsed.items[0]?.quantity, 3);
+
+  let promptSent = "";
+  await parseUtteranceWithBudget({
+    utterance: "3 kg shawal Verma Store ko bhej do",
+    learned: hints,
+    groqApiKey: "gsk_dummy",
+    fetchFn: (async (_url, init) => {
+      const body = JSON.parse(String(init?.body || "{}")) as {
+        messages?: Array<{ role: string; content: string }>;
+      };
+      promptSent = body.messages?.[0]?.content || "";
+      return {
+        ok: true,
+        json: async () => ({
+          choices: [{ message: { content: JSON.stringify({ entries: localAdapted.entries }) } }],
+        }),
+      } as Response;
+    }) as typeof fetch,
+  });
+  assert(promptSent.includes("shawal"), "Cloud system prompt must inject learned aliases");
+
+  // 2. Ask AI clarification & follow-up self-learning
+  const unclear = answerLocalAskAi("xyzblabla", { entries: [], stock: DEFAULT_STOCK, learned: hints });
+  assert.equal(unclear.needsClarification, true);
+  assert(unclear.answer.includes("samajh nahi aaya"));
+
+  const learnedAsk = learnAskAiResolution(mem, {
+    unclearQuestion: "xyzblabla",
+    resolvedQuestion: "Chawal kitna bacha hai?",
+    kind: "stock_level",
+    targetSku: "chawal",
+  });
+  const askHints = selectPromptLearningHints(learnedAsk.nextMemory, "xyzblabla");
+  const resolvedAsk = answerLocalAskAi("xyzblabla", {
+    entries: [],
+    stock: DEFAULT_STOCK,
+    learned: askHints,
+  });
+  assert.equal(resolvedAsk.learnedMatch, true);
+  assert(resolvedAsk.answer.includes("25 kg bacha hai"));
 });

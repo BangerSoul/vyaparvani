@@ -23,6 +23,13 @@ import {
   type AskAiResult,
 } from "../../src/lib/local-ask-ai";
 import {
+  createEmptyLearningMemory,
+  sanitizeLearningMemory,
+  selectPromptLearningHints,
+  type CompactLearningHints,
+  type LearningMemorySnapshot,
+} from "../../src/lib/learning-memory";
+import {
   mergeLocalClarification,
   parseLocalUtterance,
 } from "../../src/lib/local-nlu";
@@ -84,6 +91,7 @@ export type ShopWorkspaceState = {
   theme?: "light" | "dark";
   heldBills?: HeldBillSession[];
   partyPhones?: Record<string, string>;
+  learningMemory?: LearningMemorySnapshot;
   defaultProjectKey: string;
   autoSyncJira: boolean;
   creditAlertThreshold: number;
@@ -128,6 +136,7 @@ export function createInitialWorkspaceState(projectKey = ""): ShopWorkspaceState
     theme: "light",
     heldBills: [],
     partyPhones: {},
+    learningMemory: createEmptyLearningMemory(),
     defaultProjectKey: projectKey.trim().toUpperCase(),
     autoSyncJira: true,
     creditAlertThreshold: DEFAULT_CREDIT_ALERT_THRESHOLD,
@@ -154,6 +163,9 @@ export async function loadWorkspaceState(kvs: KvsAdapter, projectKey?: string): 
     theme: existing.theme === "dark" ? "dark" : "light",
     heldBills: normalizeHeldBillsList(existing.heldBills),
     partyPhones: normalizePartyPhones(existing.partyPhones),
+    learningMemory: existing.learningMemory
+      ? sanitizeLearningMemory(existing.learningMemory)
+      : base.learningMemory,
     defaultProjectKey: (existing.defaultProjectKey ?? projectKey ?? "").trim().toUpperCase(),
     entries: Array.isArray(existing.entries) ? existing.entries.map(normalizeEntryMode) : base.entries,
     stock: Array.isArray(existing.stock) && existing.stock.length > 0 ? existing.stock : base.stock,
@@ -177,6 +189,9 @@ export async function saveWorkspaceState(
     theme: state.theme === "dark" ? "dark" : "light",
     heldBills: normalizeHeldBillsList(state.heldBills),
     partyPhones: normalizePartyPhones(state.partyPhones),
+    learningMemory: state.learningMemory
+      ? sanitizeLearningMemory(state.learningMemory)
+      : createEmptyLearningMemory(),
     entries: Array.isArray(state.entries) ? state.entries.map(normalizeEntryMode) : [],
     defaultProjectKey: (state.defaultProjectKey || projectKey || "").trim().toUpperCase(),
     updatedAt: new Date().toISOString(),
@@ -259,6 +274,7 @@ export function buildCounterSystemPrompt(params: {
   knownSkus?: string[];
   entries?: Entry[];
   languageHint?: string;
+  learned?: CompactLearningHints;
 }): string {
   const balances = params.entries ? computePartyBalances(params.entries) : [];
   const balanceByKey = new Map(balances.map((b) => [b.partyKey, b]));
@@ -287,16 +303,20 @@ export function buildCounterSystemPrompt(params: {
     languageHint: params.languageHint,
     knownParties: partyList.length > 0 ? partyList : undefined,
     knownSkus: params.knownSkus && params.knownSkus.length > 0 ? params.knownSkus : undefined,
+    ...(params.learned ? { learned: params.learned } : {}),
   });
 }
 
-function derivePartyAndSkuContext(state?: ShopWorkspaceState) {
-  if (!state) return { knownParties: undefined, knownSkus: undefined, entries: undefined };
+function derivePartyAndSkuContext(state?: ShopWorkspaceState, utterance = "") {
+  if (!state) return { knownParties: undefined, knownSkus: undefined, entries: undefined, learned: undefined };
   const knownParties = Array.from(
     new Set(state.entries.map((e) => e.party.trim()).filter(Boolean)),
   );
   const knownSkus = state.stock.map((s) => s.sku);
-  return { knownParties, knownSkus, entries: state.entries };
+  const learned = state.learningMemory
+    ? selectPromptLearningHints(state.learningMemory, utterance)
+    : undefined;
+  return { knownParties, knownSkus, entries: state.entries, learned };
 }
 
 /** Finds matching SKU inside stock catalog via shared normalizeSkuKey + substring fallback. */
@@ -320,6 +340,7 @@ export async function parseUtteranceWithBudget(params: {
   knownParties?: string[];
   knownSkus?: string[];
   entries?: Entry[];
+  learned?: CompactLearningHints;
   groqApiKey?: string;
   fetchFn?: typeof fetch;
   budgetMs?: number;
@@ -336,6 +357,7 @@ export async function parseUtteranceWithBudget(params: {
     knownSkus: params.knownSkus,
     knownParties: params.knownParties,
     languageHint: params.language,
+    ...(params.learned ? { learned: params.learned } : {}),
   };
 
   const deterministicList: ParsedEntry[] = params.existingEntry
@@ -363,6 +385,7 @@ export async function parseUtteranceWithBudget(params: {
     knownSkus: params.knownSkus,
     entries: params.entries,
     languageHint: params.language,
+    learned: params.learned,
   })}\n\n${JSON_RESPONSE_CONTRACT}`;
 
   try {
@@ -601,6 +624,13 @@ export async function executeAskAiAction(params: {
       : state.heldBills ?? [],
     languageHint: params.languageHint ?? params.context?.languageHint,
     todayIst: params.context?.todayIst ?? getIstTodayIso(),
+    ...(state.learningMemory || params.context?.learned
+      ? {
+          learned:
+            params.context?.learned ??
+            selectPromptLearningHints(state.learningMemory, cleanQuestion),
+        }
+      : {}),
   };
 
   const localResult = answerLocalAskAi(cleanQuestion, askContext);
@@ -663,13 +693,14 @@ export async function executeParseAction(params: {
   fetchFn?: typeof fetch;
 }) {
   const state = await loadWorkspaceState(params.kvs, params.projectKey);
-  const ctx = derivePartyAndSkuContext(state);
+  const ctx = derivePartyAndSkuContext(state, params.utterance);
   const result = await parseUtteranceWithBudget({
     utterance: params.utterance,
     language: params.language,
     knownParties: ctx.knownParties,
     knownSkus: ctx.knownSkus,
     entries: ctx.entries,
+    learned: ctx.learned,
     groqApiKey: params.groqApiKey,
     fetchFn: params.fetchFn,
   });

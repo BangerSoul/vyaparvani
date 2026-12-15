@@ -31,6 +31,10 @@ import {
   computeOrderBill,
   snapshotOrderItems,
 } from "../../src/lib/inventory";
+import {
+  selectPromptLearningHints,
+  type CompactLearningHints,
+} from "../../src/lib/learning-memory";
 import type { AskAiContext } from "../../src/lib/local-ask-ai";
 import type { Entry } from "../../src/lib/store";
 
@@ -224,6 +228,7 @@ resolver.define("parseUtterance", async (req) => {
     existingEntry?: Record<string, unknown>;
     knownParties?: string[];
     knownSkus?: string[];
+    learned?: CompactLearningHints;
   };
   const projectKey = str(body.projectKey) || ctxJira?.project?.key || "";
   const state = projectKey ? await loadWorkspaceState(kvsAdapter, projectKey) : null;
@@ -239,6 +244,9 @@ resolver.define("parseUtterance", async (req) => {
       : state
         ? state.stock.map((s) => s.sku)
         : undefined;
+  const learned =
+    body.learned ??
+    (state?.learningMemory ? selectPromptLearningHints(state.learningMemory, str(body.utterance)) : undefined);
 
   return parseUtteranceWithBudget({
     utterance: str(body.utterance),
@@ -247,6 +255,7 @@ resolver.define("parseUtterance", async (req) => {
     knownParties,
     knownSkus,
     entries: state?.entries,
+    learned,
     groqApiKey: process.env.GROQ_API_KEY,
     fetchFn: fetch,
   });

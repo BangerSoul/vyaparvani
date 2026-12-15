@@ -5,6 +5,10 @@ import {
   type StockItem,
 } from "./inventory";
 import {
+  lookupLearnedAskAiMapping,
+  type CompactLearningHints,
+} from "./learning-memory";
+import {
   matchFuzzyKiranaSku,
   matchFuzzyPartyName,
   parseLocalEntry,
@@ -53,6 +57,7 @@ export type AskAiContext = {
   heldBills?: HeldBillSession[];
   languageHint?: string;
   todayIst?: string;
+  learned?: CompactLearningHints;
 };
 
 export type AskAiResult = {
@@ -61,6 +66,8 @@ export type AskAiResult = {
   action?: AskAiAction;
   missingSku?: string;
   needsSkuPrompt?: boolean;
+  needsClarification?: boolean;
+  learnedMatch?: boolean;
   referencedParties?: string[];
   referencedSkus?: string[];
   mode: "local" | "model";
@@ -194,7 +201,11 @@ function findStockByQuestion(question: string, stock: StockItem[]): StockItem | 
   return undefined;
 }
 
-export function answerLocalAskAi(question: string, context: AskAiContext): AskAiResult {
+export function answerLocalAskAi(
+  question: string,
+  context: AskAiContext,
+  depth = 0,
+): AskAiResult {
   const cleanQ = question.trim();
   const lower = cleanQ.toLowerCase();
   const { todayIso, partyBalances, mtdSummary, lowStock, daily, heldBills } =
@@ -209,11 +220,20 @@ export function answerLocalAskAi(question: string, context: AskAiContext): AskAi
 
   if (!cleanQ) {
     return {
-      answer: "Koi sawaal ya command boliye — jaise 'top debtors', 'low stock', ya 'Gupta store ka balance'.",
+      answer: "Bataiye, kya poochhna hai? Stock, kisi party ka udhaar, ya aaj ka hisaab poochh sakte hain.",
       kind: "general",
+      needsClarification: true,
       mode: "local",
       provider: "local-ask-ai",
     };
+  }
+
+  if (depth === 0 && context.learned) {
+    const learnedHit = lookupLearnedAskAiMapping(cleanQ, context.learned);
+    if (learnedHit) {
+      const resolved = answerLocalAskAi(learnedHit.resolvedQuestion, context, 1);
+      return { ...resolved, learnedMatch: true };
+    }
   }
 
   // 1. Structured UI actions first
@@ -512,11 +532,12 @@ export function answerLocalAskAi(question: string, context: AskAiContext): AskAi
     };
   }
 
-  // 8. Parse with Local NLU (Stage 1 + Stage 2) to resolve party_balance, stock_level, daily_summary
+  // 8. Parse with Local NLU (Stage 1 + Stage 2 + Learned Scenarios)
   const parsed = parseLocalEntry(cleanQ, {
     knownSkus,
     knownParties: knownPartyNames,
     languageHint: context.languageHint,
+    learned: context.learned,
   });
 
   if (parsed.intent === "query" && parsed.queryKind === "party_balance") {
@@ -649,7 +670,9 @@ export function answerLocalAskAi(question: string, context: AskAiContext): AskAi
   if (
     parsed.intent === "query" &&
     (parsed.queryKind === "daily_summary" ||
-      /\b(?:mtd|month|mahina|summary|hisaab|sale|kamai)\b/i.test(lower))
+      /\b(?:aaj|today|mtd|month|mahina|summary|hisaab|hisab|sale|bikri|kamai|kitna\s+hua|dash|dashboard|bill\s+kitne)\b/i.test(
+        lower,
+      ))
   ) {
     return {
       answer: `Aaj ${daily.confirmedCount} confirmed entries hain: kul sale ₹${daily.salesBilledToday.toLocaleString("en-IN")}, udhaar ₹${daily.creditToday.toLocaleString("en-IN")}, wasooli ₹${daily.wasooliToday.toLocaleString("en-IN")}. ${mtdSummary.monthLabel} MTD billing ₹${mtdSummary.billingMtd.toLocaleString("en-IN")}, kul baki ₹${daily.totalOutstanding.toLocaleString("en-IN")}, low stock: ${lowStock.length} SKUs.`,
@@ -659,16 +682,39 @@ export function answerLocalAskAi(question: string, context: AskAiContext): AskAi
     };
   }
 
+  if (/\b(?:help|madad|kya\s+kar\s+sakte|kaise|guide|features)\b/i.test(lower)) {
+    return {
+      answer:
+        "Aap mujhse bolkar order likhwa sakte hain, kisi customer ka khata ya rate poochh sakte hain, stock ghata-badha sakte hain, ya 'open stock', 'confirm', 'undo' bol sakte hain.",
+      kind: "general",
+      mode: "local",
+      provider: "local-ask-ai",
+    };
+  }
+
   // Fallback check if user simply typed a party name or SKU name
   const directParty = knownPartyNames.find((p) => p.toLowerCase() === lower);
   if (directParty) {
-    return answerLocalAskAi(`${directParty} ka kitna baki hai?`, context);
+    return answerLocalAskAi(`${directParty} ka kitna baki hai?`, context, depth + 1);
   }
   if (mentionedSku) {
     return {
       answer: `${mentionedSku.label}: ${mentionedSku.quantity} ${mentionedSku.unit} stock mein hai (rate ₹${mentionedSku.unitPrice}/${mentionedSku.unit}).`,
       kind: "stock_level",
       referencedSkus: [mentionedSku.sku],
+      mode: "local",
+      provider: "local-ask-ai",
+    };
+  }
+
+  const recognizedSummaryPhrase = /\b(?:sab|overall|report|status|total|kya\s+chal|hal)\b/i.test(
+    lower,
+  );
+  if (!recognizedSummaryPhrase) {
+    return {
+      answer: `Maaf kijiye, mujhe '${cleanQ}' saaf samajh nahi aaya. Kya aap kisi customer ka khata, kisi item ka stock, ya aaj ka hisaab poochh rahe hain?`,
+      kind: "general",
+      needsClarification: true,
       mode: "local",
       provider: "local-ask-ai",
     };

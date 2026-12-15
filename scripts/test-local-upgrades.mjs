@@ -394,8 +394,96 @@ try {
   assert.deepEqual(serverErrors, [], `Unexpected 5xx response(s): ${serverErrors.join("; ")}`);
   console.log("PASS  12. Mobile (390x844) HeldBillsBar, Ask AI, Guide & zero horizontal overflow");
 
+  // 13. Multi-Scenario Self-Learning & Oral Talk-Back Verification (Desktop 1280x860)
+  await page.setViewportSize({ width: 1280, height: 860 });
+  await waitForTabPanelSwitch(page, /^Hisaab$/i);
+
+  // 13a. Unfamiliar SKU ("zarda") edited once -> self-learns -> auto-resolves on next utterance + after reload
+  await page.locator("#typed").fill("2 kg zarda Gupta Store ko bhej do");
+  await page.getByRole("button", { name: "OK", exact: true }).click();
+  const zardaCard = page.locator("article", { hasText: "zarda" }).first();
+  await zardaCard.waitFor({ state: "visible", timeout: 10000 });
+  await zardaCard.getByRole("button", { name: "Edit" }).click();
+  const zardaEditor = page.locator("article", { hasText: "Save edits" }).first();
+  const prodInput = zardaEditor.locator('input[value="zarda"]').first();
+  await prodInput.fill("chawal (rice)");
+  await zardaEditor.getByRole("button", { name: "Save edits" }).click();
+
+  await page.locator("#typed").fill("3 kg zarda Verma Store ko bhej do");
+  await page.getByRole("button", { name: "OK", exact: true }).click();
+  const learnedVermaCard = page.locator("article", { hasText: "Verma Store" }).first();
+  await learnedVermaCard.waitFor({ state: "visible", timeout: 10000 });
+  await learnedVermaCard.getByText("3 kg chawal (rice)", { exact: false }).waitFor({ state: "visible" });
+
+  // Verify Setup shows Self-Learning Model Memory & persists across reload
+  await waitForTabPanelSwitch(page, /^Setup$/i);
+  const setupText = await page.locator("#counter-tabpanel").innerText();
+  assertZeroForbiddenUiText(setupText, "Setup learning card");
+  await page.getByText("Self-Learning Model Memory", { exact: false }).waitFor({ state: "visible" });
+
+  await page.reload({ waitUntil: "networkidle" });
+  await waitForTabPanelSwitch(page, /^Hisaab$/i);
+  await page.locator("#typed").fill("4 kg zarda Patel Mart ko bhej do");
+  await page.getByRole("button", { name: "OK", exact: true }).click();
+  const persistedPatelCard = page.locator("article", { hasText: "Patel Mart" }).first();
+  await persistedPatelCard.waitFor({ state: "visible", timeout: 10000 });
+  await persistedPatelCard.getByText("4 kg chawal (rice)", { exact: false }).waitFor({ state: "visible" });
+
+  // 13b. Ask AI auto-speaks orally on every answer, asks orally when unclear, and learns follow-up
+  await page.evaluate(() => {
+    window.__spokenUpgrades = [];
+  });
+  await page.getByRole("button", { name: "Ask AI" }).click();
+  await askDialog.waitFor({ state: "visible" });
+  await askDialog.getByLabel("Ask AI command or question").fill("xyzblabla");
+  await askDialog.getByRole("button", { name: "Go", exact: true }).click();
+  await askDialog.getByText(/saaf samajh nahi aaya/i).waitFor({ state: "visible", timeout: 5000 });
+  await askDialog.getByRole("button", { name: "Bolke Jawaab" }).waitFor({ state: "visible" });
+  const unclearSpoken = await page.evaluate(() => window.__spokenUpgrades.slice());
+  assert(
+    unclearSpoken.some((s) => /samajh nahi aaya/i.test(String(s))),
+    `Unclear Ask AI must talk back orally, got ${JSON.stringify(unclearSpoken)}`,
+  );
+
+  await askDialog.getByLabel("Ask AI command or question").fill("Chawal kitna bacha hai?");
+  await askDialog.getByRole("button", { name: "Go", exact: true }).click();
+  await askDialog.getByText(/chawal.*stock mein/i).waitFor({ state: "visible", timeout: 5000 });
+
+  await askDialog.getByLabel("Ask AI command or question").fill("xyzblabla");
+  await askDialog.getByRole("button", { name: "Go", exact: true }).click();
+  await askDialog.getByText("Learned shortcut match").waitFor({ state: "visible", timeout: 5000 });
+  await askDialog.getByText(/chawal.*stock mein/i).waitFor({ state: "visible", timeout: 5000 });
+  await askDialog.getByRole("button", { name: "Close Ask AI" }).click();
+
+  // 13c. Mic no-speech triggers oral talk-back prompt
+  await page.evaluate(() => {
+    window.__spokenUpgrades = [];
+    class FakeNoSpeechMic {
+      lang = "hi-IN";
+      continuous = true;
+      interimResults = true;
+      onresult = null;
+      onend = null;
+      onerror = null;
+      start() {
+        setTimeout(() => {
+          this.onerror?.({ error: "no-speech" });
+        }, 40);
+      }
+      stop() {}
+      abort() {}
+    }
+    window.SpeechRecognition = FakeNoSpeechMic;
+    window.webkitSpeechRecognition = FakeNoSpeechMic;
+  });
+  await page.getByRole("button", { name: "Start recording" }).click();
+  await page.waitForFunction(() =>
+    (window.__spokenUpgrades || []).some((s) => /sunai nahi di|phir se boliye/i.test(String(s))),
+  );
+  console.log("PASS  13. Self-learning (aliases, reload persistence, Ask AI follow-up) & oral talk-back verified");
+
   await desktopCtx.close();
-  console.log("\nAll 12 Local Upgrades E2E checks passed!");
+  console.log("\nAll 13 Local Upgrades E2E checks passed!");
 } finally {
   await browser.close();
 }

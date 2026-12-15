@@ -23,6 +23,7 @@ import {
   parseLocalUtterance,
   type ExistingDraftInput,
 } from "@/lib/local-nlu";
+import type { CompactLearningHints } from "@/lib/learning-memory";
 
 export const runtime = "nodejs";
 
@@ -49,6 +50,54 @@ const knownPartySchema = z.object({
   party: z.string().min(1).max(120),
   netBalance: z.number().finite().optional(),
 });
+
+const learnedContextSchema = z
+  .object({
+    skuAliases: z
+      .array(
+        z.object({
+          spoken: z.string().min(1).max(80),
+          target: z.string().min(1).max(120),
+          hits: z.number().finite().optional(),
+        }),
+      )
+      .max(20)
+      .optional(),
+    partyAliases: z
+      .array(
+        z.object({
+          spoken: z.string().min(1).max(80),
+          target: z.string().min(1).max(120),
+          hits: z.number().finite().optional(),
+        }),
+      )
+      .max(20)
+      .optional(),
+    scenarios: z
+      .array(
+        z.object({
+          utterance: z.string().min(1).max(240),
+          type: z.enum(["order", "ledger"]),
+          ledgerAction: z.enum(["credit_given", "payment_received"]).nullable(),
+          billToKhata: z.boolean().optional(),
+          party: z.string().max(120),
+          items: z
+            .array(
+              z.object({
+                product: z.string().min(1).max(100),
+                quantity: z.number().nonnegative(),
+                unit: z.string().max(24),
+              }),
+            )
+            .max(10),
+          amount: z.number().nullable(),
+          hits: z.number().finite().optional(),
+        }),
+      )
+      .max(12)
+      .optional(),
+  })
+  .optional();
 
 // Lets the UI check whether server-side cloud AI / Whisper fallback are active.
 // Never returns any secret key or exposes upstream provider names in UI status payloads.
@@ -81,6 +130,7 @@ export async function POST(req: NextRequest) {
   let languageHint: string | undefined;
   let knownParties: Array<{ party: string; netBalance?: number }> = [];
   let knownSkus: string[] = [];
+  let learned: CompactLearningHints | undefined;
   try {
     const body = await req.json();
     utterance = String(body?.utterance ?? "").slice(0, 500);
@@ -98,6 +148,12 @@ export async function POST(req: NextRequest) {
       knownSkus = body.knownSkus
         .filter((s: unknown): s is string => typeof s === "string" && s.trim().length > 0)
         .slice(0, 30);
+    }
+    if (body?.learned !== undefined) {
+      const parsedLearned = learnedContextSchema.safeParse(body.learned);
+      if (parsedLearned.success) {
+        learned = parsedLearned.data;
+      }
     }
     if (body?.budgetMs !== undefined && Number.isFinite(Number(body.budgetMs))) {
       rawBudgetMs = Number(body.budgetMs);
@@ -149,6 +205,7 @@ export async function POST(req: NextRequest) {
     knownParties: knownPartyNames,
     knownSkus,
     languageHint,
+    ...(learned ? { learned } : {}),
   };
   const reconcileEntries = (list: ParsedEntry[]): ParsedEntry[] => {
     const localFallback = !existingEntry
@@ -268,6 +325,7 @@ export async function POST(req: NextRequest) {
     languageHint,
     knownParties,
     knownSkus,
+    ...(learned ? { learned } : {}),
   });
   const prompt = existingEntry
     ? `Existing draft entry JSON:\n${JSON.stringify(existingEntry)}\n\nUser clarification or continuation reply: "${utterance}"\nReturn a single merged entry in "entries" with missing fields patched or additional items unioned by SKU (sum quantities if SKU matches) while keeping party.`

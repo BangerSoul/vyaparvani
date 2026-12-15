@@ -17,6 +17,12 @@ import {
   type AskAiResult,
 } from "@/lib/local-ask-ai";
 import {
+  createEmptyLearningMemory,
+  sanitizeLearningMemory,
+  selectPromptLearningHints,
+  type LearningMemorySnapshot,
+} from "@/lib/learning-memory";
+import {
   mergeLocalClarification,
   parseLocalUtterance,
   type LocalNluContext,
@@ -41,6 +47,7 @@ export type ShopWorkspaceState = {
   theme?: "light" | "dark";
   heldBills?: HeldBillSession[];
   partyPhones?: Record<string, string>;
+  learningMemory?: LearningMemorySnapshot;
   defaultProjectKey: string;
   autoSyncJira: boolean;
   creditAlertThreshold: number;
@@ -95,6 +102,9 @@ function normalizeWorkspaceState(
     theme: raw.theme === "dark" ? "dark" : "light",
     heldBills: normalizeHeldBillsList(raw.heldBills),
     partyPhones: normalizePartyPhones(raw.partyPhones),
+    learningMemory: raw.learningMemory
+      ? sanitizeLearningMemory(raw.learningMemory)
+      : base.learningMemory,
     entries: Array.isArray(raw.entries) ? raw.entries.map(normalizeEntryMode) : base.entries,
     stock: Array.isArray(raw.stock) && raw.stock.length > 0 ? raw.stock : base.stock,
     jiraLinks: raw.jiraLinks && typeof raw.jiraLinks === "object" ? raw.jiraLinks : {},
@@ -111,6 +121,7 @@ function createEmptyPreviewState(projectKey = "OPS"): ShopWorkspaceState {
     theme: "light",
     heldBills: [],
     partyPhones: {},
+    learningMemory: createEmptyLearningMemory(),
     defaultProjectKey: projectKey,
     autoSyncJira: true,
     creditAlertThreshold: 25000,
@@ -141,6 +152,9 @@ function savePreviewState(state: ShopWorkspaceState): ShopWorkspaceState {
     theme: state.theme === "dark" ? "dark" : "light",
     heldBills: normalizeHeldBillsList(state.heldBills),
     partyPhones: normalizePartyPhones(state.partyPhones),
+    learningMemory: state.learningMemory
+      ? sanitizeLearningMemory(state.learningMemory)
+      : createEmptyLearningMemory(),
     entries: Array.isArray(state.entries) ? state.entries.map(normalizeEntryMode) : [],
     updatedAt: new Date().toISOString(),
   };
@@ -354,6 +368,7 @@ export async function parseUtteranceRpc(params: {
       existingEntry: params.existingEntry,
       knownParties: params.nluContext?.knownParties,
       knownSkus: params.nluContext?.knownSkus,
+      learned: params.nluContext?.learned,
     });
   }
   const started = Date.now();
@@ -362,6 +377,9 @@ export async function parseUtteranceRpc(params: {
     knownParties: Array.from(new Set(state.entries.map((e) => e.party.trim()).filter(Boolean))),
     knownSkus: state.stock.map((s) => s.sku),
     languageHint: params.language,
+    ...(state.learningMemory
+      ? { learned: selectPromptLearningHints(state.learningMemory, params.utterance) }
+      : {}),
   };
   const list = params.existingEntry
     ? [mergeLocalClarification(params.utterance, params.existingEntry as Partial<ParsedEntry>, nluContext)]

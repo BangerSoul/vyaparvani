@@ -25,6 +25,9 @@ type VoiceAnswerState = {
   answer: string;
   kind: NonNullable<ParsedEntry["queryKind"]> | "action";
   missingSku?: string;
+  needsClarification?: boolean;
+  needsSkuPrompt?: boolean;
+  learnedMatch?: boolean;
 } | null;
 
 type Props = {
@@ -48,7 +51,12 @@ type Props = {
   onStartVoice: () => void;
   onNavigateTab: (tab: CounterScreen) => void;
   onOpenAddSku: (prefillName?: string) => void;
-  onSpeakAnswer: (text: string) => void;
+  onSpeakAnswer: (text: string, opts?: { rearmIfHandsFree?: boolean }) => void;
+  onLearnAskAiFollowUp?: (params: {
+    unclearQuestion: string;
+    resolvedQuestion: string;
+    result: AskAiResult;
+  }) => void;
 };
 
 export default function AskAiSheet({
@@ -73,11 +81,13 @@ export default function AskAiSheet({
   onNavigateTab,
   onOpenAddSku,
   onSpeakAnswer,
+  onLearnAskAiFollowUp,
 }: Props) {
   const [prompt, setPrompt] = useState("");
   const [askBusy, setAskBusy] = useState(false);
   const [localAnswer, setLocalAnswer] = useState<VoiceAnswerState>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const pendingUnclearQuestionRef = useRef<string | null>(null);
 
   const resolvedMonthLabel = useMemo(
     () => (monthLabel && monthLabel.trim() ? monthLabel.trim() : formatMtdMonthLabel()),
@@ -160,23 +170,40 @@ export default function AskAiSheet({
     }
     setAskBusy(false);
 
-    if (result.action !== undefined) {
-      dispatchActionFallback(result.action, clean);
-      setLocalAnswer({
-        question: clean,
-        answer: result.answer,
-        kind: result.kind,
-        missingSku: result.missingSku,
+    if (result.needsClarification) {
+      pendingUnclearQuestionRef.current = clean;
+    } else if (pendingUnclearQuestionRef.current) {
+      onLearnAskAiFollowUp?.({
+        unclearQuestion: pendingUnclearQuestionRef.current,
+        resolvedQuestion: clean,
+        result,
       });
-      onToggle(false);
-      return;
+      pendingUnclearQuestionRef.current = null;
     }
 
-    setLocalAnswer({
+    const answerPayload: VoiceAnswerState = {
       question: clean,
       answer: result.answer,
       kind: result.kind,
       missingSku: result.missingSku,
+      needsClarification: result.needsClarification,
+      needsSkuPrompt: result.needsSkuPrompt,
+      learnedMatch: result.learnedMatch,
+    };
+
+    if (result.action !== undefined) {
+      dispatchActionFallback(result.action, clean);
+      setLocalAnswer(answerPayload);
+      onSpeakAnswer(result.answer);
+      onToggle(false);
+      return;
+    }
+
+    setLocalAnswer(answerPayload);
+    onSpeakAnswer(result.answer, {
+      rearmIfHandsFree: Boolean(
+        result.needsClarification || result.needsSkuPrompt || result.missingSku,
+      ),
     });
   }
 
@@ -345,6 +372,11 @@ export default function AskAiSheet({
 
           {displayedAnswer ? (
             <div className="mt-3 rounded-xl border-2 border-light-primary/60 dark:border-dark-primary/60 bg-light-surface-variant/70 dark:bg-dark-surface-container-high p-3">
+              {displayedAnswer.learnedMatch && (
+                <p className="mb-1 text-[11px] font-extrabold uppercase tracking-wider text-light-primary dark:text-dark-secondary">
+                  Learned shortcut match
+                </p>
+              )}
               <p className="text-sm font-bold text-light-on-surface dark:text-dark-on-surface">
                 {displayedAnswer.answer}
               </p>
@@ -357,6 +389,22 @@ export default function AskAiSheet({
                   <VolumeIcon size={15} />
                   <span>Speak</span>
                 </button>
+                {(displayedAnswer.needsClarification ||
+                  displayedAnswer.needsSkuPrompt ||
+                  displayedAnswer.missingSku) && (
+                  <button
+                    type="button"
+                    disabled={disabled || listening || parsing || askBusy}
+                    onClick={() => {
+                      onToggle(false);
+                      onStartVoice();
+                    }}
+                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-light-secondary dark:border-dark-secondary bg-light-secondary dark:bg-dark-secondary px-3.5 py-2 text-sm font-bold text-light-on-secondary dark:text-dark-on-secondary shadow-sm hover:opacity-90 disabled:opacity-40"
+                  >
+                    <MicIcon size={15} />
+                    <span>Bolke Jawaab</span>
+                  </button>
+                )}
                 {displayedAnswer.missingSku && (
                   <button
                     type="button"

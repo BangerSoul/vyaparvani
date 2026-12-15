@@ -2,9 +2,15 @@ import type { StockItem } from "./inventory";
 import type { Entry } from "./store";
 import type { HeldBillSession } from "./held-bills";
 import type { QueuedVoiceNote } from "./local-asr";
+import {
+  createEmptyLearningMemory,
+  LEARNING_STORAGE_KEY,
+  sanitizeLearningMemory,
+  type LearningMemorySnapshot,
+} from "./learning-memory";
 
 export const VYAPARVANI_DB_NAME = "vyaparvani-db";
-export const VYAPARVANI_DB_VERSION = 1;
+export const VYAPARVANI_DB_VERSION = 2;
 
 export const IDB_STORES = {
   workspaces: "workspaces",
@@ -13,6 +19,7 @@ export const IDB_STORES = {
   partyContacts: "partyContacts",
   heldBills: "heldBills",
   voiceQueue: "voiceQueue",
+  learningMemory: "learningMemory",
 } as const;
 
 export type IdbStoreName = (typeof IDB_STORES)[keyof typeof IDB_STORES];
@@ -27,6 +34,7 @@ export const LOCAL_STORAGE_KEYS = {
   shopName: "vyaparvani.shopName.v1",
   shopNameAlias: "vv.shopName.v1",
   partyPhones: "vv.partyPhones.v1",
+  learningMemory: LEARNING_STORAGE_KEY,
 } as const;
 
 export type LocalWorkspaceRecord = {
@@ -102,6 +110,9 @@ export function openVyaparVaniDb(): Promise<IDBDatabase | null> {
         if (!db.objectStoreNames.contains(IDB_STORES.voiceQueue)) {
           const store = db.createObjectStore(IDB_STORES.voiceQueue, { keyPath: "id" });
           store.createIndex("by_createdAt", "createdAt", { unique: false });
+        }
+        if (!db.objectStoreNames.contains(IDB_STORES.learningMemory)) {
+          db.createObjectStore(IDB_STORES.learningMemory, { keyPath: "shopId" });
         }
       };
 
@@ -376,28 +387,72 @@ export async function loadWorkspaceSettingsFromLocalDb(
   };
 }
 
+export async function syncLearningMemoryToLocalDb(
+  memory: LearningMemorySnapshot,
+  shopId = "default",
+): Promise<void> {
+  safeLsSet(LOCAL_STORAGE_KEYS.learningMemory, JSON.stringify(memory));
+  await idbPut(IDB_STORES.learningMemory, { shopId, ...memory });
+}
+
+export async function loadLearningMemoryFromLocalDb(
+  shopId = "default",
+): Promise<LearningMemorySnapshot> {
+  const lsRaw = safeLsGet(LOCAL_STORAGE_KEYS.learningMemory);
+  if (lsRaw) {
+    try {
+      const parsed = sanitizeLearningMemory(JSON.parse(lsRaw));
+      if (
+        parsed.totalLearningEvents > 0 ||
+        Object.keys(parsed.skuAliases).length > 0 ||
+        Object.keys(parsed.partyAliases).length > 0 ||
+        parsed.scenarios.length > 0 ||
+        parsed.askAiMappings.length > 0
+      ) {
+        return parsed;
+      }
+    } catch {
+      // fall through to IDB recovery
+    }
+  }
+  const idbRec = await idbGet<LearningMemorySnapshot & { shopId?: string }>(
+    IDB_STORES.learningMemory,
+    shopId,
+  );
+  if (idbRec) {
+    const clean = sanitizeLearningMemory(idbRec);
+    if (!lsRaw) safeLsSet(LOCAL_STORAGE_KEYS.learningMemory, JSON.stringify(clean));
+    return clean;
+  }
+  return createEmptyLearningMemory();
+}
+
 export async function hydrateAllFromLocalDb(shopId = "default"): Promise<{
   entries: Entry[];
   stock: StockItem[];
   partyPhones: Record<string, string>;
   heldBills: HeldBillSession[];
   workspace: LocalWorkspaceRecord | null;
+  learningMemory: LearningMemorySnapshot;
   voiceQueueCount: number;
 }> {
-  const [entries, stock, partyPhones, heldBills, workspace, voiceQueue] = await Promise.all([
-    loadEntriesFromLocalDb(),
-    loadInventoryFromLocalDb(),
-    loadPartyPhonesFromLocalDb(),
-    loadHeldBillsFromLocalDb(),
-    loadWorkspaceSettingsFromLocalDb(shopId),
-    idbGetAll<QueuedVoiceNote>(IDB_STORES.voiceQueue),
-  ]);
+  const [entries, stock, partyPhones, heldBills, workspace, learningMemory, voiceQueue] =
+    await Promise.all([
+      loadEntriesFromLocalDb(),
+      loadInventoryFromLocalDb(),
+      loadPartyPhonesFromLocalDb(),
+      loadHeldBillsFromLocalDb(),
+      loadWorkspaceSettingsFromLocalDb(shopId),
+      loadLearningMemoryFromLocalDb(shopId),
+      idbGetAll<QueuedVoiceNote>(IDB_STORES.voiceQueue),
+    ]);
   return {
     entries,
     stock,
     partyPhones,
     heldBills,
     workspace,
+    learningMemory,
     voiceQueueCount: voiceQueue.length,
   };
 }
@@ -419,10 +474,11 @@ export async function getLocalDbDiagnostics(): Promise<{
         partyContacts: 0,
         heldBills: 0,
         voiceQueue: 0,
+        learningMemory: 0,
       },
     };
   }
-  const [workspaces, entries, inventory, partyContacts, heldBills, voiceQueue] =
+  const [workspaces, entries, inventory, partyContacts, heldBills, voiceQueue, learningMemory] =
     await Promise.all([
       idbGetAll(IDB_STORES.workspaces),
       idbGetAll(IDB_STORES.entries),
@@ -430,6 +486,7 @@ export async function getLocalDbDiagnostics(): Promise<{
       idbGetAll(IDB_STORES.partyContacts),
       idbGetAll(IDB_STORES.heldBills),
       idbGetAll(IDB_STORES.voiceQueue),
+      idbGetAll(IDB_STORES.learningMemory),
     ]);
   return {
     indexedDbSupported: true,
@@ -441,6 +498,7 @@ export async function getLocalDbDiagnostics(): Promise<{
       partyContacts: partyContacts.length,
       heldBills: heldBills.length,
       voiceQueue: voiceQueue.length,
+      learningMemory: learningMemory.length,
     },
   };
 }

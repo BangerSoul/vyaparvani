@@ -330,10 +330,26 @@ export function getIstTodayIso(now: Date = new Date()): string {
   return getIstDate(0, now);
 }
 
+export type PromptLearnedHints = {
+  skuAliases?: Array<{ spoken: string; target: string; hits?: number }>;
+  partyAliases?: Array<{ spoken: string; target: string; hits?: number }>;
+  scenarios?: Array<{
+    utterance: string;
+    type: "order" | "ledger";
+    ledgerAction: LedgerAction;
+    billToKhata?: boolean;
+    party: string;
+    items: Array<{ product: string; quantity: number; unit: string }>;
+    amount: number | null;
+    hits?: number;
+  }>;
+};
+
 export type PromptContext = {
   languageHint?: string;
   knownParties?: Array<{ party: string; netBalance?: number }>;
   knownSkus?: string[];
+  learned?: PromptLearnedHints;
 };
 
 export function buildSystemPrompt(
@@ -359,6 +375,33 @@ export function buildSystemPrompt(
   }
   if (context?.knownSkus && context.knownSkus.length > 0) {
     ctxLines.push(`Shop stock SKUs: ${context.knownSkus.slice(0, 30).join(", ")}.`);
+  }
+  if (context?.learned?.skuAliases && context.learned.skuAliases.length > 0) {
+    ctxLines.push(
+      `Learned product aliases (prefer these mappings): ${context.learned.skuAliases
+        .slice(0, 8)
+        .map((a) => `"${a.spoken}"->"${a.target}"`)
+        .join(", ")}.`,
+    );
+  }
+  if (context?.learned?.partyAliases && context.learned.partyAliases.length > 0) {
+    ctxLines.push(
+      `Learned customer nicknames: ${context.learned.partyAliases
+        .slice(0, 8)
+        .map((a) => `"${a.spoken}"->"${a.target}"`)
+        .join(", ")}.`,
+    );
+  }
+  if (context?.learned?.scenarios && context.learned.scenarios.length > 0) {
+    ctxLines.push(
+      `Learned shop scenarios: ${context.learned.scenarios
+        .slice(0, 4)
+        .map(
+          (s) =>
+            `"${s.utterance}"=>${s.type}${s.party ? `(${s.party})` : ""}${s.items.length > 0 ? `[${s.items.map((it) => `${it.quantity}${it.unit} ${it.product}`).join(",")}]` : s.amount ? `[₹${s.amount}]` : ""}`,
+        )
+        .join("; ")}.`,
+    );
   }
   const ctxSection = ctxLines.length > 0 ? `\nShop context:\n- ${ctxLines.join("\n- ")}\n` : "";
 

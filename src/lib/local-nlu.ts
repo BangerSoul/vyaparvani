@@ -1,13 +1,15 @@
 import { getIstDate, parsedEntrySchema, type ParsedEntry } from "./schema";
+import { normalizeLearningKey, type CompactLearningHints } from "./learning-memory";
 
 // Local 2-stage NLU engine:
 // Stage 1: Pan-India deterministic grammar + Brahmic script transliteration engine (zero external keys).
-// Stage 2: Fuzzy char-trigram + phonetic + bilingual kirana similarity scorer over knownSkus/knownParties.
+// Stage 2: Fuzzy char-trigram + phonetic + bilingual kirana similarity scorer + self-learning scenario/alias engine.
 
 export type LocalNluContext = {
   knownSkus?: readonly string[];
   knownParties?: readonly string[];
   languageHint?: string;
+  learned?: CompactLearningHints;
 };
 
 const NUM_WORDS: Record<string, number> = {
@@ -1095,6 +1097,121 @@ function refineExtractedProduct(
   return fuzzy ? fuzzy.matched : rawProduct;
 }
 
+function lookupLearnedAliasMatch(
+  candidate: string,
+  aliases: CompactLearningHints["skuAliases"] | CompactLearningHints["partyAliases"],
+  minFuzzyScore = 0.86,
+): string | null {
+  if (!aliases || aliases.length === 0) return null;
+  const norm = normalizeLearningKey(candidate);
+  if (!norm || norm.length < 3) return null;
+  for (const a of aliases) {
+    if (normalizeLearningKey(a.spoken) === norm) return a.target;
+  }
+  let best: { target: string; score: number } | null = null;
+  for (const a of aliases) {
+    const spokenNorm = normalizeLearningKey(a.spoken);
+    if (!spokenNorm || spokenNorm.length < 3) continue;
+    const score = scoreKiranaSimilarity(norm, spokenNorm);
+    if (score >= minFuzzyScore && (!best || score > best.score)) {
+      best = { target: a.target, score };
+    }
+  }
+  return best?.target ?? null;
+}
+
+function recoverLearnedScenario(
+  base: ParsedEntry,
+  input: string,
+  learned?: CompactLearningHints,
+): ParsedEntry {
+  if (!learned) return base;
+  const inputKey = normalizeLearningKey(input);
+  if (!inputKey || inputKey.length < 3) return base;
+
+  const scenarios = learned.scenarios ?? [];
+  if (scenarios.length === 0) return base;
+
+  const inputWords = inputKey.split(" ").filter((w) => w.length >= 2);
+  let bestMatch: {
+    scenario: NonNullable<CompactLearningHints["scenarios"]>[number];
+    score: number;
+  } | null = null;
+
+  for (const sc of scenarios) {
+    const scKey = normalizeLearningKey(sc.utterance);
+    if (!scKey) continue;
+    if (scKey === inputKey) {
+      bestMatch = { scenario: sc, score: 1 };
+      break;
+    }
+    const scWords = new Set(scKey.split(" ").filter((w) => w.length >= 2));
+    if (scWords.size === 0 || inputWords.length === 0) continue;
+    let overlap = 0;
+    for (const w of inputWords) {
+      if (scWords.has(w)) overlap += 1;
+    }
+    const sim = (2 * overlap) / (inputWords.length + scWords.size);
+    if (sim >= 0.72 && (!bestMatch || sim > bestMatch.score)) {
+      bestMatch = { scenario: sc, score: sim };
+    }
+  }
+
+  if (!bestMatch) return base;
+  const sc = bestMatch.scenario;
+  const shouldApply =
+    bestMatch.score === 1 ||
+    base.confidence < 0.6 ||
+    base.missing.length > 0;
+  if (!shouldApply) return base;
+
+  const nextParty = base.party.trim() || sc.party;
+  const baseQty = base.items[0]?.quantity && base.items[0].quantity > 0 ? base.items[0].quantity : null;
+  const nextItems =
+    base.items.length > 0
+      ? base.items.map((it, idx) => ({
+          ...it,
+          product:
+            sc.items[idx]?.product &&
+            !CANONICAL_PRODUCT_VALUES.has(it.product.trim().toLowerCase())
+              ? sc.items[idx].product
+              : it.product,
+          quantity: it.quantity > 0 ? it.quantity : sc.items[idx]?.quantity ?? it.quantity,
+          unit: it.unit || sc.items[idx]?.unit || "",
+        }))
+      : sc.items.map((it, idx) => ({
+          product: it.product,
+          quantity: idx === 0 && baseQty !== null ? baseQty : it.quantity,
+          unit: it.unit,
+        }));
+  const nextAmount = base.amount !== null ? base.amount : sc.amount;
+  const nextType = nextItems.length > 0 ? "order" : sc.type;
+  const nextLedgerAction = base.ledgerAction ?? sc.ledgerAction;
+  const nextMissing: string[] = [];
+  if (!nextParty) nextMissing.push("party");
+  if (nextType === "order" && nextItems.length === 0 && nextAmount === null) nextMissing.push("items");
+  if (nextItems.some((it) => it.quantity <= 0)) nextMissing.push("quantity");
+  if (nextType === "ledger" && nextAmount === null) nextMissing.push("amount");
+
+  const nextConfidence =
+    nextMissing.length === 0 ? Math.max(base.confidence, 0.84) : Math.min(base.confidence, 0.55);
+
+  return {
+    ...base,
+    intent: "entry",
+    queryKind: null,
+    type: nextType,
+    ledgerAction: nextLedgerAction,
+    billToKhata: base.billToKhata || Boolean(sc.billToKhata),
+    party: nextParty,
+    items: nextItems,
+    amount: nextAmount,
+    missing: nextMissing,
+    confidence: nextConfidence,
+    clarification: nextConfidence < 0.6 ? buildClarificationText(nextType, nextMissing) : "",
+  };
+}
+
 function applyStage2Refinement(
   base: ParsedEntry,
   input: string,
@@ -1102,12 +1219,15 @@ function applyStage2Refinement(
 ): ParsedEntry {
   const knownSkus = context?.knownSkus ?? [];
   const knownParties = context?.knownParties ?? [];
+  const learnedSkuAliases = context?.learned?.skuAliases;
+  const learnedPartyAliases = context?.learned?.partyAliases;
   let next = base;
 
   // 1. Refine query SKU when Stage 1 extracted an unmatched/misspelled SKU
   if (next.intent === "query" && next.queryKind === "stock_level" && next.items.length > 0) {
     const qProd = next.items[0].product;
-    const refined = refineExtractedProduct(qProd, input, knownSkus, 0.74);
+    const learnedProd = lookupLearnedAliasMatch(qProd, learnedSkuAliases);
+    const refined = learnedProd ?? refineExtractedProduct(qProd, input, knownSkus, 0.74);
     if (refined !== qProd) {
       next = {
         ...next,
@@ -1121,7 +1241,8 @@ function applyStage2Refinement(
     if (next.items.length > 0) {
       let changed = false;
       const refinedItems = next.items.map((it) => {
-        const refined = refineExtractedProduct(it.product, input, knownSkus, 0.72);
+        const learnedProd = lookupLearnedAliasMatch(it.product, learnedSkuAliases);
+        const refined = learnedProd ?? refineExtractedProduct(it.product, input, knownSkus, 0.72);
         if (refined !== it.product) {
           changed = true;
           return { ...it, product: refined };
@@ -1141,6 +1262,27 @@ function applyStage2Refinement(
           if (partySpan && idx >= partySpan[0] && idx <= partySpan[1]) continue;
           const tok = tokens[idx];
           if (isInvalidProductToken(tok) || PARTY_SUFFIX.has(tok) || HONORIFICS.has(tok)) continue;
+
+          const learnedTok = lookupLearnedAliasMatch(tok, learnedSkuAliases);
+          if (learnedTok) {
+            const newMissing = next.missing.filter((m) => m !== "product" && m !== "items");
+            const newConfidence =
+              newMissing.length > 0
+                ? newMissing.includes("party")
+                  ? 0.55
+                  : 0.5
+                : qtyCandidate.unit
+                  ? 0.8
+                  : 0.72;
+            next = {
+              ...next,
+              items: [{ product: learnedTok, quantity: qtyCandidate.quantity, unit: qtyCandidate.unit }],
+              missing: newMissing,
+              confidence: newConfidence,
+              clarification: newConfidence < 0.6 ? buildClarificationText(next.type, newMissing) : "",
+            };
+            break;
+          }
 
           // Try 2-word candidate first (e.g. custom multi-word SKU), then 1-word
           let matchedSku: { matched: string; score: number } | null = null;
@@ -1185,30 +1327,40 @@ function applyStage2Refinement(
     }
   }
 
-  // 3. Fuzzy / canonical party refinement over knownParties
-  if (knownParties.length > 0) {
-    if (next.party.trim()) {
+  // 3. Learned & Fuzzy canonical party refinement
+  if (next.party.trim()) {
+    const learnedParty = lookupLearnedAliasMatch(next.party, learnedPartyAliases);
+    if (learnedParty && learnedParty !== next.party) {
+      next = { ...next, party: learnedParty };
+    } else if (knownParties.length > 0) {
       const fuzzyParty = matchFuzzyPartyName(next.party, knownParties, 0.78);
       if (fuzzyParty && fuzzyParty.matched !== next.party) {
         next = { ...next, party: fuzzyParty.matched };
       }
-    } else if (next.intent === "entry" && next.missing.includes("party")) {
-      const tokens = preprocessTokens(input).filter((t) => !TIME_WORDS.has(t));
-      let recoveredParty = "";
-      for (let len = 3; len >= 1 && !recoveredParty; len--) {
-        for (let idx = 0; idx <= tokens.length - len; idx++) {
-          const slice = tokens.slice(idx, idx + len);
-          if (
-            slice.some(
-              (t) =>
-                !/^[a-z]+$/.test(t) ||
-                NON_PARTY_WORDS.has(t) ||
-                NOISY_ASR_TOKENS.has(t),
-            )
-          ) {
-            continue;
-          }
-          const cand = slice.join(" ");
+    }
+  } else if (next.intent === "entry" && next.missing.includes("party")) {
+    const tokens = preprocessTokens(input).filter((t) => !TIME_WORDS.has(t));
+    let recoveredParty = "";
+    for (let len = 3; len >= 1 && !recoveredParty; len--) {
+      for (let idx = 0; idx <= tokens.length - len; idx++) {
+        const slice = tokens.slice(idx, idx + len);
+        if (
+          slice.some(
+            (t) =>
+              !/^[a-z]+$/.test(t) ||
+              NON_PARTY_WORDS.has(t) ||
+              NOISY_ASR_TOKENS.has(t),
+          )
+        ) {
+          continue;
+        }
+        const cand = slice.join(" ");
+        const learnedPartyHit = lookupLearnedAliasMatch(cand, learnedPartyAliases, 0.9);
+        if (learnedPartyHit) {
+          recoveredParty = learnedPartyHit;
+          break;
+        }
+        if (knownParties.length > 0) {
           const hit = matchFuzzyPartyName(cand, knownParties, 0.84);
           if (hit) {
             recoveredParty = hit.matched;
@@ -1216,23 +1368,28 @@ function applyStage2Refinement(
           }
         }
       }
-      if (recoveredParty) {
-        const newMissing = next.missing.filter((m) => m !== "party");
-        const hasOtherMissing = newMissing.length > 0;
-        const newConfidence = hasOtherMissing
-          ? next.confidence
-          : next.items.some((it) => !it.unit)
-            ? 0.65
-            : 0.72;
-        next = {
-          ...next,
-          party: recoveredParty,
-          missing: newMissing,
-          confidence: newConfidence,
-          clarification: newConfidence < 0.6 ? buildClarificationText(next.type, newMissing) : "",
-        };
-      }
     }
+    if (recoveredParty) {
+      const newMissing = next.missing.filter((m) => m !== "party");
+      const hasOtherMissing = newMissing.length > 0;
+      const newConfidence = hasOtherMissing
+        ? next.confidence
+        : next.items.some((it) => !it.unit)
+          ? 0.65
+          : 0.72;
+      next = {
+        ...next,
+        party: recoveredParty,
+        missing: newMissing,
+        confidence: newConfidence,
+        clarification: newConfidence < 0.6 ? buildClarificationText(next.type, newMissing) : "",
+      };
+    }
+  }
+
+  // 4. Scenario memory fallback for previously corrected / confirmed colloquial patterns
+  if (context?.learned) {
+    next = recoverLearnedScenario(next, input, context.learned);
   }
 
   return parsedEntrySchema.parse(next);

@@ -52,6 +52,15 @@ import {
 } from "@/lib/inventory";
 import { LANG_STORAGE_KEY, SUPPORTED_LANGUAGES, type LanguageId } from "@/lib/languages";
 import type { AskAiAction, AskAiContext } from "@/lib/local-ask-ai";
+import {
+  createEmptyLearningMemory,
+  getLearningSummaryStats,
+  learnAskAiResolution,
+  learnFromConfirmedEntry,
+  learnFromCustomSku,
+  learnFromEntryCorrection,
+  selectPromptLearningHints,
+} from "@/lib/learning-memory";
 import { computeConfirmedOrderValue, computeMtdAndTillDate } from "@/lib/mtd";
 import { formatIstDateLabel, formatIstTimeLabel, getIstDate, type ParsedEntry } from "@/lib/schema";
 import {
@@ -140,7 +149,12 @@ export default function CounterView({ bootstrap }: { bootstrap: BootstrapData })
     answer: string;
     kind: NonNullable<ParsedEntry["queryKind"]> | "action";
     missingSku?: string;
+    needsClarification?: boolean;
+    needsSkuPrompt?: boolean;
+    learnedMatch?: boolean;
   } | null>(null);
+  const askVoicePendingRef = useRef(false);
+  const unclearAskRef = useRef<string | null>(null);
 
   // Khaata MTD filters + Customer Detail drilldown
   const [pendingOnly, setPendingOnly] = useState(false);
@@ -337,8 +351,11 @@ export default function CounterView({ bootstrap }: { bootstrap: BootstrapData })
       heldBills,
       languageHint: langId,
       todayIst,
+      ...(state.learningMemory
+        ? { learned: selectPromptLearningHints(state.learningMemory, "") }
+        : {}),
     }),
-    [state.entries, state.stock, partyBalances, mtd, heldBills, langId, todayIst],
+    [state.entries, state.stock, state.learningMemory, partyBalances, mtd, heldBills, langId, todayIst],
   );
 
   function getPartyPhone(party: string): string {
@@ -366,6 +383,17 @@ export default function CounterView({ bootstrap }: { bootstrap: BootstrapData })
   async function confirmEntryById(entryId: string, overrideEntry?: Entry) {
     const target = overrideEntry ?? state.entries.find((e) => e.id === entryId);
     if (!target) return;
+    if (!target.party.trim() || target.confidence < 0.6 || target.missing.length > 0) {
+      const promptMsg =
+        target.clarification ||
+        (!target.party.trim()
+          ? "Party ya dukaan ka naam bataiye pehle."
+          : "Ye entry adhuri hai — kripya poori jaankari bataiye.");
+      setBanner(promptMsg);
+      speak(promptMsg);
+      setClarifyingEntry(target);
+      return;
+    }
     setJiraSyncBusy(true);
     try {
       const res = await confirmAndSyncEntryRpc({
@@ -373,7 +401,20 @@ export default function CounterView({ bootstrap }: { bootstrap: BootstrapData })
         entry: target,
         createJiraIssue: state.autoSyncJira && Boolean(state.defaultProjectKey || bootstrap.projectKey),
       });
-      setState(res.state);
+      const learnedNext = learnFromConfirmedEntry(
+        res.state.learningMemory ?? state.learningMemory ?? createEmptyLearningMemory(),
+        {
+          source: target.source,
+          type: target.type,
+          ledgerAction: target.ledgerAction,
+          billToKhata: target.billToKhata,
+          party: target.party,
+          items: target.items,
+          amount: target.amount,
+          edited: target.edited,
+        },
+      );
+      await persistState({ ...res.state, learningMemory: learnedNext });
       const saved = res.state.entries.find((e) => e.id === target.id) || target;
       const amt = saved.amount ?? 0;
       const msg = `${saved.party || "Counter"} saved${amt > 0 ? ` · ₹${amt}` : ""}${
@@ -382,7 +423,9 @@ export default function CounterView({ bootstrap }: { bootstrap: BootstrapData })
       setBanner(msg);
       speak(msg);
     } catch (e) {
-      setBanner(e instanceof Error ? e.message : "Confirm / Jira sync failed");
+      const errMsg = e instanceof Error ? e.message : "Confirm / Jira sync failed";
+      setBanner(errMsg);
+      speak("Save karne mein dikkat hui — dobara try kijiye.");
     } finally {
       setJiraSyncBusy(false);
     }
@@ -656,13 +699,55 @@ export default function CounterView({ bootstrap }: { bootstrap: BootstrapData })
     }
   }
 
-  async function handleUtterance(rawInput: string) {
+  async function handleUtterance(rawInput: string, fromVoice = false) {
     const clean = rawInput.trim();
     if (!clean) return;
+    const isAskVoice = fromVoice && askVoicePendingRef.current;
+    askVoicePendingRef.current = false;
     setParsing(true);
     setBanner("");
 
     try {
+      if (isAskVoice) {
+        const askRes = await askAiRpc({
+          projectKey: state.defaultProjectKey || bootstrap.projectKey,
+          question: clean,
+          context: askAiContext,
+        });
+        if (askRes.needsClarification) {
+          unclearAskRef.current = clean;
+        } else if (unclearAskRef.current) {
+          const prevUnclear = unclearAskRef.current;
+          unclearAskRef.current = null;
+          const resL = learnAskAiResolution(
+            state.learningMemory ?? createEmptyLearningMemory(),
+            {
+              unclearQuestion: prevUnclear,
+              resolvedQuestion: clean,
+              kind: askRes.kind,
+              targetParty: askRes.referencedParties?.[0],
+              targetSku: askRes.referencedSkus?.[0],
+            },
+          );
+          await persistState({ ...state, learningMemory: resL.nextMemory });
+        }
+        if (askRes.action) {
+          await handleAskAiAction(askRes.action);
+        }
+        setVoiceAnswer({
+          question: clean,
+          answer: askRes.answer,
+          kind: askRes.kind,
+          missingSku: askRes.missingSku,
+          needsClarification: askRes.needsClarification,
+          needsSkuPrompt: askRes.needsSkuPrompt,
+          learnedMatch: askRes.learnedMatch,
+        });
+        speak(askRes.answer);
+        setTyped("");
+        transcriptRef.current?.clear();
+        return;
+      }
       // 1. Check voice action commands first
       const cmd = parseVoiceCommand(clean, { knownSkus: state.stock.map((s) => s.sku) });
       if (cmd?.kind === "undo_last") {
@@ -805,6 +890,9 @@ export default function CounterView({ bootstrap }: { bootstrap: BootstrapData })
       const mergeTarget = clarifyingEntry || (isContinuation ? state.entries[0] : null);
       const existingParties = Array.from(new Set(state.entries.map((e) => e.party.trim()).filter(Boolean)));
       const knownSkus = state.stock.map((s) => s.sku);
+      const learnedHints = state.learningMemory
+        ? selectPromptLearningHints(state.learningMemory, clean)
+        : undefined;
 
       const res = await parseUtteranceRpc({
         utterance: clean,
@@ -814,6 +902,7 @@ export default function CounterView({ bootstrap }: { bootstrap: BootstrapData })
           knownParties: existingParties,
           knownSkus,
           languageHint: langId,
+          ...(learnedHints ? { learned: learnedHints } : {}),
         },
         existingEntry: mergeTarget
           ? {
@@ -843,6 +932,9 @@ export default function CounterView({ bootstrap }: { bootstrap: BootstrapData })
           answer: askRes.answer,
           kind: askRes.kind,
           missingSku: askRes.missingSku,
+          needsClarification: askRes.needsClarification,
+          needsSkuPrompt: askRes.needsSkuPrompt,
+          learnedMatch: askRes.learnedMatch,
         });
         if (!askRes.action) {
           setAskAiOpen(true);
@@ -873,21 +965,45 @@ export default function CounterView({ bootstrap }: { bootstrap: BootstrapData })
           source: isContinuation ? `${mergeTarget.source} + ${clean}` : clean,
         };
         const nextEntries = state.entries.map((e) => (e.id === mergeTarget.id ? updated : e));
-        await persistState({ ...state, entries: nextEntries });
+        let nextLearning = state.learningMemory ?? createEmptyLearningMemory();
+        if (updated.confidence >= 0.6 && updated.missing.length === 0) {
+          nextLearning = learnFromEntryCorrection(nextLearning, {
+            sourceUtterance: mergeTarget.source,
+            originalParty: mergeTarget.party,
+            originalItems: mergeTarget.items,
+            correctedType: updated.type,
+            correctedLedgerAction: updated.ledgerAction,
+            correctedBillToKhata: updated.billToKhata,
+            correctedParty: updated.party,
+            correctedItems: updated.items,
+            correctedAmount: updated.amount,
+            scenario: "clarify_merge",
+          }).nextMemory;
+        }
+        await persistState({ ...state, entries: nextEntries, learningMemory: nextLearning });
         setClarifyingEntry(null);
         setHighlightedId(updated.id);
+        if (updated.clarification) {
+          speak(updated.clarification);
+        } else if (fromVoice) {
+          speak(`${updated.party || "Entry"} update ho gaya.`);
+        }
       } else {
         await persistState({ ...state, entries: [draft, ...state.entries] });
         setHighlightedId(draft.id);
+        if (draft.clarification) {
+          speak(draft.clarification);
+        } else if (fromVoice) {
+          speak(`${draft.party || "Draft"} ready — confirm karein?`);
+        }
       }
 
-      if (draft.clarification) {
-        speak(draft.clarification);
-      }
       setTyped("");
       transcriptRef.current?.clear();
     } catch (e) {
-      setBanner(e instanceof Error ? e.message : "Could not process utterance.");
+      const errMsg = e instanceof Error ? e.message : "Could not process utterance.";
+      setBanner(errMsg);
+      speak("Maaf kijiye, main samajh nahi paaya — phir se boliye.");
     } finally {
       setParsing(false);
     }
@@ -915,8 +1031,12 @@ export default function CounterView({ bootstrap }: { bootstrap: BootstrapData })
       unit: newSkuUnit.trim() || "kg",
       unitPrice: price,
     });
+    const learnedStockMem = learnFromCustomSku(
+      state.learningMemory ?? createEmptyLearningMemory(),
+      newSkuName.trim(),
+    );
     setPrevStockForUndo(state.stock);
-    await persistState({ ...state, stock: nextStock });
+    await persistState({ ...state, stock: nextStock, learningMemory: learnedStockMem });
     setShowAddSku(false);
     setNewSkuName("");
     setNewSkuQty("");
@@ -1226,10 +1346,20 @@ export default function CounterView({ bootstrap }: { bootstrap: BootstrapData })
                     onSessionEnd={(fin) => {
                       setListening(false);
                       if (fin.trim()) {
-                        void handleUtterance(fin.trim());
+                        void handleUtterance(fin.trim(), true);
+                      } else {
+                        askVoicePendingRef.current = false;
                       }
                     }}
-                    onError={(err) => setHint(err)}
+                    onError={(err) => {
+                      askVoicePendingRef.current = false;
+                      setHint(err);
+                      if (err === "no-speech") {
+                        speak("Aawaz saaf sunai nahi di — kripya phir se boliye.");
+                      } else {
+                        speak("Mic uplabdh nahi hai — neeche type karke ok dabayein.");
+                      }
+                    }}
                   />
 
                   <form
@@ -1437,6 +1567,22 @@ export default function CounterView({ bootstrap }: { bootstrap: BootstrapData })
                               onUpdate={async (id, patch) => {
                                 const target = state.entries.find((e) => e.id === id);
                                 if (!target) return;
+                                const editedTarget: Entry = { ...target, ...patch, edited: true };
+                                const learnedRes = learnFromEntryCorrection(
+                                  state.learningMemory ?? createEmptyLearningMemory(),
+                                  {
+                                    sourceUtterance: target.source,
+                                    originalParty: target.party,
+                                    originalItems: target.items,
+                                    correctedType: editedTarget.type,
+                                    correctedLedgerAction: editedTarget.ledgerAction,
+                                    correctedBillToKhata: editedTarget.billToKhata,
+                                    correctedParty: editedTarget.party,
+                                    correctedItems: editedTarget.items,
+                                    correctedAmount: editedTarget.amount,
+                                    scenario: "manual_edit",
+                                  },
+                                );
                                 if (target.status === "confirmed") {
                                   const rev = await revertEntryToDraftRpc(
                                     state.defaultProjectKey || bootstrap.projectKey,
@@ -1445,12 +1591,23 @@ export default function CounterView({ bootstrap }: { bootstrap: BootstrapData })
                                   const nextEntries = rev.entries.map((e) =>
                                     e.id === id ? { ...e, ...patch, edited: true } : e,
                                   );
-                                  await persistState({ ...rev, entries: nextEntries });
+                                  await persistState({
+                                    ...rev,
+                                    entries: nextEntries,
+                                    learningMemory: learnedRes.nextMemory,
+                                  });
                                 } else {
                                   const nextEntries = state.entries.map((e) =>
-                                    e.id === id ? { ...e, ...patch, edited: true } : e,
+                                    e.id === id ? editedTarget : e,
                                   );
-                                  await persistState({ ...state, entries: nextEntries });
+                                  await persistState({
+                                    ...state,
+                                    entries: nextEntries,
+                                    learningMemory: learnedRes.nextMemory,
+                                  });
+                                }
+                                if (learnedRes.learnedSummary) {
+                                  setBanner(learnedRes.learnedSummary);
                                 }
                               }}
                               onDelete={async (id) => {
@@ -1462,7 +1619,10 @@ export default function CounterView({ bootstrap }: { bootstrap: BootstrapData })
                                 setState(next);
                               }}
                               onConfirm={(id) => void confirmEntryById(id)}
-                              onClarify={(ent) => setClarifyingEntry(ent)}
+                              onClarify={(ent) => {
+                                setClarifyingEntry(ent);
+                                speak(ent.clarification || "Bataiye — kya aur kitna?");
+                              }}
                               onQuickClarify={(ent, reply) => {
                                 setClarifyingEntry(ent);
                                 void handleUtterance(reply);
@@ -2297,6 +2457,39 @@ export default function CounterView({ bootstrap }: { bootstrap: BootstrapData })
                       <span>Auto-create Jira issue when confirming counter orders</span>
                     </label>
 
+                    <div className="rounded-xl border border-light-outline-variant bg-light-surface-container-low p-3 text-xs dark:border-dark-outline-variant dark:bg-dark-surface-container">
+                      {(() => {
+                        const mem = state.learningMemory ?? createEmptyLearningMemory();
+                        const st = getLearningSummaryStats(mem);
+                        return (
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                              <p className="font-bold text-light-on-surface dark:text-dark-on-surface">
+                                Self-Learning Model Memory ({st.totalPatterns} learned)
+                              </p>
+                              <p className="text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                                {st.skuAliasCount} SKU aliases · {st.partyAliasCount} customer nicknames · {st.scenarioCount} scenarios
+                              </p>
+                            </div>
+                            {st.totalPatterns > 0 && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void persistState({
+                                    ...state,
+                                    learningMemory: createEmptyLearningMemory(),
+                                  })
+                                }
+                                className="min-h-[44px] rounded-full border border-light-outline-variant bg-white px-3.5 text-xs font-bold text-light-on-surface dark:border-dark-outline-variant dark:bg-dark-surface-container-high dark:text-dark-on-surface"
+                              >
+                                Reset Learned
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })()}
+                    </div>
+
                     <div className="flex flex-wrap items-center justify-between gap-2 border-t border-light-outline-variant pt-3 dark:border-dark-outline-variant">
                       <div className="text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant">
                         Mode: <strong>{bootstrap.storageBackend}</strong> ·{" "}
@@ -2395,7 +2588,10 @@ export default function CounterView({ bootstrap }: { bootstrap: BootstrapData })
           askAiContext={askAiContext}
           onRunCommand={(u) => void handleUtterance(u)}
           onAskAiAction={(action) => void handleAskAiAction(action)}
-          onStartVoice={() => setAutoStartKey((k) => k + 1)}
+          onStartVoice={() => {
+            askVoicePendingRef.current = true;
+            setAutoStartKey((k) => k + 1);
+          }}
           onNavigateTab={(t) => {
             setScreen(t);
             setAskAiOpen(false);
@@ -2407,6 +2603,19 @@ export default function CounterView({ bootstrap }: { bootstrap: BootstrapData })
             setAskAiOpen(false);
           }}
           onSpeakAnswer={speak}
+          onLearnAskAiFollowUp={async ({ unclearQuestion, resolvedQuestion, result }) => {
+            const resL = learnAskAiResolution(
+              state.learningMemory ?? createEmptyLearningMemory(),
+              {
+                unclearQuestion,
+                resolvedQuestion,
+                kind: result.kind,
+                targetParty: result.referencedParties?.[0],
+                targetSku: result.referencedSkus?.[0],
+              },
+            );
+            await persistState({ ...state, learningMemory: resL.nextMemory });
+          }}
         />
 
         <VoiceCheatSheetModal
