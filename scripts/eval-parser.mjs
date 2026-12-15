@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Runs the golden utterance set against the /api/parse endpoint.
 // Usage: node scripts/eval-parser.mjs [baseUrl] [--llm] [--delay-ms=150]
-// Without --llm (or OPENAI_API_KEY on the server), it benchmarks the demo parser.
+// Without --llm (or OPENAI_API_KEY on the server), it benchmarks the local parser.
 // With --llm and OPENAI_API_KEY set, it forwards x-openai-key to benchmark gpt-4o-mini.
 
 import fs from "node:fs";
@@ -181,7 +181,7 @@ const sortedLatencies = rows.map((r) => r.latency).sort((a, b) => a - b);
 const p50 = sortedLatencies[Math.floor(total / 2)] ?? 0;
 const p95 = sortedLatencies[Math.min(total - 1, Math.ceil(total * 0.95) - 1)] ?? 0;
 const modeSet = [...new Set(rows.map((r) => r.parsed?.mode).filter(Boolean))];
-const modeLabel = modeSet.length > 0 ? modeSet.join(",") : useLlm ? "model" : "demo";
+const modeLabel = modeSet.length > 0 ? modeSet.join(",") : useLlm ? "model" : "local";
 
 console.log(
   `\n${pass}/${total} exact-match (${Math.round((pass / total) * 100)}%), mode=${modeLabel}, median (p50) latency ${p50}ms, p95 latency ${p95}ms`,

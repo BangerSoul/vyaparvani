@@ -10,13 +10,13 @@ async function test(name, fn) {
   console.log(`PASS  ${name}`);
 }
 
-await test("GET /api/health reports provider='demo' and mode='demo' without keys", async () => {
+await test("GET /api/health reports provider='local-nlu' and mode='local' without keys", async () => {
   const res = await fetch(`${base}/api/health`);
   assert.equal(res.status, 200);
   const data = await res.json();
   assert.equal(data.status, "healthy");
-  assert.equal(data.mode, "demo");
-  assert.equal(data.provider, "demo");
+  assert.equal(data.mode, "local");
+  assert.equal(data.provider, "local-nlu");
 });
 
 await test("GET /api/parse reports cloudAiEnabled=false without exposing provider names or keys", async () => {
@@ -28,7 +28,7 @@ await test("GET /api/parse reports cloudAiEnabled=false without exposing provide
   assert.equal(data.serverProvider, undefined);
 });
 
-await test("POST /api/parse returns provider='demo' and X-Parse-Ms header in zero-key Demo mode", async () => {
+await test("POST /api/parse returns provider='local-nlu' and X-Parse-Ms header in zero-key Local mode", async () => {
   const res = await fetch(`${base}/api/parse`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -38,13 +38,13 @@ await test("POST /api/parse returns provider='demo' and X-Parse-Ms header in zer
   const hdrMs = Number(res.headers.get("x-parse-ms"));
   assert.ok(Number.isFinite(hdrMs) && hdrMs >= 0, `Expected X-Parse-Ms header, got ${res.headers.get("x-parse-ms")}`);
   const data = await res.json();
-  assert.equal(data.mode, "demo");
-  assert.equal(data.provider, "demo");
+  assert.equal(data.mode, "local");
+  assert.equal(data.provider, "local-nlu");
   assert.equal(typeof data.durationMs, "number");
   assert.equal(data.entries[0].party, "Gupta Store");
 });
 
-await test("Demo parser distinguishes cash, SKU-rate credit, and wasooli amounts", async () => {
+await test("Local parser distinguishes cash, SKU-rate credit, and wasooli amounts", async () => {
   const cases = [
     { text: "50 rupaye ka tel Gupta store ko bhej do", amount: 50, action: null, product: "tel (oil)" },
     { text: "2 kg dal Sharma kirana ko udhaar pe bhej do", amount: null, action: "credit_given", product: "dal", billToKhata: true },
@@ -65,7 +65,7 @@ await test("Demo parser distinguishes cash, SKU-rate credit, and wasooli amounts
   }
 });
 
-await test("POST /api/parse remains responsive in demo mode with a short voice budget", async () => {
+await test("POST /api/parse remains responsive in local mode with a short voice budget", async () => {
   const started = Date.now();
   const res = await fetch(`${base}/api/parse`, {
     method: "POST",
@@ -76,9 +76,10 @@ await test("POST /api/parse remains responsive in demo mode with a short voice b
     }),
   });
   const elapsed = Date.now() - started;
-  assert.equal(res.status, 200, "Expired voice budget should degrade cleanly to 200 demo fallback");
+  assert.equal(res.status, 200, "Expired voice budget should degrade cleanly to 200 local fallback");
   const data = await res.json();
-  assert.equal(data.mode, "demo");
+  assert.equal(data.mode, "local");
+  assert.equal(data.provider, "local-nlu");
   assert.equal(data.degraded, undefined);
   assert.equal(data.entries[0].party, "Gupta Store");
   assert.ok(elapsed < 1200, `Expected degraded fallback fast, took ${elapsed}ms`);

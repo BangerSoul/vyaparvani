@@ -54,8 +54,8 @@ try {
         contentType: "application/json",
         body: JSON.stringify({
           entries: [mockEntry("Mock Degraded Store")],
-          mode: "demo",
-          provider: "demo",
+          mode: "local",
+          provider: "local-nlu",
           degraded: true,
           degradedFrom: "groq",
           durationMs: 12,
@@ -87,11 +87,11 @@ try {
   await page.getByRole("button", { name: "Whisper fallback" }).waitFor({ timeout: 5000 });
 
   const bodyText = await page.locator("body").innerText();
-  for (const forbidden of ["Groq", "OpenAI", "Gemini", "API key", "gsk_", "AIza", "sk-"]) {
+  for (const forbidden of ["Groq", "Wispr", "OpenAI", "Gemini", "API key", "Demo", "gsk_", "AIza", "sk-"]) {
     assert.equal(
       bodyText.includes(forbidden),
       false,
-      `Public demo UI must not show provider or key string "${forbidden}"`,
+      `Public local UI must not show provider or key string "${forbidden}"`,
     );
   }
   assert.equal(

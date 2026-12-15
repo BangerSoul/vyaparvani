@@ -31,7 +31,7 @@ async function run() {
     });
     await page.goto(base, { waitUntil: "networkidle" });
     await page.getByRole("tab", { name: /^Setup$/i }).click();
-    await page.getByRole("textbox", { name: "Business name" }).fill("Demo Kirana");
+    await page.getByRole("textbox", { name: "Business name" }).fill("Sample Kirana");
     await page.getByRole("tab", { name: /^Hisaab$/i }).click();
 
     const input = page.locator("#typed");
@@ -71,7 +71,7 @@ async function run() {
     assert(!desktopOverflow, "desktop bill modal must not overflow horizontally");
     const modalText = await modal.innerText();
     assert(modalText.includes("Sharma Kirana"), "Modal should show party Sharma Kirana");
-    assert(modalText.includes("Demo Kirana"), "Modal should show the saved Business Name");
+    assert(modalText.includes("Sample Kirana"), "Modal should show the saved Business Name");
     assert(modalText.includes("₹280"), "Modal should show ₹280 bill total");
     assert(modalText.includes("SKU rate-card estimate"), "Modal should label catalog-estimated amount");
     assert(modalText.includes("not a tax invoice"), "Modal should say Kaccha Bill is not a tax invoice");

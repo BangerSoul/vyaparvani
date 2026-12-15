@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Latency benchmark harness: fires N=30 varied utterances at POST /api/parse
-// and reports min / p50 / p95 / p99 / max for Demo mode (and Model mode if API key set).
+// and reports min / p50 / p95 / p99 / max for Local mode (and Model mode if API key set).
 // Usage: node scripts/bench-latency.mjs [baseUrl]
 
 const base = (process.argv[2] || "http://127.0.0.1:3000").replace(/\/$/, "");
@@ -100,14 +100,14 @@ async function runBatch(label, apiKey) {
     `Client RTT     | ${String(rttStats.min).padStart(3)}ms | ${String(rttStats.p50).padStart(3)}ms | ${String(rttStats.p95).padStart(3)}ms | ${String(rttStats.p99).padStart(3)}ms | ${String(rttStats.max).padStart(3)}ms`,
   );
   if (apiKey) {
-    console.log(`Modes: ${modelHits} model, ${degradedHits} demo-fallback`);
+    console.log(`Modes: ${modelHits} model, ${degradedHits} local-fallback`);
   }
   if (tokenSamples > 0) {
     console.log(`Avg tokens/utterance: ${Math.round(tokenTotal / tokenSamples)}`);
   }
 }
 
-await runBatch("Demo Mode (zero-key rule parser)", "");
+await runBatch("Local Mode (zero-key local-nlu parser)", "");
 
 const envKey =
   process.env.GROQ_API_KEY ||

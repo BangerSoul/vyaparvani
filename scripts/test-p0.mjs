@@ -36,7 +36,7 @@ await test("empty utterance returns 400", async () => {
 await test("0 kg chawal returns 200 with quantity 0 & missing quantity", async () => {
   const { status, data } = await postParse({ utterance: "0 kg chawal Gupta store ko bhej do" });
   assert.equal(status, 200);
-  assert.equal(data.mode, "demo");
+  assert.equal(data.mode, "local");
   assert.equal(data.entries.length, 1);
   const e = data.entries[0];
   assert.equal(e.type, "order");

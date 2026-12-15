@@ -16,12 +16,18 @@ page.on("response", (response) => { if (response.status() >= 400) badResponses.p
 try {
   await page.goto(base, { waitUntil: "networkidle" });
 
-  // Layout geometry check: Aaj + Till Date summary above full-width Box Mic band
+  // Layout geometry check: persistent Stitch w-72 sidebar + Aaj + Till Date summary above Voice entry band
   const layoutCheck = await page.evaluate(() => {
+    const aside = document.querySelector("aside")?.getBoundingClientRect();
     const summary = document.querySelector('[aria-label="Aaj ka Hisaab"]')?.getBoundingClientRect();
     const voice = document.querySelector('[aria-label="Voice entry"]')?.getBoundingClientRect();
     const micBtn = document.querySelector('[aria-label="Start recording"]')?.getBoundingClientRect();
     return {
+      asideLeft: aside?.left ?? 999,
+      asideRight: aside?.right ?? 0,
+      asideWidth: aside?.width ?? 0,
+      summaryLeft: summary?.left ?? 0,
+      summaryWidth: summary?.width ?? 0,
       summaryBottom: summary?.bottom ?? 0,
       voiceTop: voice?.top ?? 0,
       voiceLeft: voice?.left ?? 999,
@@ -31,7 +37,16 @@ try {
     };
   });
   assert(layoutCheck.summaryBottom <= layoutCheck.voiceTop + 2, "Aaj + Till Date summary must sit above the middle Box Mic card");
-  assert(layoutCheck.voiceLeft <= 1 && layoutCheck.voiceWidth >= layoutCheck.viewportWidth - 2, "Box Mic card must span left-to-right across screen");
+  assert(
+    layoutCheck.asideLeft <= 1 && layoutCheck.asideWidth >= 260 && layoutCheck.voiceLeft >= layoutCheck.asideRight - 1,
+    `Desktop layout must render persistent sidebar beside Voice entry: ${JSON.stringify(layoutCheck)}`,
+  );
+  assert(
+    Math.abs(layoutCheck.voiceLeft - layoutCheck.summaryLeft) <= 2 &&
+      Math.abs(layoutCheck.voiceWidth - layoutCheck.summaryWidth) <= 2 &&
+      layoutCheck.voiceWidth >= 500,
+    `Box Mic card must span main workspace column width aligned with summary: ${JSON.stringify(layoutCheck)}`,
+  );
 
   await page.getByRole("tab", { name: /^Setup$/i }).click();
   await page.getByLabel("Business name").fill("Disposable Smoke Shop");
@@ -66,8 +81,24 @@ try {
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.reload({ waitUntil: "networkidle" });
-  const mobile = await page.evaluate(() => ({ width: innerWidth, scrollWidth: document.documentElement.scrollWidth }));
+  const mobile = await page.evaluate(() => {
+    const summary = document.querySelector('[aria-label="Aaj ka Hisaab"]')?.getBoundingClientRect();
+    const voice = document.querySelector('[aria-label="Voice entry"]')?.getBoundingClientRect();
+    const aside = document.querySelector("aside")?.getBoundingClientRect();
+    return {
+      width: innerWidth,
+      height: innerHeight,
+      scrollWidth: document.documentElement.scrollWidth,
+      summaryBottom: summary?.bottom ?? 0,
+      voiceTop: voice?.top ?? 0,
+      voiceWidth: voice?.width ?? 0,
+      asideBottom: aside?.bottom ?? 0,
+    };
+  });
   assert(mobile.scrollWidth <= mobile.width, `mobile layout overflows horizontally: ${JSON.stringify(mobile)}`);
+  assert(mobile.summaryBottom <= mobile.voiceTop + 2, "Mobile Aaj + Till Date summary must sit above Voice entry card");
+  assert(mobile.voiceWidth >= mobile.width - 40, `Mobile Voice entry card should span container width: ${JSON.stringify(mobile)}`);
+  assert(mobile.asideBottom >= mobile.height - 2, `Mobile bottom dock should sit at bottom: ${JSON.stringify(mobile)}`);
   const smallTargets = await page.evaluate(() => {
     const out = [];
     for (const el of document.querySelectorAll("button, a, input:not([type='checkbox']), select, summary, [role='tab']")) {

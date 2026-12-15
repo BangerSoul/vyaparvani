@@ -37,7 +37,7 @@ await test("REC-13: html[lang='hi-Latn'], zero BYOK UI in Settings diagnostics, 
 
     // 3. Voice controls (auto-dictation active without gate) + compact box OK button + clarify/cancel + mixed entry
     await page.getByRole("button", { name: "More voice options" }).click();
-    await page.getByText("Voice & Wispr dictation: Auto-active").waitFor({ timeout: 5000 });
+    await page.getByText("Voice & keyboard dictation: Auto-active").waitFor({ timeout: 5000 });
 
     const input = page.locator("#typed");
     const submitBtn = page.getByRole("button", { name: "OK", exact: true });
@@ -94,7 +94,7 @@ await test("REC-13: html[lang='hi-Latn'], zero BYOK UI in Settings diagnostics, 
         missing: [],
         clarification: "",
         source: "10 kg atta Purana store ko bhej do",
-        mode: "demo",
+        mode: "local",
       });
       localStorage.setItem("vyaparvani.entries.v1", JSON.stringify(list));
     });
@@ -445,14 +445,14 @@ await test("P0-3: Mute toggle persists vv.muted, confirm speaks summary once, Su
   }
 });
 
-await test("Dictation auto-processes without ticking Wispr checkbox, while slow manual typing waits for OK", async () => {
+await test("Dictation auto-processes cleanly, while slow manual typing waits for OK", async () => {
   const browser = await launchBrowser();
   try {
     const context = await browser.newContext({ viewport: { width: 1024, height: 900 } });
     const page = await context.newPage();
     await page.goto(base, { waitUntil: "networkidle" });
 
-    // 1. Dictation/Wispr burst into #typed without touching More voice options or clicking OK
+    // 1. Dictation burst into #typed without touching More voice options or clicking OK
     const input = page.locator("#typed");
     await input.fill("2 kg dal Patel mart ko bhej do");
     await page.locator("article", { hasText: "Patel Mart" }).first().waitFor({ timeout: 5000 });

@@ -165,7 +165,7 @@ await test("POST /api/parse handles mila, clear, dena/lena price-orders, and Hin
 });
 
 // 3. Playwright M3 UI verification
-await test("Playwright M3 UI flows: Wispr/Hands-free defaults, stock deduction, Khata, WhatsApp, CSV", async () => {
+await test("Playwright M3 UI flows: Auto-dictation/Hands-free defaults, stock deduction, Khata, WhatsApp, CSV", async () => {
   const browser = await launchBrowser();
   try {
     const context = await browser.newContext({ viewport: { width: 1024, height: 900 } });
@@ -174,7 +174,7 @@ await test("Playwright M3 UI flows: Wispr/Hands-free defaults, stock deduction, 
 
     // Expand optional voice controls to verify auto-active dictation, hands-free defaults, and dictionary
     await page.getByRole("button", { name: "More voice options" }).click();
-    await page.getByText("Voice & Wispr dictation: Auto-active").waitFor({ timeout: 10000 });
+    await page.getByText("Voice & keyboard dictation: Auto-active").waitFor({ timeout: 10000 });
     const handsFreeToggle = page.getByLabel(/Hands-free mode/i);
     assert.equal(await handsFreeToggle.isChecked(), false);
 
@@ -184,7 +184,7 @@ await test("Playwright M3 UI flows: Wispr/Hands-free defaults, stock deduction, 
     assert.equal(await handsFreeToggle.isChecked(), false);
 
     // Dictionary drawer expands
-    await page.getByRole("button", { name: "Kirana terms for Wispr Flow" }).click();
+    await page.getByRole("button", { name: "Kirana voice dictionary" }).click();
     await page.getByText("drib", { exact: true }).waitFor({ timeout: 5000 });
 
     // Confirm 3 packet surf order + 200 udhaar -> deducts surf (4 -> 1) -> low-stock alert
